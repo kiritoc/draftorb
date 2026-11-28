@@ -22,17 +22,17 @@ the stored data before BL-043b writes extraction code.
 
 ## Coverage snapshot
 
-| Table | Rows | Notes |
-| --- | --- | --- |
-| `matches` | 84,564 | patches 16.4–16.23 (= public 26.4–26.23, all post-quest) |
-| `participants` | 845,640 | |
-| `match_participant_ids` | 34,000 | timeline coverage = 3,400 matches, **all patch 16.23** |
-| `item_events` | 1,524,908 | `purchase`/`undo`/`sold`/`destroyed`, ts_ms + seq |
-| `kill_events` | 201,798 | |
-| `lane_snapshots` | 154,900 | position/level/gold/xp/cs per minute |
-| `participant_challenges` | 577,990 | raw match-v5 `challenges` JSON |
-| `participant_starters` | 33,941 | net starter-window bundles |
-| `extractor_runs` | 13,600 | `item-events`, `kill-events`, `lane-snapshots`, `participant-ids` × 3,400 matches |
+| Table                    | Rows      | Notes                                                                             |
+| ------------------------ | --------- | --------------------------------------------------------------------------------- |
+| `matches`                | 84,564    | patches 16.4–16.23 (= public 26.4–26.23, all post-quest)                          |
+| `participants`           | 845,640   |                                                                                   |
+| `match_participant_ids`  | 34,000    | timeline coverage = 3,400 matches, **all patch 16.23**                            |
+| `item_events`            | 1,524,908 | `purchase`/`undo`/`sold`/`destroyed`, ts_ms + seq                                 |
+| `kill_events`            | 201,798   |                                                                                   |
+| `lane_snapshots`         | 154,900   | position/level/gold/xp/cs per minute                                              |
+| `participant_challenges` | 577,990   | raw match-v5 `challenges` JSON                                                    |
+| `participant_starters`   | 33,941    | net starter-window bundles                                                        |
+| `extractor_runs`         | 13,600    | `item-events`, `kill-events`, `lane-snapshots`, `participant-ids` × 3,400 matches |
 
 Timeline-derived tables are populated **only for patch 16.23** (3,400 matches,
 34,000 participants = 6,800 per role). Every stored patch postdates the quest
@@ -72,13 +72,13 @@ Role join used throughout: `item_events(match_id, puuid)` →
   as `netPurchasedItems`) gives a maximum concurrent completed+boots count of
   **7 for 125 ADC participants**, vs max 6 for TOP/JUNGLE and 5 for SUPPORT:
 
-  | role | maxCb distribution (concurrent completed+boots owned) |
-  | --- | --- |
-  | ADC | 0:4, 1:122, 2:1041, 3:1914, 4:1913, 5:1200, 6:481, **7:125** |
-  | MID | 1:250 … 6:227, **7:14** |
-  | TOP | 0:5 … 6:281 |
-  | JUNGLE | 1:214 … 6:723 |
-  | SUPPORT | 0:2 … 5:237 |
+  | role    | maxCb distribution (concurrent completed+boots owned)        |
+  | ------- | ------------------------------------------------------------ |
+  | ADC     | 0:4, 1:122, 2:1041, 3:1914, 4:1913, 5:1200, 6:481, **7:125** |
+  | MID     | 1:250 … 6:227, **7:14**                                      |
+  | TOP     | 0:5 … 6:281                                                  |
+  | JUNGLE  | 1:214 … 6:723                                                |
+  | SUPPORT | 0:2 … 5:237                                                  |
 
 **Facts absent**
 
@@ -165,7 +165,7 @@ Role join used throughout: `item_events(match_id, puuid)` →
   never advances a slot; the "control-ward slot" exists only as raw purchase
   events, not as a modeled inventory slot.
 - `participant_starters` bundles are unordered `itemId:count` sets — they record
-  *that* a control ward was bought in the window, not which slot/charge it filled.
+  _that_ a control ward was bought in the window, not which slot/charge it filled.
 - Ward **charges/uses** (placing, sweeping) are not in `item_events`; only the
   aggregate challenge counters approximate them.
 

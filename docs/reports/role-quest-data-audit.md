@@ -1,7 +1,8 @@
 # Role-quest data audit — BL-043a (issue #101)
 
 Research spike. No schema, migration or pipeline changes. Goal: inventory which
-role-quest facts (public patch 26.1 = internal 16.1, D-106/D-108) already exist in
+role-quest facts (public patch 26.1 = internal 16.1, D-106/D-108; feeds the
+folded PROPOSED decisions D-082/D-083) already exist in
 the stored data before BL-043b writes extraction code.
 
 ## Data source and method
@@ -164,7 +165,7 @@ Role join used throughout: `item_events(match_id, puuid)` →
 - 3340 is class `consumable` → it contributes **nothing** to `item_build` and
   never advances a slot; the "control-ward slot" exists only as raw purchase
   events, not as a modeled inventory slot.
-- `participant_starters` bundles are unordered `itemId:count` sets — they record
+- `participant_starters` bundles are sorted `itemId:count` sets — they record
   _that_ a control ward was bought in the window, not which slot/charge it filled.
 - Ward **charges/uses** (placing, sweeping) are not in `item_events`; only the
   aggregate challenge counters approximate them.

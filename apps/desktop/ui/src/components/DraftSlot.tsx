@@ -15,15 +15,26 @@ export interface DraftSlotState {
   role?: Role;
 }
 
+/** Which slot aspects were filled by the LCU auto-fill (BL-041b). */
+export interface DraftSlotAutoFields {
+  champion?: boolean;
+  role?: boolean;
+}
+
+/** Which control produced a slot change (for auto-fill override tracking). */
+export type DraftSlotEditAspect = 'champion' | 'role';
+
 export interface DraftSlotProps {
   label: string;
   slot: DraftSlotState;
-  onChange: (slot: DraftSlotState) => void;
+  onChange: (slot: DraftSlotState, aspect?: DraftSlotEditAspect) => void;
   champions: Champion[];
   disabled?: boolean;
   showRole?: boolean;
   /** Enemy-role inference view (BL-015); absent for ally/user slots. */
   roleView?: EnemyRoleView | null;
+  /** LCU auto-fill state per aspect; renders the visible "auto" badge. */
+  autoFields?: DraftSlotAutoFields | null;
   iconVersion?: string | null;
 }
 
@@ -37,19 +48,23 @@ export function DraftSlot({
   disabled = false,
   showRole = true,
   roleView = null,
+  autoFields = null,
   iconVersion = null,
 }: DraftSlotProps) {
   const handleChampion = (championId: ChampionId | null) => {
-    onChange({
-      ...slot,
-      championId,
-      role: slot.championId === championId ? slot.role : undefined,
-    });
+    onChange(
+      {
+        ...slot,
+        championId,
+        role: slot.championId === championId ? slot.role : undefined,
+      },
+      'champion',
+    );
   };
 
   const handleRole = (event: React.ChangeEvent<HTMLSelectElement>) => {
     const role = event.target.value as Role | '';
-    onChange({ ...slot, role: role === '' ? undefined : role });
+    onChange({ ...slot, role: role === '' ? undefined : role }, 'role');
   };
 
   const hasChampion = slot.championId != null;
@@ -58,6 +73,13 @@ export function DraftSlot({
   const selectRole = slot.role ?? '';
   const autoRoleLabel = roleView === null ? strings.roleOptional : strings.roleAuto;
   const labelId = useId();
+  const showAutoBadge = autoFields?.champion === true || autoFields?.role === true;
+  // Ally slots have no enemy-role view; their auto-filled role still gets
+  // the client label. Enemy slots show it through the roleView branch.
+  const showAllyAutoRole =
+    autoFields?.role === true &&
+    slot.role !== undefined &&
+    (roleView === null || roleView === undefined);
 
   return (
     <div className="flex flex-col gap-1.5">
@@ -66,6 +88,17 @@ export function DraftSlot({
         className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400"
       >
         {label}
+        {showAutoBadge && (
+          <span
+            className="ml-1.5 rounded bg-sky-100 px-1 py-0.5 text-[10px] font-bold normal-case tracking-normal text-sky-800 dark:bg-sky-900/60 dark:text-sky-200"
+            title={strings.lcuAutoBadgeTitle(
+              autoFields?.champion === true,
+              autoFields?.role === true,
+            )}
+          >
+            {strings.lcuAutoBadge}
+          </span>
+        )}
       </span>
       <ChampionPicker
         value={slot.championId}
@@ -102,6 +135,16 @@ export function DraftSlot({
                 )}
               </span>
             )}
+          {roleView?.source === 'auto' && roleView.role !== null && (
+            <span className="text-xs font-medium text-sky-700 dark:text-sky-300">
+              {strings.roleAutoClient(strings.roleNames[roleView.role])}
+            </span>
+          )}
+          {showAllyAutoRole && (
+            <span className="text-xs font-medium text-sky-700 dark:text-sky-300">
+              {strings.roleAutoClient(strings.roleNames[slot.role as Role])}
+            </span>
+          )}
           {roleView?.source === 'manual' && roleView.role !== null && (
             <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
               {strings.roleManual(strings.roleNames[roleView.role])}

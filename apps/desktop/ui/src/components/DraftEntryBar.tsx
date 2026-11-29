@@ -65,6 +65,8 @@ export interface DraftEntryBarProps {
   onSetRole: (targetIndex: number, role: Role | undefined) => void;
   onAddBan: (championId: ChampionId) => void;
   onRemoveBan: (championId: ChampionId) => void;
+  /** Ban ids supplied by the LCU auto-fill; they get an "auto" badge. */
+  autoBanIds?: ReadonlySet<ChampionId>;
 }
 
 export function DraftEntryBar({
@@ -81,6 +83,7 @@ export function DraftEntryBar({
   onSetRole,
   onAddBan,
   onRemoveBan,
+  autoBanIds,
 }: DraftEntryBarProps) {
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState(false);
@@ -303,6 +306,7 @@ export function DraftEntryBar({
         bans={bans}
         champions={champions}
         iconVersion={iconVersion}
+        autoIds={autoBanIds}
         onRemoveBan={onRemoveBan}
       />
 

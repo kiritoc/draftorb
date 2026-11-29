@@ -55,6 +55,9 @@ export interface AppShellProps {
   matchupEnabled?: boolean;
   /** B-089: PickScreen reports its matchup state up through App. */
   onMatchupEnabledChange?: (enabled: boolean) => void;
+  /** BL-041b: LCU kill switch state and setter (settings `lcuEnabled`). */
+  lcuEnabled?: boolean;
+  onLcuEnabledChange?: (enabled: boolean) => void;
 }
 
 export function AppShell(props: AppShellProps) {
@@ -98,12 +101,16 @@ export function AppShell(props: AppShellProps) {
             onPoolChanged={props.onPoolChanged}
             onDraftHandoffChange={props.onDraftHandoffChange}
             onMatchupEnabledChange={props.onMatchupEnabledChange}
+            lcuEnabled={props.lcuEnabled}
+            onRoleChange={props.onRoleChange}
           />
         </section>
         {props.screen === 'settings' && (
           <SettingsScreen
             theme={props.theme}
             onThemeChange={props.onThemeChange}
+            lcuEnabled={props.lcuEnabled}
+            onLcuEnabledChange={props.onLcuEnabledChange}
             repoFolder={props.repoFolder}
             onSaveRepoFolder={props.onSaveRepoFolder}
             repoFolderAvailable={props.repoFolderAvailable}

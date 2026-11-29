@@ -13,9 +13,11 @@ import { poolSyncStatus, type PoolSyncStatus } from './pool/pool-sync';
 import { readRepoPool } from './pool/repo-pool';
 import {
   DEFAULT_SETTINGS,
+  isLcuEnabled,
   loadSettings,
   persistThemeChoice,
   saveRepoFolder,
+  setLcuEnabled,
   type Settings,
 } from './settings';
 import { isTauri } from './tauri';
@@ -132,6 +134,17 @@ export function App() {
     document.documentElement.classList.toggle('dark', resolvedTheme === 'dark');
   }, [resolvedTheme]);
 
+  // BL-041b: LCU kill switch (D-144) — persisted like the theme choice;
+  // the pick screen's poller re-reads it through props on every render.
+  const changeLcuEnabled = useCallback(
+    (enabled: boolean) => {
+      void setLcuEnabled(settings ?? DEFAULT_SETTINGS, enabled)
+        .then(setSettings)
+        .catch(() => {});
+    },
+    [settings],
+  );
+
   const changeTheme = useCallback(
     (theme: ThemeSetting) => {
       const next: Settings = { ...(settings ?? DEFAULT_SETTINGS), theme };
@@ -172,6 +185,8 @@ export function App() {
       notice={notice ?? poolNotice}
       poolSync={poolSync}
       repoFolder={settings.repoFolder}
+      lcuEnabled={isLcuEnabled(settings)}
+      onLcuEnabledChange={changeLcuEnabled}
       onSaveRepoFolder={saveFolder}
       onPoolChanged={() => void refreshPoolSync()}
       repoFolderAvailable={isTauri()}

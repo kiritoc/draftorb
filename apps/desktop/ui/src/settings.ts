@@ -11,9 +11,10 @@ export const settingsSchema = z.object({
   /** Local DraftOrb clone (D-118, SPECS §19.1); no UI to set it yet. */
   repoFolder: z.string().min(1).optional(),
   /**
-   * LCU kill switch (BL-041a, D-144): `false` disables all League Client
-   * reading. Absent means enabled — the same default the Rust command
-   * applies when the field is missing. No settings UI yet (#98 wires it).
+   * LCU kill switch (BL-041a/BL-041b, D-144): `false` disables all League
+   * Client reading. Absent means enabled — the same default the Rust
+   * command applies when the field is missing. The Settings screen toggle
+   * (#98) writes it through `setLcuEnabled`.
    */
   lcuEnabled: z.boolean().optional(),
 });

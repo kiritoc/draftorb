@@ -149,6 +149,32 @@ export const strings = {
   settingsTitle: 'Settings',
   themeSettingLabel: 'Theme',
   themeOptions: { system: 'Follow Windows', light: 'Light', dark: 'Dark' },
+  // --- LCU auto-fill (BL-041b, SPECS §9) ---
+  lcuSettingLabel: 'League client auto-fill',
+  lcuSettingHelp:
+    'Reads champion select from the League client to fill the draft fields and bans. Manual edits always win; turning this off disables all client reading.',
+  lcuAutoBadge: 'auto',
+  lcuAutoBadgeTitle: (champion: boolean, role: boolean) =>
+    champion && role
+      ? 'Champion and role filled from the League client'
+      : champion
+        ? 'Champion filled from the League client'
+        : 'Role filled from the League client',
+  lcuAutoBanTitle: 'Ban filled from the League client',
+  lcuStatusOff: 'Auto-fill: off',
+  lcuStatusOffHint: 'Enable "League client auto-fill" in Settings (desktop app only).',
+  lcuStatusWaiting: 'Auto-fill: waiting for champion select…',
+  lcuStatusConnected: 'Auto-fill: reading champion select',
+  lcuStatusDegraded: 'Auto-fill: could not identify your slot — enemy picks and bans still fill in',
+  lcuStatusUnavailable: 'Auto-fill: League client not reachable — manual entry still works',
+  lcuStatusError: 'Auto-fill error — manual entry still works',
+  lcuStatusPaused: 'Auto-fill paused — draft confirmed',
+  lcuConfirmDraft: 'Confirm draft',
+  lcuResumeAutoFill: 'Resume auto-fill',
+  lcuDetectedRole: (role: string) => `Detected role: ${role}`,
+  lcuUseRole: (role: string) => `Use ${role}`,
+  roleAutoClient: (role?: string) =>
+    role === undefined ? 'Auto (client)' : `Auto ${role} (client)`,
   poolReset: 'Your pool was reset: the file was unreadable',
   repoPoolInvalid: 'The repo pool file is invalid and was ignored',
   repoUnavailable: 'The repo pool file is only available in the desktop program',

@@ -16,6 +16,17 @@ Live handoff log for DraftOrb. Newest entries first. Historical session logs liv
 ## Current handoff
 
 - Date: 2026-11-29
+- Branch/PR: `feat/bl-042a-live-client` (worktree `draftorb-lcd`), issue #99 / BL-042a — no PR opened yet (owner review first)
+- State: REVIEW
+- Done: Live Client Data polling module → `GameState` mapping, measurement plumbing only. Rust command `lcd_game_state_snapshot` (`src-tauri/src/live_client.rs`) does GET-only plain-HTTP reads of the narrow endpoints `/liveclientdata/gamestats` + `/liveclientdata/playerlist` (`/allgamedata` and `/activeplayer` excluded per the owner ruling; `/eventdata` allowed but unused). `ui/src/live-client/` mirrors the `lcu/` module shape: lenient zod schemas (privacy by construction — summoner/RiotID/rune fields never declared), pure `mapLcdGame` → shared `GameState`, never-throw client, and a poller with exponential backoff (2 s → 15 s cap) for the out-of-game dead port. Kill switch `liveClientEnabled` defaults DISABLED (explicit `true` required), enforced in Rust before any I/O and in the TS poller; settings helpers `isLiveClientEnabled`/`setLiveClientEnabled` added, no UI yet. `goldDiff`/`towers`/`dragons` deliberately unpopulated (not exposed by allowed endpoints); local player resolves via `localChampionId`/`localRole` hint only — ambiguous mirrors stay unidentified with the raw player list still returned. D-147 PROPOSED; SPECS §9 updated.
+- Files touched: `apps/desktop/src-tauri/src/{live_client.rs,main.rs}`, `apps/desktop/ui/src/live-client/*` (4 modules + 4 test files), `apps/desktop/ui/src/{settings.ts,settings.test.ts}`, `docs/{DECISIONS,SPECS,PROGRESS}.md`.
+- Tests: `cargo test live_client` 4/4 green; vitest 38/38 green on the new/changed UI files; full `pnpm check` run before commit.
+- Blockers / next step: owner reviews D-147 (PROPOSED) and the #99 PR; real-game validation still pending — fixtures only, first live run should confirm `championName`↔catalog matching (locale drift), `gameTime` semantics and the local-player hint. BL-043+ wires `LcdPollState`/`LcdGameSnapshot` into the game screen; a Settings toggle for `liveClientEnabled` can ride that ticket.
+- Pitfalls: `apps/web`/`packages/engine`/`packages/shared` untouched (GameState already existed in shared); LCD `championName` is the localized display name — the `lcdChampionKey` normalization (lowercase alnum) absorbs apostrophes/spaces but not locale swaps, hence `unmappedChampionNames`.
+
+### Previous handoff (orchestrator wave + BL-060 in flight)
+
+- Date: 2026-11-29
 - Branch/PR: orchestrator wave merged to `main` — PRs #191–#203; BL-060 in flight as PR #204 (`feat/bl-060-backfill-starters`, worktree `draftorb-wt-bl060`)
 - State: REVIEW
 - Done: full autonomous orchestration pass over the post-M2 backlog. Merged: #183 BL-040b (API terms doc), #191 B-077 (SETUP.md), #192 B-078 (aggregate test timeout), #193 B-083 (streaming gunzip for `etl pull --db`), #194 B-080 (backtest report in aggregate archive), #195 B-075 (full zod validation of pick-data manifest), #196 BL-055 (new-game reset), #197 BL-057 (per-role favorites, export schema v2), #198 BL-056 (per-role matchup contexts, D-142 PROPOSED), #199 BL-058 (draft handoff pick→setup), #200 BL-059 (profile starter bundles, migration 023, export schema v3), #202 B-077 BUGS status, #203 B-089 (baseline pill driven by matchup state). Issues #184–#187 renumbered to BL-056..BL-059 and closed; board updated. New issue #201 (BL-060) filed for starter-bundle backfill of historical `profile_games`.

@@ -1,0 +1,112 @@
+/**
+ * Live Client poll loop (BL-042a / issue #99).
+ *
+ * Framework-free interval driver around `pollLiveClientGame`, written for
+ * the game screen (BL-043+) to consume: it creates one poller, feeds it
+ * the `liveClientEnabled` setting and the local-player hints, and applies
+ * `snapshot` states. It never throws and never overlaps polls — a stalled
+ * command is cut by the client-side timeout.
+ *
+ * Backoff (owner constraint): the LCD server only exists during a game,
+ * so `unavailable`/`error` results stretch the cadence exponentially up
+ * to `maxBackoffMs` instead of busy-looping on a dead port; the first
+ * `snapshot` resets it to `intervalMs`.
+ */
+
+import { pollLiveClientGame, type LcdPollState } from './live-client-client';
+import type { LcdMapOptions } from './live-client-map';
+
+export const DEFAULT_LIVE_CLIENT_POLL_INTERVAL_MS = 2000;
+export const DEFAULT_LIVE_CLIENT_MAX_BACKOFF_MS = 15000;
+
+export interface LiveClientPollerOptions {
+  /** Read on every tick so a settings change applies without a restart. */
+  isEnabled: () => boolean;
+  onState: (state: LcdPollState) => void;
+  /** Base poll cadence; defaults to 2 s. */
+  intervalMs?: number;
+  /** Cap for the failure backoff; defaults to 15 s. */
+  maxBackoffMs?: number;
+  /** Per-poll cap forwarded to `pollLiveClientGame`. */
+  timeoutMs?: number;
+  /** Champion lookup + local-player hints forwarded to the mapper. */
+  mapOptions?: LcdMapOptions;
+  /** Injectable poll function for tests. */
+  poll?: (timeoutMs?: number) => Promise<LcdPollState>;
+}
+
+export interface LiveClientPoller {
+  start(): void;
+  stop(): void;
+  /** Runs one poll immediately (also used by tests). */
+  pollOnce(): Promise<LcdPollState>;
+}
+
+export function createLiveClientPoller(options: LiveClientPollerOptions): LiveClientPoller {
+  const intervalMs = options.intervalMs ?? DEFAULT_LIVE_CLIENT_POLL_INTERVAL_MS;
+  const maxBackoffMs = options.maxBackoffMs ?? DEFAULT_LIVE_CLIENT_MAX_BACKOFF_MS;
+  const poll =
+    options.poll ?? ((t?: number) => pollLiveClientGame(undefined, t, options.mapOptions ?? {}));
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let inFlight = false;
+  let failures = 0;
+  let stopped = true;
+
+  /** Delay before the next tick given the consecutive-failure count. */
+  const delayMs = (): number =>
+    failures === 0 ? intervalMs : Math.min(intervalMs * 2 ** failures, maxBackoffMs);
+
+  /** Records the outcome for backoff; `disabled` ticks are free, not failures. */
+  const track = (state: LcdPollState): void => {
+    if (state.kind === 'snapshot') {
+      failures = 0;
+    } else if (state.kind === 'unavailable' || state.kind === 'error') {
+      failures += 1;
+    }
+  };
+
+  const emit = (state: LcdPollState): LcdPollState => {
+    track(state);
+    options.onState(state);
+    return state;
+  };
+
+  const pollOnce = async (): Promise<LcdPollState> => {
+    if (!options.isEnabled()) return emit({ kind: 'disabled' });
+    if (inFlight) return { kind: 'unavailable', reason: 'busy' };
+    inFlight = true;
+    try {
+      return emit(await poll(options.timeoutMs));
+    } catch (err) {
+      // pollLiveClientGame never throws; this guards injected/test polls.
+      return emit({ kind: 'error', message: err instanceof Error ? err.message : String(err) });
+    } finally {
+      inFlight = false;
+    }
+  };
+
+  const tick = async (): Promise<void> => {
+    if (stopped) return;
+    await pollOnce();
+    if (stopped) return;
+    timer = setTimeout(() => {
+      void tick();
+    }, delayMs());
+  };
+
+  return {
+    start() {
+      if (!stopped) return;
+      stopped = false;
+      void tick();
+    },
+    stop() {
+      stopped = true;
+      if (timer !== null) {
+        clearTimeout(timer);
+        timer = null;
+      }
+    },
+    pollOnce,
+  };
+}

@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_SETTINGS, parseSettings, serializeSettings } from './settings';
+import {
+  DEFAULT_SETTINGS,
+  isLiveClientEnabled,
+  parseSettings,
+  serializeSettings,
+} from './settings';
 
 describe('parseSettings', () => {
   it('accepts valid settings without a notice', () => {
@@ -39,5 +44,19 @@ describe('repoFolder setting', () => {
 
   it('rejects an empty folder string', () => {
     expect(parseSettings('{"version":1,"theme":"dark","repoFolder":""}').notice).toBeTruthy();
+  });
+});
+
+describe('liveClientEnabled setting (BL-042a, default disabled)', () => {
+  it('parses the flag when present', () => {
+    const parsed = parseSettings('{"version":1,"theme":"dark","liveClientEnabled":true}');
+    expect(parsed.notice).toBeUndefined();
+    expect(parsed.settings.liveClientEnabled).toBe(true);
+  });
+
+  it('is disabled unless explicitly true', () => {
+    expect(isLiveClientEnabled(DEFAULT_SETTINGS)).toBe(false);
+    expect(isLiveClientEnabled({ ...DEFAULT_SETTINGS, liveClientEnabled: false })).toBe(false);
+    expect(isLiveClientEnabled({ ...DEFAULT_SETTINGS, liveClientEnabled: true })).toBe(true);
   });
 });

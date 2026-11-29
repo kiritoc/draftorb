@@ -1627,3 +1627,17 @@ D-106 asks to check the effect of Top's role-quest Teleport upgrade (live since 
   `DEFAULT_MIN_SETUP_GAMES` gate keeps pages at L4 with `nEff` (D-103).
   Revisit when those cells pass the gate.
 - Status: **ACCEPTED** (owner, 2026-11-29).
+
+### D-143 — Sell advice: minimal spec record — PROPOSED, gated by #180 (BL-063, #209)
+
+- **Gate: this decision is gated by issue #180 / D-140.** While the in-game advice verdict is NO-GO or still pending, no implementation code is authorized; this entry records scope and guardrails only.
+- Context: GOALS.md v3 lists "what I should sell?" on the game screen (BL-046 / #106). BL-063 writes the minimal spec record so the owner can review the guardrails before any implementation ticket is opened.
+- What sell advice is: for the current `GameState` (§8.2), suggest which of the player's **owned** items are candidates to sell — for example to free a slot for a better buy, to cut a completed item back to components, or to swap a weak early item for a later one.
+- Data basis: rule + data hybrid per D-103. Where match data on sells/ups exists and meets the evidence gates it may back a data-driven suggestion; thin data falls back to a labeled rule-based suggestion. Every suggestion carries a human-readable `reason` plus a sample size (`n`/`players`) or the explicit `"rule"` label — never a bare recommendation.
+- Owner guardrails (2026-11-29 decisions session, Q6):
+  1. **Quest items are identified through the D-083 taxonomy** — classes `quest_line` / `quest_reward` (and `jungle_path`, `consumable` where relevant) — never a hardcoded item-id list. When implemented, a test must assert that quest/path/consumable items are never proposed as sell candidates.
+  2. **Phrasing is options, never commands.** Suggestions read as candidates ("candidates if you are short a slot", "consider selling X for Y"), never "sell X" — the Riot game-policy risk is apps that dictate player decisions (D-140 report A2/A4; TFT-style real-time recommendation language is the closest analog).
+  3. **Suggestions reference only items the player owns** in the current `GameState`; the tool never invents an inventory.
+- Open questions left for the implementation ticket: the gold-efficiency model (what counts as "gold spent" vs "value kept" when selling a completed item vs its components), whether selling a completed item refunds its components, when in the phase/time sell advice appears (pre-buy check vs standalone), and whether sell suggestions integrate with the §8.2 "what to skip" output or form their own section.
+- Alternatives: (a) full spec section in SPECS.md now — rejected, the verdict on #180 is pending and a full spec would imply implementation intent; SPECS §8.2 carries only a pointer to this entry; (b) hardcoded quest-item exclusion list — rejected by the owner guardrails, the D-083 taxonomy already encodes the classes and stays current with patches.
+- Status: **PROPOSED** — owner reviews before any implementation ticket; no code while the #180 verdict is NO-GO.

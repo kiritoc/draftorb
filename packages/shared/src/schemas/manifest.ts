@@ -121,6 +121,27 @@ export const manifestSchemaV7 = z
 export type ManifestV7 = z.infer<typeof manifestSchemaV7>;
 
 /**
+ * Manifest schema version 8 — the layout published by BL-031a before
+ * BL-043b added the `questSlot` build-context marker (schema v9). Frozen on
+ * purpose: it must keep accepting exactly the v8 shape so the ETL
+ * latest-pointer guard and the desktop offline cache can tell an intact
+ * older export from a corrupt one.
+ */
+export const manifestSchemaV8 = z
+  .object({
+    patch: z.string().min(1),
+    generatedAt: z.string().min(1),
+    region: z.string().min(1),
+    rankBuckets: z.array(rankBucketSchema),
+    roles: z.array(roleSchema),
+    minimalRoles: z.array(roleSchema),
+    files: z.array(manifestFileSchema),
+    schemaVersion: z.literal(8),
+  })
+  .strict();
+export type ManifestV8 = z.infer<typeof manifestSchemaV8>;
+
+/**
  * Version of the `latest.json` patch pointer (D-051). Bumped when the pointer
  * format changes.
  */

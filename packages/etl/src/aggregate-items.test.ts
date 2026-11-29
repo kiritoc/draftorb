@@ -17,7 +17,8 @@ const PATCH = '16.21';
 const AGG_CONFIG = { ...DEFAULT_CONFIG, evidenceMinDistinctPlayers: 1 };
 
 // Test classes: 9001/9002 completed, 3865 quest_line starter, 9003 component,
-// 3078 completed, 5001 quest_reward, 5002 jungle_path, 2003 consumable.
+// 3078 completed, 5001 quest_reward, 5002 jungle_path, 2003/3340 consumable,
+// 1001 boots.
 const TEST_CLASSES = new Map<number, ItemClassEntry>([
   [9001, { cls: 'completed' }],
   [9002, { cls: 'completed' }],
@@ -27,6 +28,8 @@ const TEST_CLASSES = new Map<number, ItemClassEntry>([
   [5002, { cls: 'jungle_path', laneFamily: 'jungle' }],
   [9003, { cls: 'component' }],
   [2003, { cls: 'consumable' }],
+  [3340, { cls: 'consumable' }],
+  [1001, { cls: 'boots' }],
 ]);
 
 interface ParticipantSpec {
@@ -438,6 +441,79 @@ describe('aggregateItemBuilds', () => {
       expect(row?.players).toBe(1);
       expect(row?.gamesW).toBeCloseTo(2);
       expect(row?.winsW).toBeCloseTo(2);
+    });
+  });
+
+  it('routes ADC boots purchases to the dedicated quest slot (D-106)', async () => {
+    await withDbAsync(async (db, tagsPath) => {
+      seedGame(db, 'm1', {
+        participants: baseParticipants({ role: 'ADC' }),
+        events: [
+          { ts: 400_000, itemId: 9001 }, // completed -> slot 1
+          { ts: 500_000, itemId: 1001 }, // boots -> quest slot 7, not slot 2
+          { ts: 600_000, itemId: 9002 }, // completed -> slot 2 (boots excluded)
+        ],
+      });
+      const rows = await aggregateItemBuilds(db, {
+        tagsPath,
+        fetchFn: mockFetch(),
+        itemClasses: TEST_CLASSES,
+        config: AGG_CONFIG,
+      });
+      const mine = rows.filter((r) => r.myRole === 'ADC' && r.championId === 412);
+      expect(findRow(mine, (r) => r.itemId === 9001)).toMatchObject({ slotIdx: 1 });
+      expect(findRow(mine, (r) => r.itemId === 1001)).toMatchObject({
+        slotIdx: 7,
+        decisionKind: 'item',
+      });
+      // Boots never advanced the completed index: the second completed item
+      // lands on slot 2, not 3.
+      expect(findRow(mine, (r) => r.itemId === 9002)).toMatchObject({ slotIdx: 2 });
+    });
+  });
+
+  it('keeps boots inside the completed index for non-ADC roles (MID unprovable)', async () => {
+    await withDbAsync(async (db, tagsPath) => {
+      seedGame(db, 'm1', {
+        participants: baseParticipants({ role: 'MID' }),
+        events: [
+          { ts: 400_000, itemId: 9001 },
+          { ts: 500_000, itemId: 1001 }, // MID boots: free-vs-paid unprovable -> slot 2
+        ],
+      });
+      const rows = await aggregateItemBuilds(db, {
+        tagsPath,
+        fetchFn: mockFetch(),
+        itemClasses: TEST_CLASSES,
+        config: AGG_CONFIG,
+      });
+      const mine = rows.filter((r) => r.myRole === 'MID' && r.championId === 412);
+      expect(findRow(mine, (r) => r.itemId === 1001)).toMatchObject({ slotIdx: 2 });
+    });
+  });
+
+  it('routes SUPPORT control-ward purchases to the quest slot only for SUPPORT', async () => {
+    await withDbAsync(async (db, tagsPath) => {
+      seedGame(db, 'm1', {
+        events: [
+          { ts: 0, itemId: 3340 }, // me (SUPPORT) -> quest slot 7
+          { ts: 1_000, puuid: 'p-ally-0', itemId: 3340 }, // ally ADC -> plain consumable
+        ],
+      });
+      const rows = await aggregateItemBuilds(db, {
+        tagsPath,
+        fetchFn: mockFetch(),
+        itemClasses: TEST_CLASSES,
+        config: AGG_CONFIG,
+      });
+      const ward = findRow(rows, (r) => r.itemId === 3340);
+      expect(ward).toMatchObject({
+        myRole: 'SUPPORT',
+        slotIdx: 7,
+        decisionKind: 'item',
+      });
+      // The ally ADC purchase of the same ward item produced no row at all.
+      expect(rows.filter((r) => r.itemId === 3340)).toHaveLength(1);
     });
   });
 

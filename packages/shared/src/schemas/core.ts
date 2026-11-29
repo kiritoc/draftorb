@@ -21,8 +21,10 @@ export const SHARED_VERSION = '0.0.1' as const;
  * BL-052); merges the BL-013a v6 shape so both features ship together.
  * v8: `roles/<ROLE>/summoners/<championId>.json`, `roles/<ROLE>/starters/`
  * and `roles/<ROLE>/starters.json` exports added (BL-031a).
+ * v9: build contexts gain the optional `questSlot` marker for the dedicated
+ * role-quest slot (D-106, BL-043b).
  */
-export const MANIFEST_SCHEMA_VERSION = 8;
+export const MANIFEST_SCHEMA_VERSION = 9;
 
 /**
  * Version of the engine output contract (`DraftResult`, SPECS §7). Bumped on every

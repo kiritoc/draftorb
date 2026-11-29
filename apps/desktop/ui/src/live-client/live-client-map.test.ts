@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
+import { gameStateSchema } from '@draftorb/shared';
+
 import { lcdChampionKey, lcdGameTimeSeconds, mapLcdGame } from './live-client-map';
 
 /** Unwraps a nullable test value; fails the test loudly when absent. */
@@ -104,6 +106,9 @@ describe('mapLcdGame', () => {
     // Team kill diff: ORDER (5+3+3+3+3=17... wait per-fixture scores) minus CHAOS.
     // ORDER kills: Olaf 5 + four players with default kills 3 = 17; CHAOS: 8 + 4*3 = 20.
     expect(must(state).kills).toBe(-3);
+    // The emitted GameState must satisfy the shared schema — `kills` is a
+    // signed team diff (SPECS §8.2), so a negative value is valid.
+    expect(() => gameStateSchema.parse(must(state))).not.toThrow();
     // D-147: fields the narrow endpoints do not expose stay absent.
     expect(must(state).goldDiff).toBeUndefined();
     expect(must(state).towers).toBeUndefined();

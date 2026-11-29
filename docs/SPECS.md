@@ -189,6 +189,8 @@ Steps:
 
 Role quests (D-106, since public patch 26.1): the item-slot model of D-082/D-083 must be extended — ADC moves boots into a separate seventh slot (6 items plus boots) through its role quest; Mid gets free tier 3 boots; Support gets a role-quest slot for up to 2 Control Wards; Top's quest upgrades Teleport (relevant to summoner advice). Display rule: up to 6 inventory items including boots, plus the ADC boots slot after the quest. The D-106 Teleport check is recorded in D-137: Top Teleport stays a ~27–40% minority share post-quest, so summoner advice needs no quest special-casing.
 
+Sell advice (v3 scope, GOALS.md): the minimal spec is recorded in D-143 — PROPOSED, gated by #180; no implementation while the in-game advice verdict is NO-GO.
+
 ### 8.3 Summoner spells and starter items (BL-031a data path)
 
 Summoner spells ride the same evidence and back-off rules as runes (§8.1, D-102): per (champion, role) aggregated unordered spell pairs (`minId:maxId`, §18.5) over the lane-slots -> damage-mix -> global chain, each pair's win rate shrunk toward the same pair in the next broader context, ranked by shrunk win rate with pick share as tie-break; every pick carries `nEff`, `players`, `pickShare` and `lowData`, and the optional Master+ toggle applies. Data comes from `participants.summoner1_id/summoner2_id` (match-v5 `spell1Id`/`spell2Id`, filled for pre-migration rows by `pnpm etl backfill-summoners`) aggregated into `summoner_ctx` and exported as `roles/<ROLE>/summoners/<championId>.json` for the full roles (SUPPORT, TOP, JUNGLE).

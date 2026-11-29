@@ -23,8 +23,10 @@ export const SHARED_VERSION = '0.0.1' as const;
  * and `roles/<ROLE>/starters.json` exports added (BL-031a).
  * v9: build contexts gain the optional `questSlot` marker for the dedicated
  * role-quest slot (D-106, BL-043b).
+ * v10: the manifest gains `queueId` identifying the match queue the
+ * aggregates were built from (archived Data Policies B3, D-141, BL-062).
  */
-export const MANIFEST_SCHEMA_VERSION = 9;
+export const MANIFEST_SCHEMA_VERSION = 10;
 
 /**
  * Version of the engine output contract (`DraftResult`, SPECS §7). Bumped on every

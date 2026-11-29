@@ -33,6 +33,12 @@ export const manifestSchema = z
      * BL-024). Empty when every exported role has the full layout.
      */
     minimalRoles: z.array(roleSchema),
+    /**
+     * Riot match-v5 queueId the aggregates were built from (420 = ranked
+     * solo/duo). The archived Riot Data Policies require published aggregate
+     * statistics to identify their queues (report B3, D-141, BL-062).
+     */
+    queueId: z.number().int().positive(),
     files: z.array(manifestFileSchema),
     schemaVersion: z.literal(MANIFEST_SCHEMA_VERSION),
   })
@@ -140,6 +146,26 @@ export const manifestSchemaV8 = z
   })
   .strict();
 export type ManifestV8 = z.infer<typeof manifestSchemaV8>;
+
+/**
+ * Manifest schema version 9 — the layout published by BL-043b before
+ * BL-062 added `queueId` (schema v10). Frozen on purpose: it must keep
+ * accepting exactly the v9 shape so the ETL latest-pointer guard and the
+ * desktop offline cache can tell an intact older export from a corrupt one.
+ */
+export const manifestSchemaV9 = z
+  .object({
+    patch: z.string().min(1),
+    generatedAt: z.string().min(1),
+    region: z.string().min(1),
+    rankBuckets: z.array(rankBucketSchema),
+    roles: z.array(roleSchema),
+    minimalRoles: z.array(roleSchema),
+    files: z.array(manifestFileSchema),
+    schemaVersion: z.literal(9),
+  })
+  .strict();
+export type ManifestV9 = z.infer<typeof manifestSchemaV9>;
 
 /**
  * Version of the `latest.json` patch pointer (D-051). Bumped when the pointer

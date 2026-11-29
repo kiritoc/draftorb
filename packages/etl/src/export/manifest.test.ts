@@ -61,6 +61,9 @@ describe('exportJson', () => {
     ]);
     expect(manifest.patch).toBe(PATCH);
     expect(manifest.generatedAt).toBe(FIXED_NOW.toISOString());
+    // BL-062: the manifest identifies the queue the aggregates were built
+    // from (archived Data Policies B3); seeded matches default to 420.
+    expect(manifest.queueId).toBe(420);
     const paths = manifest.files.map((f) => f.path).sort();
     // The manifest is not listed in its own `files`.
     expect(paths).toEqual([

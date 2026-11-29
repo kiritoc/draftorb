@@ -26,6 +26,7 @@ import {
   manifestSchemaV6,
   manifestSchemaV7,
   manifestSchemaV8,
+  manifestSchemaV9,
   patchMetaSchema,
   pickRateSamplesSchema,
   pickRateSchema,
@@ -48,6 +49,7 @@ import {
   type ManifestV6,
   type ManifestV7,
   type ManifestV8,
+  type ManifestV9,
   type PickRateSamples,
   type RecommendData,
   type Role,
@@ -187,19 +189,26 @@ export function createRecommendData(
   };
 }
 
-/** Manifest shapes the cache accepts: the current schema plus the frozen v8,
- *  v7, v6 and v5 layouts published before `pick-rate-samples.json`, the
- *  summoner/starter files and the `questSlot` build marker existed
- *  (BL-052, BL-031a, BL-043b). A v5/v6/v7/v8 cache stays fully usable — the
- *  optional files/fields are simply absent until the next republish. Older
- *  layouts (v4 and below) are still rejected: they predate `minimalRoles`
- *  and cannot drive the loader. */
+/** Manifest shapes the cache accepts: the current schema plus the frozen v9,
+ *  v8, v7, v6 and v5 layouts published before `queueId`, `pick-rate-samples.json`,
+ *  the summoner/starter files and the `questSlot` build marker existed
+ *  (BL-062, BL-052, BL-031a, BL-043b). A v5..v9 cache stays fully usable —
+ *  the optional files/fields are simply absent until the next republish.
+ *  Older layouts (v4 and below) are still rejected: they predate
+ *  `minimalRoles` and cannot drive the loader. */
 const cachedManifestSchema = manifestSchema
+  .or(manifestSchemaV9)
   .or(manifestSchemaV8)
   .or(manifestSchemaV7)
   .or(manifestSchemaV6)
   .or(manifestSchemaV5);
-type CachedManifest = Manifest | ManifestV8 | ManifestV7 | ManifestV6 | ManifestV5;
+type CachedManifest =
+  | Manifest
+  | ManifestV9
+  | ManifestV8
+  | ManifestV7
+  | ManifestV6
+  | ManifestV5;
 
 interface CachedRelease {
   latest: Latest;

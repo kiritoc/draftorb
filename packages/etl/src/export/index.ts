@@ -28,6 +28,7 @@ import {
   manifestSchemaV6,
   manifestSchemaV7,
   manifestSchemaV8,
+  manifestSchemaV9,
   type ChampionTagsMap,
   type Latest,
   type Manifest,
@@ -36,6 +37,7 @@ import {
 } from '@draftorb/shared';
 import { latestPatch, PATCH_PATTERN } from '../aggregate';
 import { readAggregateSnapshot } from '../aggregate-meta';
+import { RANKED_SOLO_QUEUE_ID } from '../matches';
 import { comparePatches } from '../matches-store';
 import { defaultManualDataDir, defaultPublicDataDir } from '../config/paths';
 import { loadItemClasses } from '../item-classes';
@@ -107,13 +109,15 @@ function all<T>(db: Database.Database, sql: string, params: readonly unknown[] =
 }
 
 /** Published manifest shapes the pointer guard accepts, newest first: the
- *  current schema, then the frozen v8 layout from before the BL-043b v9
+ *  current schema, then the frozen v9 layout from before the BL-062 v10
+ *  `queueId` bump, then the frozen v8 layout from before the BL-043b v9
  *  bump, then the frozen v7 layout from before the BL-031a v8 bump, then
  *  the frozen v6 layout from before the BL-052 v7 bump, then the frozen v5
  *  layout from before the BL-013a v6 bump, then the frozen v4 layout from
  *  before the BL-024 v5 bump. */
 const PUBLISHED_MANIFEST_SCHEMAS = [
   manifestSchema,
+  manifestSchemaV9,
   manifestSchemaV8,
   manifestSchemaV7,
   manifestSchemaV6,
@@ -293,6 +297,23 @@ export function exportJson(db: Database.Database, options: ExportOptions = {}): 
     );
   }
 
+  // --- Queue identity (BL-062, D-141, archived Data Policies B3) ---
+  // Aggregates are never filtered by queue_id either, so the manifest labels
+  // the queue the same way `region` labels the platform: the stored queue
+  // when unambiguous, the lowest queue_id when mixed, with a warning.
+  const queueRows = all<{ queueId: number }>(
+    db,
+    `SELECT DISTINCT queue_id AS queueId FROM matches ORDER BY queue_id`,
+  );
+  const firstQueue = queueRows[0];
+  const queueId = firstQueue?.queueId ?? RANKED_SOLO_QUEUE_ID;
+  if (queueRows.length > 1 && firstQueue !== undefined) {
+    warnings.push(
+      `export: database contains ${queueRows.length} queues (` +
+        `${queueRows.map((r) => r.queueId).join(', ')}); labelled as ${queueId}; aggregates combine all queues`,
+    );
+  }
+
   // --- Build file contents (compact JSON for data files; manifest uses null, 2) ---
   const filesToWrite: Array<{ relativePath: string; content: string }> = [];
 
@@ -457,6 +478,7 @@ export function exportJson(db: Database.Database, options: ExportOptions = {}): 
       patch: targetPatch,
       generatedAt,
       region,
+      queueId,
       roles,
       minimalRoles,
       files: written,

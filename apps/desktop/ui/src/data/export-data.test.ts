@@ -49,6 +49,7 @@ function seedCache(
     roles?: ('SUPPORT' | 'ADC')[];
     minimalRoles?: ('SUPPORT' | 'ADC')[];
     schemaVersion?: number;
+    queueId?: number;
   } = {},
 ): void {
   const patchFiles: Record<string, unknown> = {
@@ -65,6 +66,8 @@ function seedCache(
     rankBuckets: ['IRON'],
     roles: overrides.roles ?? ['SUPPORT'],
     minimalRoles: overrides.minimalRoles ?? [],
+    // v10 manifests carry `queueId`; older frozen layouts must not (strict).
+    ...(overrides.queueId !== undefined ? { queueId: overrides.queueId } : {}),
     files: [...Object.keys(patchFiles), '/latest.json', '/champion-tags.json'].map((path) => ({
       path,
       sha256: '0'.repeat(64),
@@ -246,6 +249,20 @@ describe('loadPickData', () => {
     const pick = await loadPickData('SUPPORT');
     expect(pick?.data.baselines).toHaveLength(1);
     expect(pick?.pickRateSamples).toBeUndefined();
+  });
+
+  it('still loads a cached v9 manifest (pre-queueId export) without the field (BL-062)', async () => {
+    // BL-062 bumped the manifest to v10 with `queueId`; a v9 cache written
+    // before it validates against the frozen v9 schema and loads unchanged.
+    seedCache({ schemaVersion: 9 });
+    const pick = await loadPickData('SUPPORT');
+    expect(pick?.data.baselines).toHaveLength(1);
+  });
+
+  it('loads a v10 manifest carrying queueId (BL-062)', async () => {
+    seedCache({ schemaVersion: 10, queueId: 420 });
+    const pick = await loadPickData('SUPPORT');
+    expect(pick?.data.baselines).toHaveLength(1);
   });
 
   it('skips per-champion rune exports: they are read lazily by the setup screen', async () => {

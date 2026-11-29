@@ -90,6 +90,7 @@ function manifestFor(
     rankBuckets: [],
     roles: [],
     minimalRoles: [],
+    queueId: 420,
     files: entries,
     schemaVersion: MANIFEST_SCHEMA_VERSION,
   });

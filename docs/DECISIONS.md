@@ -1079,18 +1079,24 @@ Update: `packages/engine/src/personalize.ts`, `packages/engine/test/personalize.
 
 ### D-090 — `pnpm etl tune-priors` grid search — ACCEPTED (owner, 2026-11-29), as amended
 
-New ETL command grid-searches `k0`, `k`, `kLane` on the same frozen
-temporal holdout as `backtest draft`, reusing `buildEngineData` and
-`runBacktestDraft`. Default grid k0 {10,20,40} x k {20,40,80,160} x
-kLane {20,40,80}; `--role` restricts evaluation to one role's players.
-Results are in-sample for patch selection — confirm with
-`backtest draft` before changing `DEFAULT_CONFIG`. `s` and
-`pairMainEffectAdjust` are deliberately outside the grid. Update:
+New ETL command grid-searches `k0`, `k`, `kLane` on the validation window —
+the LAST TRAINING PATCH — never on the frozen temporal holdout used by
+`backtest draft` (amendment below; the original text searched the holdout,
+which contaminated the D-023 gate). This is the same train-only practice as
+D-133: `buildEngineData` excludes the holdout patch and the validation
+patch from the aggregate rebuild, and each grid point is one
+`evaluatePatch` call on validation-patch rows. Default grid
+k0 {10,20,40} x k {20,40,80,160} x kLane {20,40,80}; `--role` restricts
+evaluation to one role's players. Results remain in-sample for patch
+selection — confirm with `backtest draft` before changing `DEFAULT_CONFIG`.
+`s` and `pairMainEffectAdjust` are deliberately outside the grid. Update:
 `packages/etl/src/commands/{tune-priors,backtest}.ts`, `cli.ts`.
 
 - Owner ruling 2026-11-29: accepted as amended — the grid search must run on
   the validation window, never the frozen holdout (fix tracked as BL-061 /
-  issue #207).
+  issue #207; implemented 2026-11-29 — the report now carries
+  `validationPatch`/`trainingPatches` and a regression test fails if the
+  search ever evaluates the holdout patch).
 
 ### D-091 — Local-first ETL: schedule disabled, exports + periodic DB backups — ACCEPTED (owner, 2026-11-12), amended by D-094
 

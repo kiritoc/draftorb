@@ -3,6 +3,7 @@
 mod app_files;
 mod data_cache;
 mod lcu;
+mod live_client;
 mod profile_file;
 mod repo_pool;
 
@@ -115,7 +116,8 @@ fn main() {
             data_cache_write,
             data_cache_prune,
             data_cache_clear,
-            lcu::lcu_champ_select_snapshot
+            lcu::lcu_champ_select_snapshot,
+            live_client::lcd_game_state_snapshot
         ])
         .run(tauri::generate_context!())
         .expect("error while running DraftOrb");

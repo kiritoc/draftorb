@@ -1642,8 +1642,6 @@ D-106 asks to check the effect of Top's role-quest Teleport upgrade (live since 
 - Alternatives: (a) full spec section in SPECS.md now — rejected, the verdict on #180 is pending and a full spec would imply implementation intent; SPECS §8.2 carries only a pointer to this entry; (b) hardcoded quest-item exclusion list — rejected by the owner guardrails, the D-083 taxonomy already encodes the classes and stays current with patches.
 - Status: **PROPOSED** — owner reviews before any implementation ticket; no code while the #180 verdict is NO-GO.
 
-<<<<<<< HEAD
-
 ### D-144 — LCU champ-select reader: Rust transport, kill switch, mapping contract — ACCEPTED (owner, 2026-11-29) (BL-041a, #97)
 
 - Context: BL-041a (#97) implements the LCU leg of SPECS §9 auto-detection (D-105; D-140 verdict GO for LCU, owner ruling 2026-11-29). Owner requirements added in the #97 comment: kill switch from THIS ticket, endpoint list for Developer Portal annotation before distribution, timeout + clean error state, manual input unaffected.

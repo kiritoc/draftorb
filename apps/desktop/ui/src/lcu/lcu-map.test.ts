@@ -79,6 +79,7 @@ describe('mapLcuSessionJson', () => {
     const d = draft as LcuDraftSnapshot;
     expect(d.phase).toBe('ChampSelect');
     expect(d.sessionStatus).toBe('CHOOSING');
+    expect(d.userIdentified).toBe(true);
     expect(d.userRole).toBe('TOP');
     expect(d.userChampionId).toBe(81);
     expect(d.allies).toEqual([
@@ -102,6 +103,7 @@ describe('mapLcuSessionJson', () => {
     const draft = mapLcuSessionJson({ status: 'FINISHED' });
     expect(draft).toMatchObject({
       sessionStatus: 'FINISHED',
+      userIdentified: false,
       userRole: null,
       userChampionId: null,
       allies: [],
@@ -110,7 +112,7 @@ describe('mapLcuSessionJson', () => {
     });
   });
 
-  it('treats every myTeam member as an ally when no isPlayer flag exists', () => {
+  it('flags the snapshot as degraded when no strategy identifies the local player', () => {
     const draft = mapLcuSessionJson({
       myTeam: [
         { championId: 1, assignedPosition: 'TOP' },
@@ -120,9 +122,69 @@ describe('mapLcuSessionJson', () => {
         { championId: 5, assignedPosition: 'UTILITY' },
       ],
     });
+    // Nothing is silently treated as the user: the flag is explicit and
+    // every myTeam member stays a candidate ally (capped at 4).
+    expect(draft?.userIdentified).toBe(false);
     expect(draft?.userRole).toBeNull();
+    expect(draft?.userChampionId).toBeNull();
     expect(draft?.allies).toHaveLength(4); // capped at the DraftInput limit
     expect(draft?.allies[0]).toEqual({ championId: 1, role: 'TOP' });
+  });
+
+  it('identifies the local player via localPlayerCellId -> cellId', () => {
+    const draft = mapLcuSessionJson({
+      localPlayerCellId: 42,
+      myTeam: [
+        { championId: 81, cellId: 7, assignedPosition: 'TOP' },
+        { championId: 64, cellId: 42, assignedPosition: 'JUNGLE' }, // the local player
+        { championId: 103, cellId: 9, assignedPosition: 'MIDDLE' },
+      ],
+      enemyTeam: [{ championId: 91, cellId: 1, assignedPosition: 'TOP' }],
+    });
+    expect(draft?.userIdentified).toBe(true);
+    expect(draft?.userRole).toBe('JUNGLE');
+    expect(draft?.userChampionId).toBe(64);
+    // The identified player is excluded from allies.
+    expect(draft?.allies).toEqual([
+      { championId: 81, role: 'TOP' },
+      { championId: 103, role: 'MID' },
+    ]);
+  });
+
+  it('prefers the cell-id match over the isPlayer flag', () => {
+    const draft = mapLcuSessionJson({
+      localPlayerCellId: 42,
+      myTeam: [
+        { championId: 81, cellId: 7, assignedPosition: 'TOP', isPlayer: true },
+        { championId: 64, cellId: 42, assignedPosition: 'JUNGLE' },
+      ],
+    });
+    expect(draft?.userIdentified).toBe(true);
+    expect(draft?.userRole).toBe('JUNGLE');
+    expect(draft?.userChampionId).toBe(64);
+    expect(draft?.allies).toEqual([{ championId: 81, role: 'TOP' }]);
+  });
+
+  it('falls back to isPlayer when localPlayerCellId matches nobody', () => {
+    const draft = mapLcuSessionJson({
+      localPlayerCellId: 999, // no participant has this cellId
+      myTeam: [
+        { championId: 81, cellId: 7, assignedPosition: 'TOP' },
+        { championId: 64, cellId: 8, assignedPosition: 'JUNGLE', isPlayer: true },
+      ],
+    });
+    expect(draft?.userIdentified).toBe(true);
+    expect(draft?.userRole).toBe('JUNGLE');
+    expect(draft?.allies).toEqual([{ championId: 81, role: 'TOP' }]);
+  });
+
+  it('keeps cellId and localPlayerCellId through schema validation', () => {
+    const parsed = lcuSessionSchema.parse({
+      localPlayerCellId: 42,
+      myTeam: [{ championId: 81, cellId: 42 }],
+    });
+    expect(parsed.localPlayerCellId).toBe(42);
+    expect(parsed.myTeam?.[0]?.cellId).toBe(42);
   });
 
   it('falls back through position fields and drops unknown positions', () => {

@@ -17,9 +17,15 @@
  * - Enemy roles are filled when the client reports them: they are the real
  *   assigned positions, better than inference. The player can still
  *   override any field (AC of #98).
- * - The local player is the `myTeam` participant with `isPlayer: true`;
- *   its position becomes `userRole`. Without one, every `myTeam`
- *   participant is treated as an ally and `userRole` stays null.
+ * - Local-player identification is multi-strategy because `isPlayer` is
+ *   not confirmed against a real LCU session (D-144): (a) session
+ *   `localPlayerCellId` matched against participant `cellId`, then
+ *   (b) participant `isPlayer === true`. The schema carries no
+ *   session-level summoner/game id, so no summoner-matching strategy
+ *   exists. When neither matches, `userIdentified` is `false`, the user
+ *   fields stay `null` and `allies` keeps the first `myTeam` members —
+ *   possibly including the local player — so consumers must treat the
+ *   snapshot as degraded instead of silently mis-filling fields.
  * - Bans are the session `actions` with `type: 'ban'` and
  *   `completed: true`, deduplicated, capped at the `DraftInput` limit of
  *   10 (SPECS §2).
@@ -40,11 +46,21 @@ export interface LcuDraftSnapshot {
   sessionStatus: string | null;
   /** LCU gameflow phase that produced this snapshot (always `ChampSelect`). */
   phase: string;
-  /** Drafted role of the local player, or null when unknown. */
+  /**
+   * False when no participant could be identified as the local player.
+   * In that degraded state `userRole`/`userChampionId` are null and
+   * `allies` may contain the local player (up to the usual 4-entry cap).
+   */
+  userIdentified: boolean;
+  /** Drafted role of the local player, or null when unknown/unidentified. */
   userRole: Role | null;
-  /** Locked pick of the local player, or null while undecided. */
+  /** Locked pick of the local player, or null while undecided/unidentified. */
   userChampionId: ChampionId | null;
-  /** Up to 4 allied picks (myTeam minus the local player). */
+  /**
+   * Up to 4 allied picks: `myTeam` minus the local player when it is
+   * identified; the first `myTeam` members otherwise (degraded, see
+   * `userIdentified`).
+   */
   allies: LcuDraftSlot[];
   /** Up to 5 enemy picks. */
   enemies: LcuDraftSlot[];
@@ -86,6 +102,23 @@ function toSlot(participant: LcuParticipant): LcuDraftSlot {
 }
 
 /**
+ * Index of the local player inside `myTeam`, or -1 when no strategy
+ * identifies it. Order matters: the cell-id match (community-documented
+ * `localPlayerCellId` -> participant `cellId`) wins over the `isPlayer`
+ * flag; a `localPlayerCellId` that matches nobody falls through to the
+ * flag.
+ */
+function localPlayerIndex(session: LcuSession): number {
+  const myTeam = session.myTeam ?? [];
+  const cellId = session.localPlayerCellId;
+  if (cellId !== undefined) {
+    const byCell = myTeam.findIndex((participant) => participant.cellId === cellId);
+    if (byCell >= 0) return byCell;
+  }
+  return myTeam.findIndex((participant) => participant.isPlayer === true);
+}
+
+/**
  * Maps a validated LCU session to draft fields. Returns `null` when the
  * payload does not match `lcuSessionSchema` at all (missing teams are fine
  * — they simply yield empty lists).
@@ -94,8 +127,11 @@ export function mapLcuSession(session: LcuSession, phase = 'ChampSelect'): LcuDr
   const myTeam = session.myTeam ?? [];
   const enemyTeam = session.enemyTeam ?? [];
 
-  const userIndex = myTeam.findIndex((p) => p.isPlayer === true);
+  const userIndex = localPlayerIndex(session);
   const user = userIndex >= 0 ? myTeam[userIndex] : undefined;
+  // When the local player is unidentified (-1) nothing is excluded: every
+  // myTeam member stays a candidate ally, capped at ALLY_LIMIT, and
+  // `userIdentified: false` tells consumers the list is degraded.
   const allies = myTeam.filter((_, i) => i !== userIndex).slice(0, ALLY_LIMIT);
 
   const bans: ChampionId[] = [];
@@ -111,6 +147,7 @@ export function mapLcuSession(session: LcuSession, phase = 'ChampSelect'): LcuDr
   return {
     sessionStatus: session.status ?? null,
     phase,
+    userIdentified: user !== undefined,
     userRole: user === undefined ? null : (participantRole(user) ?? null),
     userChampionId: user === undefined ? null : participantChampionId(user),
     allies: allies.map(toSlot),

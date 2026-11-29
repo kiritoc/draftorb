@@ -13,8 +13,8 @@
 //! all LCU reading here, before any file or network access (D-144).
 
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
-use std::time::Duration;
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 use tauri::Manager;
@@ -66,11 +66,10 @@ pub fn parse_lockfile(content: &str) -> Option<Lockfile> {
     })
 }
 
-/// Candidate lockfile locations, in order: explicit env override (dev and
-/// tests), the documented `%LOCALAPPDATA%` path, then the install directory
-/// of the running LeagueClientUx/LeagueClient process (found via
-/// PowerShell, the same trick as `scripts/live-client-probe.ts`).
-pub fn lockfile_candidates() -> Vec<PathBuf> {
+/// Cheap lockfile candidates checked on every poll, in order: explicit env
+/// override (dev and tests), then the documented `%LOCALAPPDATA%` path.
+/// Building these never spawns a process, so they stay eager.
+fn static_lockfile_candidates() -> Vec<PathBuf> {
     let mut candidates: Vec<PathBuf> = Vec::new();
     if let Ok(explicit) = std::env::var("DRAFTORB_LCU_LOCKFILE") {
         if !explicit.is_empty() {
@@ -85,16 +84,82 @@ pub fn lockfile_candidates() -> Vec<PathBuf> {
                 .join("lockfile"),
         );
     }
-    if let Some(from_process) = lockfile_from_process() {
-        candidates.push(from_process);
-    }
     candidates
 }
 
-/// First existing candidate, or `None` when the client is not installed at
-/// a known location / not running.
+/// How often the PowerShell process probe may run while no lockfile has
+/// been found yet. Bounds the spawn to one per interval instead of one
+/// per 2 s poll when the client is simply not running.
+const LOCKFILE_REPROBE_INTERVAL: Duration = Duration::from_secs(30);
+
+#[derive(Default)]
+struct LockfileCache {
+    /// Last resolved lockfile path, re-validated with `is_file()` on every
+    /// call so a moved or deleted file triggers a fresh resolution.
+    resolved: Option<PathBuf>,
+    /// Last process-probe attempt (hit or miss); throttles the PowerShell
+    /// spawn when no lockfile exists at any known location.
+    last_probe: Option<Instant>,
+}
+
+static LOCKFILE_CACHE: OnceLock<Mutex<LockfileCache>> = OnceLock::new();
+
+fn lockfile_cache() -> &'static Mutex<LockfileCache> {
+    LOCKFILE_CACHE.get_or_init(|| Mutex::new(LockfileCache::default()))
+}
+
+/// First existing static candidate, or `None`. Cheap: filesystem checks
+/// only, no process spawn.
+fn find_static_lockfile() -> Option<PathBuf> {
+    static_lockfile_candidates()
+        .into_iter()
+        .find(|p| p.is_file())
+}
+
+/// Resolves the lockfile path, evaluated lazily and cached:
+///
+/// 1. The env override and `%LOCALAPPDATA%` path are checked on every call
+///    (cheap `is_file` probes, no process spawn).
+/// 2. Only when both miss does the PowerShell process probe run — at most
+///    once per `LOCKFILE_REPROBE_INTERVAL` while nothing is found.
+/// 3. A discovered path (from any source) is cached for the rest of the
+///    app run and re-resolved only when the file disappears.
+///
+/// Returns `None` when the client is not installed at a known location /
+/// not running.
 pub fn find_lockfile() -> Option<PathBuf> {
-    lockfile_candidates().into_iter().find(|p| p.is_file())
+    let cache = lockfile_cache();
+    let mut guard = cache.lock().unwrap_or_else(|e| e.into_inner());
+
+    if let Some(path) = guard.resolved.as_ref() {
+        if path.is_file() {
+            return Some(path.clone());
+        }
+        // The cached file vanished (client update/move): drop it and
+        // re-resolve below.
+        guard.resolved = None;
+    }
+
+    if let Some(path) = find_static_lockfile() {
+        guard.resolved = Some(path.clone());
+        return Some(path);
+    }
+
+    let now = Instant::now();
+    if let Some(last) = guard.last_probe {
+        if now.duration_since(last) < LOCKFILE_REPROBE_INTERVAL {
+            return None;
+        }
+    }
+    guard.last_probe = Some(now);
+
+    match lockfile_from_process() {
+        Some(path) if path.is_file() => {
+            guard.resolved = Some(path.clone());
+            Some(path)
+        }
+        _ => None,
+    }
 }
 
 /// Locate the lockfile next to the running client executable. Windows-only
@@ -261,6 +326,21 @@ mod tests {
         assert!(lcu_enabled(&dir));
         std::fs::write(dir.join("settings.json"), r#"{"theme":"dark"}"#).unwrap();
         assert!(lcu_enabled(&dir));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn find_lockfile_prefers_the_env_override_and_caches_it() {
+        let dir = std::env::temp_dir().join(format!("draftorb-lcu-lock-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let lockfile = dir.join("lockfile");
+        std::fs::write(&lockfile, "name:1:2:pw:https").unwrap();
+        std::env::set_var("DRAFTORB_LCU_LOCKFILE", &lockfile);
+        // First call resolves via the env override (before any process
+        // probe); the second is served from the cache.
+        assert_eq!(find_lockfile(), Some(lockfile.clone()));
+        assert_eq!(find_lockfile(), Some(lockfile));
+        std::env::remove_var("DRAFTORB_LCU_LOCKFILE");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -30,11 +30,17 @@ export type LcuSnapshotResult = z.infer<typeof lcuSnapshotResultSchema>;
 
 /**
  * One champ-select participant. Only the fields the mapper needs are
- * declared; every other field (summoner names, spell ids, cell ids...) is
- * ignored on purpose.
+ * declared; every other field (summoner names, spell ids...) is ignored on
+ * purpose.
  */
 export const lcuParticipantSchema = z.object({
   championId: z.number().int().nonnegative().optional(),
+  /**
+   * Participant cell id, matched against the session-level
+   * `localPlayerCellId` (community-documented local-player strategy).
+   * Optional: real payloads may omit it.
+   */
+  cellId: z.number().int().optional(),
   assignedPosition: z.string().optional(),
   selectedPosition: z.string().optional(),
   position: z.string().optional(),
@@ -53,6 +59,12 @@ export type LcuAction = z.infer<typeof lcuActionSchema>;
 
 export const lcuSessionSchema = z.object({
   status: z.string().optional(),
+  /**
+   * Community-documented cell id of the local player; matched against
+   * participant `cellId` before falling back to `isPlayer`. Optional:
+   * absence is not an error, it just disables that strategy.
+   */
+  localPlayerCellId: z.number().int().optional(),
   myTeam: z.array(lcuParticipantSchema).optional(),
   enemyTeam: z.array(lcuParticipantSchema).optional(),
   actions: z.array(lcuActionSchema).optional(),

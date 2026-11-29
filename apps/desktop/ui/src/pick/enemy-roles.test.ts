@@ -52,6 +52,18 @@ describe('enemyRoleViews', () => {
     expect(views).toEqual([{ championId: 200, source: 'manual', role: 'SUPPORT', confidence: 1 }]);
   });
 
+  it('labels a client-filled role as auto instead of manual (BL-041b)', () => {
+    const views = enemyRoleViews([{ championId: 200, role: 'SUPPORT' }], roleProb, new Set([0]));
+
+    expect(views).toEqual([{ championId: 200, source: 'auto', role: 'SUPPORT', confidence: 1 }]);
+  });
+
+  it('keeps the manual label when the slot is not in the auto set', () => {
+    const views = enemyRoleViews([{ championId: 200, role: 'SUPPORT' }], roleProb, new Set([1]));
+
+    expect(views[0]?.source).toBe('manual');
+  });
+
   it('marks a slot the engine cannot resolve as unresolved', () => {
     const views = enemyRoleViews([{ championId: 999 }], roleProb);
 

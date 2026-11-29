@@ -80,4 +80,14 @@ describe('AppShell', () => {
     expect(settings).toContain('Follow Windows');
     expect(settings).toContain('Settings were reset');
   });
+
+  it('renders the LCU auto-fill toggle on the settings screen (BL-041b)', () => {
+    const settings = render({
+      screen: 'settings',
+      lcuEnabled: true,
+      onLcuEnabledChange: () => {},
+    });
+    expect(settings).toContain(strings.lcuSettingLabel);
+    expect(settings).toContain('type="checkbox"');
+  });
 });

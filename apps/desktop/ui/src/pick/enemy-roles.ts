@@ -14,7 +14,7 @@ export type EnemyRoleSlot = Omit<Slot, 'championId'> & {
   readonly championId: ChampionId | null;
 };
 
-export type EnemyRoleSource = 'manual' | 'inferred' | 'unresolved';
+export type EnemyRoleSource = 'manual' | 'auto' | 'inferred' | 'unresolved';
 
 export interface EnemyRoleView {
   readonly championId: ChampionId;
@@ -27,11 +27,14 @@ export interface EnemyRoleView {
  * Returns one view per input slot (`null` for empty slots), aligned by index.
  * Manual roles are reported with confidence 1 only when the engine keeps them;
  * slots the engine drops (missing probabilities, ambiguous fixed roles) stay
- * `unresolved`.
+ * `unresolved`. `autoRoleIndexes` marks slots whose role came from the LCU
+ * auto-fill (BL-041b): they behave like manual fixed roles for the engine but
+ * display as client-supplied, and a user role edit simply removes the index.
  */
 export function enemyRoleViews(
   slots: readonly EnemyRoleSlot[],
   roleProb: ChampionRoleProbabilities,
+  autoRoleIndexes?: ReadonlySet<number>,
 ): readonly (EnemyRoleView | null)[] {
   const filled = slots.filter(
     (slot): slot is EnemyRoleSlot & { championId: ChampionId } => slot.championId !== null,
@@ -45,7 +48,7 @@ export function enemyRoleViews(
   );
   const byChampion = new Map(resolved.map((slot) => [slot.championId, slot]));
 
-  return slots.map((slot) => {
+  return slots.map((slot, index) => {
     if (slot.championId === null) return null;
     const unresolved: EnemyRoleView = {
       championId: slot.championId,
@@ -56,14 +59,13 @@ export function enemyRoleViews(
     const known = byChampion.get(slot.championId);
     if (known === undefined) return unresolved;
     if (slot.role !== undefined) {
-      return known.fixed && known.role === slot.role
-        ? {
-            championId: slot.championId,
-            source: 'manual',
-            role: known.role,
-            confidence: known.confidence,
-          }
-        : unresolved;
+      if (!known.fixed || known.role !== slot.role) return unresolved;
+      return {
+        championId: slot.championId,
+        source: autoRoleIndexes?.has(index) === true ? 'auto' : 'manual',
+        role: known.role,
+        confidence: known.confidence,
+      };
     }
     return {
       championId: slot.championId,

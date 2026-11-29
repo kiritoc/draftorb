@@ -5,7 +5,7 @@
  * "Best overall" (D-024 invariants, 5-per-page "Show more").
  */
 
-import { useEffect, useMemo, useState, type Dispatch, type SetStateAction } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { DEFAULT_CONFIG, indexBaselines, rankToBucket, recommend } from '@draftorb/engine';
 import {
@@ -42,8 +42,24 @@ import {
   PICK_TARGETS,
   removeBan,
 } from '../pick/draft-entry';
-import { DraftSlot, type DraftSlotState } from '../components/DraftSlot';
+import { DraftSlot, type DraftSlotEditAspect, type DraftSlotState } from '../components/DraftSlot';
 import { DraftEntryBar, type EntryTargetInfo } from '../components/DraftEntryBar';
+import { LcuStatusBar } from '../components/LcuStatusBar';
+import {
+  applyLcuSnapshot,
+  confirmLcuAutoFill,
+  EMPTY_LCU_AUTO_STATE,
+  hasLcuAutoFields,
+  lcuSlotAutoFlags,
+  lcuSlotKey,
+  markLcuBanRemoved,
+  markLcuSlotManual,
+  resumeLcuAutoFill,
+  type LcuAutoFillState,
+} from '../lcu/lcu-autofill';
+import type { LcuPollState } from '../lcu/lcu-client';
+import { createLcuPoller } from '../lcu/lcu-poller';
+import { describeLcuStatus } from '../lcu/lcu-status';
 import { PickRecommendations } from '../components/PickRecommendations';
 import { PoolEditor } from '../components/PoolEditor';
 import { strings } from '../strings';
@@ -59,8 +75,6 @@ function emptySlot(): DraftSlotState {
 function isFilled(slot: DraftSlotState): slot is { championId: number; role?: Role } {
   return slot.championId != null;
 }
-
-type SlotSetter = Dispatch<SetStateAction<DraftSlotState[]>>;
 
 export interface PickScreenProps {
   role: Role;
@@ -83,6 +97,16 @@ export interface PickScreenProps {
    * role/patch so the header can hide the baseline-ranking pill (D-133).
    */
   onMatchupEnabledChange?: (enabled: boolean) => void;
+  /**
+   * BL-041b: LCU kill switch (settings `lcuEnabled`, absent = enabled).
+   * When false the poller emits `disabled` and nothing is read.
+   */
+  lcuEnabled?: boolean;
+  /**
+   * BL-041b: one-click adoption of the client-detected role; absent hides
+   * the hint (the role selector stays the only way to change roles).
+   */
+  onRoleChange?: (role: Role) => void;
 }
 
 export function PickScreen({
@@ -94,6 +118,8 @@ export function PickScreen({
   noEligibleRole = false,
   onDraftHandoffChange,
   onMatchupEnabledChange,
+  lcuEnabled = true,
+  onRoleChange,
 }: PickScreenProps) {
   const [pickData, setPickData] = useState<PickData | null>(null);
   // D-133: matchup layers run only when the archived backtest report
@@ -121,6 +147,70 @@ export function PickScreen({
   const [insufficientData, setInsufficientData] = useState<InsufficientDataEntry[]>([]);
   const [recommendError, setRecommendError] = useState<string | null>(null);
   const [poolDropped, setPoolDropped] = useState<number[]>([]);
+  // BL-041b: latest LCU poll state (status bar) and the auto-fill merge
+  // state (which fields the client currently owns). Refs mirror the live
+  // values so the 2 s poll callback never sees a stale closure.
+  const [lcuPollState, setLcuPollState] = useState<LcuPollState | null>(null);
+  const [lcuAuto, setLcuAuto] = useState<LcuAutoFillState>(EMPTY_LCU_AUTO_STATE);
+  const lcuEnabledRef = useRef(lcuEnabled);
+  const draftFieldsRef = useRef({ user, allies, enemies, bans });
+  const lcuAutoRef = useRef(lcuAuto);
+
+  useEffect(() => {
+    lcuEnabledRef.current = lcuEnabled;
+    draftFieldsRef.current = { user, allies, enemies, bans };
+    lcuAutoRef.current = lcuAuto;
+  });
+
+  const applyLcuAuto = (next: LcuAutoFillState) => {
+    lcuAutoRef.current = next;
+    setLcuAuto(next);
+  };
+
+  /**
+   * Single write path for the draft fields (BL-041b): the ref is updated
+   * synchronously so the 2 s poll merge always sees the freshest values —
+   * including edits whose React render has not committed yet — and the
+   * state setters mirror it for rendering. Every mutation site (poll
+   * commit, slot edits, entry bar, bans) goes through here.
+   */
+  const commitDraft = (patch: {
+    user?: DraftSlotState;
+    allies?: readonly DraftSlotState[];
+    enemies?: readonly DraftSlotState[];
+    bans?: readonly ChampionId[];
+  }) => {
+    draftFieldsRef.current = {
+      user: patch.user ?? draftFieldsRef.current.user,
+      allies: patch.allies !== undefined ? [...patch.allies] : draftFieldsRef.current.allies,
+      enemies: patch.enemies !== undefined ? [...patch.enemies] : draftFieldsRef.current.enemies,
+      bans: patch.bans !== undefined ? [...patch.bans] : draftFieldsRef.current.bans,
+    };
+    if (patch.user !== undefined) setUser(patch.user);
+    if (patch.allies !== undefined) setAllies([...patch.allies]);
+    if (patch.enemies !== undefined) setEnemies([...patch.enemies]);
+    if (patch.bans !== undefined) setBans([...patch.bans]);
+  };
+
+  // LCU champ-select poller (BL-041b): snapshots merge into the draft via
+  // the pure `applyLcuSnapshot` contract — auto values fill empty/auto
+  // fields, user edits win per aspect, and every non-snapshot outcome is
+  // just a status line. The poller never throws and never overlaps.
+  useEffect(() => {
+    const poller = createLcuPoller({
+      isEnabled: () => lcuEnabledRef.current,
+      onState: (state) => {
+        setLcuPollState(state);
+        if (state.kind !== 'snapshot') return;
+        const result = applyLcuSnapshot(draftFieldsRef.current, lcuAutoRef.current, state.draft);
+        if (!result.changed) return;
+        applyLcuAuto(result.auto);
+        commitDraft(result.fields);
+      },
+    });
+    poller.start();
+    return () => poller.stop();
+  }, []);
 
   useEffect(() => {
     if (noEligibleRole) {
@@ -229,10 +319,26 @@ export function PickScreen({
     () => (poolConfig.pools[role] ?? []).map((entry) => entry.championId),
     [poolConfig, role],
   );
+  // Enemy indexes whose role is still client-supplied get the "auto" role
+  // label instead of "manual"; a user role edit clears the flag (D-146).
+  const autoEnemyRoleIndexes = useMemo(() => {
+    const indexes = new Set<number>();
+    for (let index = 0; index < ENEMY_COUNT; index += 1) {
+      if (lcuSlotAutoFlags(lcuAuto, lcuSlotKey('enemy', index)).role) indexes.add(index);
+    }
+    return indexes;
+  }, [lcuAuto]);
   const enemyViews = useMemo(
-    () => (pickData === null ? [] : enemyRoleViews(enemies, pickData.data.roleProb)),
-    [enemies, pickData],
+    () =>
+      pickData === null
+        ? []
+        : enemyRoleViews(enemies, pickData.data.roleProb, autoEnemyRoleIndexes),
+    [enemies, pickData, autoEnemyRoleIndexes],
   );
+  const autoBanIds = useMemo(() => new Set<ChampionId>(lcuAuto.autoBans), [lcuAuto.autoBans]);
+  const lcuStatus =
+    lcuPollState === null ? null : describeLcuStatus(lcuPollState, lcuAuto.confirmed);
+  const lcuDetectedRole = lcuPollState?.kind === 'snapshot' ? lcuPollState.draft.userRole : null;
 
   const draftInput: DraftInput = useMemo(
     () => ({
@@ -288,10 +394,9 @@ export function PickScreen({
     }
   }, [draftInput, pickData, matchupConfig]);
 
-  const slotUpdater = (setter: SlotSetter) => (index: number, slot: DraftSlotState) =>
-    setter((current) => current.map((entry, i) => (i === index ? slot : entry)));
-  const setAlly = slotUpdater(setAllies);
-  const setEnemy = slotUpdater(setEnemies);
+  /** Any user edit on a slot aspect clears its auto flag — manual wins (D-146). */
+  const markSlotManual = (key: string, aspect?: DraftSlotEditAspect) =>
+    applyLcuAuto(markLcuSlotManual(lcuAutoRef.current, key, aspect));
 
   const usedChampionIds = useMemo(
     () => new Set([user, ...allies, ...enemies].filter(isFilled).map((slot) => slot.championId)),
@@ -330,18 +435,29 @@ export function PickScreen({
   const applyEntryPick = (targetIndex: number, championId: ChampionId) => {
     const target = PICK_TARGETS[targetIndex];
     if (target === undefined) return;
+    // Read the authoritative ref, not render state: rapid successive picks
+    // (and a poll commit in between) must not lose earlier edits (BL-041b).
+    const fields = draftFieldsRef.current;
     const assign = (slot: DraftSlotState): DraftSlotState => ({
       ...slot,
       championId,
       role: slot.championId === championId ? slot.role : undefined,
     });
     if (target.kind === 'user') {
-      setUser(assign(user));
+      commitDraft({ user: assign(fields.user) });
     } else if (target.kind === 'ally') {
-      setAllies((current) => current.map((s, i) => (i === target.index ? assign(s) : s)));
+      commitDraft({
+        allies: fields.allies.map((s, i) => (i === target.index ? assign(s) : s)),
+      });
     } else {
-      setEnemies((current) => current.map((s, i) => (i === target.index ? assign(s) : s)));
+      commitDraft({
+        enemies: fields.enemies.map((s, i) => (i === target.index ? assign(s) : s)),
+      });
     }
+    markSlotManual(
+      target.kind === 'user' ? lcuSlotKey('user') : lcuSlotKey(target.kind, target.index),
+      'champion',
+    );
     const filledAfter = new Set(filledTargetIndexes);
     filledAfter.add(targetIndex);
     setActiveIndex(nextEmptyTarget(filledAfter, targetIndex));
@@ -349,10 +465,17 @@ export function PickScreen({
 
   const applyEntryRole = (targetIndex: number, role: Role | undefined) => {
     const target = PICK_TARGETS[targetIndex];
+    const fields = draftFieldsRef.current;
     if (target?.kind === 'ally') {
-      setAllies((current) => current.map((s, i) => (i === target.index ? { ...s, role } : s)));
+      commitDraft({
+        allies: fields.allies.map((s, i) => (i === target.index ? { ...s, role } : s)),
+      });
+      markSlotManual(lcuSlotKey('ally', target.index), 'role');
     } else if (target?.kind === 'enemy') {
-      setEnemies((current) => current.map((s, i) => (i === target.index ? { ...s, role } : s)));
+      commitDraft({
+        enemies: fields.enemies.map((s, i) => (i === target.index ? { ...s, role } : s)),
+      });
+      markSlotManual(lcuSlotKey('enemy', target.index), 'role');
     }
   };
 
@@ -492,10 +615,26 @@ export function PickScreen({
         roleEditable={roleEditable}
         onPick={applyEntryPick}
         onSetRole={applyEntryRole}
-        onAddBan={(championId) =>
-          setBans((current) => addBan(current, championId, usedChampionIds) ?? current)
-        }
-        onRemoveBan={(championId) => setBans((current) => removeBan(current, championId))}
+        onAddBan={(championId) => {
+          const next = addBan(draftFieldsRef.current.bans, championId, usedChampionIds);
+          if (next !== null) commitDraft({ bans: next });
+        }}
+        onRemoveBan={(championId) => {
+          commitDraft({ bans: removeBan(draftFieldsRef.current.bans, championId) });
+          applyLcuAuto(markLcuBanRemoved(lcuAutoRef.current, championId));
+        }}
+        autoBanIds={autoBanIds}
+      />
+
+      <LcuStatusBar
+        status={lcuStatus}
+        detectedRole={lcuDetectedRole}
+        currentRole={role}
+        onUseRole={onRoleChange}
+        autoActive={hasLcuAutoFields(lcuAuto)}
+        confirmed={lcuAuto.confirmed}
+        onConfirm={() => applyLcuAuto(confirmLcuAutoFill())}
+        onResume={() => applyLcuAuto(resumeLcuAutoFill(lcuAutoRef.current))}
       />
 
       <div className="grid gap-6 lg:grid-cols-2">
@@ -507,9 +646,13 @@ export function PickScreen({
             <DraftSlot
               label={strings.userSlot}
               slot={user}
-              onChange={setUser}
+              onChange={(next, aspect) => {
+                commitDraft({ user: next });
+                markSlotManual(lcuSlotKey('user'), aspect);
+              }}
               champions={championsForSlot(champions, blockedChampionIds, user.championId)}
               showRole={false}
+              autoFields={lcuSlotAutoFlags(lcuAuto, lcuSlotKey('user'))}
               iconVersion={iconVersion}
             />
             {allies.map((slot, index) => (
@@ -517,8 +660,14 @@ export function PickScreen({
                 key={`ally-${index}`}
                 label={strings.allySlot(index + 1)}
                 slot={slot}
-                onChange={(next) => setAlly(index, next)}
+                onChange={(next, aspect) => {
+                  commitDraft({
+                    allies: draftFieldsRef.current.allies.map((s, i) => (i === index ? next : s)),
+                  });
+                  markSlotManual(lcuSlotKey('ally', index), aspect);
+                }}
                 champions={championsForSlot(champions, blockedChampionIds, slot.championId)}
+                autoFields={lcuSlotAutoFlags(lcuAuto, lcuSlotKey('ally', index))}
                 iconVersion={iconVersion}
               />
             ))}
@@ -535,9 +684,15 @@ export function PickScreen({
                 key={`enemy-${index}`}
                 label={strings.enemySlot(index + 1)}
                 slot={slot}
-                onChange={(next) => setEnemy(index, next)}
+                onChange={(next, aspect) => {
+                  commitDraft({
+                    enemies: draftFieldsRef.current.enemies.map((s, i) => (i === index ? next : s)),
+                  });
+                  markSlotManual(lcuSlotKey('enemy', index), aspect);
+                }}
                 champions={championsForSlot(champions, blockedChampionIds, slot.championId)}
                 roleView={enemyViews[index] ?? null}
+                autoFields={lcuSlotAutoFlags(lcuAuto, lcuSlotKey('enemy', index))}
                 iconVersion={iconVersion}
               />
             ))}

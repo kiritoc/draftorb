@@ -14,10 +14,18 @@ export interface BanListProps {
   bans: readonly ChampionId[];
   champions: readonly Champion[];
   iconVersion?: string | null;
+  /** Ban ids supplied by the LCU auto-fill (BL-041b); they get an "auto" badge. */
+  autoIds?: ReadonlySet<ChampionId>;
   onRemoveBan: (championId: ChampionId) => void;
 }
 
-export function BanList({ bans, champions, iconVersion = null, onRemoveBan }: BanListProps) {
+export function BanList({
+  bans,
+  champions,
+  iconVersion = null,
+  autoIds,
+  onRemoveBan,
+}: BanListProps) {
   const nameById = useMemo(
     () => new Map(champions.map((champion) => [champion.id, champion])),
     [champions],
@@ -43,6 +51,14 @@ export function BanList({ bans, champions, iconVersion = null, onRemoveBan }: Ba
               />
             )}
             <span className="truncate">{name}</span>
+            {autoIds?.has(id) === true && (
+              <span
+                className="rounded bg-sky-100 px-1 text-[10px] font-bold text-sky-800 dark:bg-sky-900/60 dark:text-sky-200"
+                title={strings.lcuAutoBanTitle}
+              >
+                {strings.lcuAutoBadge}
+              </span>
+            )}
             <button
               type="button"
               aria-label={strings.banRemove(name)}

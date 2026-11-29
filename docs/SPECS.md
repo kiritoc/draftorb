@@ -209,6 +209,8 @@ Order of preference (D-105):
 
    BL-041a (#97) ships the LCU leg as a read-only module (D-144): a Rust Tauri command (`lcu_champ_select_snapshot`) owns lockfile discovery, Basic auth and GET polling of `lol-gameflow/v1/gameflow-phase` and `lol-champ-select/v1/session`; `apps/desktop/ui/src/lcu/` maps the session to draft fields in pure, tested TypeScript. The `lcuEnabled` settings flag disables all LCU reading (kill switch, enforced in Rust before any I/O). No pick-screen wiring in this ticket — BL-041b (#98) consumes `LcuPollState`/`LcuDraftSnapshot`; manual input remains the unaffected fallback (AC).
 
+BL-041b (#98) wires the poller into the pick screen (D-146): snapshots merge into the draft slots and ban list through `lcu/lcu-autofill.ts` — auto values fill empty or still-auto fields and carry a visible "auto" badge per slot aspect and per ban; every user edit (champion pick, role select, ban removal, entry-bar pick) clears the matching auto flag so manual input always wins. A degraded snapshot (`userIdentified: false`) fills only enemy picks and bans, never user/ally slots, and shows a warning. A status line reports off/waiting/connected/degraded/unavailable/error non-blockingly, offers a one-click "Use <role>" when the client reports a different role, and a "Confirm draft" button freezes auto-fill ("Resume auto-fill" undoes it). Auto-filled enemy roles display as client-supplied, not manual.
+
 ## 10. Non-functional
 
 - Engine call < 50 ms for a full draft on a mid laptop.

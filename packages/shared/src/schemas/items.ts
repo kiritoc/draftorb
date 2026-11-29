@@ -81,6 +81,13 @@ export const itemBuildContextSchema = z
     laneKey: z.string().optional(),
     /** Lane archetype backoff level (D-082/D-086): archetype of the most influential lane slot. */
     laneArch: z.string().optional(),
+    /**
+     * Role-quest slot marker (D-106, BL-043b): present and true when
+     * `slotIdx` is the dedicated quest slot (`ITEM_QUEST_SLOT_IDX` = 7),
+     * e.g. ADC quest boots or the SUPPORT control-ward slot. Absent on
+     * regular starter/completed slots and on exports predating schema v9.
+     */
+    questSlot: z.boolean().optional(),
     items: z.array(itemBuildEntrySchema),
   })
   .strict();

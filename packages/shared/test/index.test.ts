@@ -33,6 +33,7 @@ import {
   manifestSchemaV5,
   manifestSchemaV6,
   manifestSchemaV7,
+  manifestSchemaV8,
   pickRateSamplesSchema,
   rankBucketSchema,
   rankSchema,
@@ -271,9 +272,14 @@ describe('shared schemas', () => {
       roles: ['SUPPORT'],
       minimalRoles: [],
       files: [{ path: 'champions.json' }],
-      schemaVersion: 8,
+      schemaVersion: 9,
     };
     expect(manifestSchema.parse(manifest)).toEqual(manifest);
+    // The frozen v8 layout still parses (latest-pointer guard, BL-043b).
+    expect(manifestSchemaV8.parse({ ...manifest, schemaVersion: 8 })).toMatchObject({
+      schemaVersion: 8,
+    });
+    expect(() => manifestSchemaV8.parse(manifest)).toThrow();
     // The frozen v6 layout still parses (latest-pointer guard, BL-052 merge).
     expect(manifestSchemaV6.parse({ ...manifest, schemaVersion: 6 })).toMatchObject({
       schemaVersion: 6,

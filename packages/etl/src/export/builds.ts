@@ -20,7 +20,7 @@ import {
   roleSchema,
   type ChampionTagsMap,
 } from '@draftorb/shared';
-import { laneArchKey } from '@draftorb/engine';
+import { ITEM_QUEST_SLOT_IDX, laneArchKey } from '@draftorb/engine';
 import { passesGate, round6 } from './io.js';
 
 export interface ItemBuildRow {
@@ -64,6 +64,8 @@ interface ItemBuildContextWithKey {
   profileKey: string;
   laneKey: string | null;
   laneArch: string | null;
+  /** True for the dedicated role-quest slot (D-106, slotIdx >= ITEM_QUEST_SLOT_IDX). */
+  questSlot: boolean;
   items: ItemBuildEntryWithKey[];
 }
 
@@ -123,6 +125,7 @@ export function buildBuildFiles(
           profileKey: row.profileKey,
           laneKey,
           laneArch,
+          questSlot: row.slotIdx >= ITEM_QUEST_SLOT_IDX,
           items: [],
         };
         byContext.set(contextKey, ctx);
@@ -177,13 +180,23 @@ export function buildBuildFiles(
       championId,
       myRole,
       contexts: contexts.map(
-        ({ slotIdx, timeBucket, stateBucket, profileKey, laneKey, laneArch, items }) => ({
+        ({
+          slotIdx,
+          timeBucket,
+          stateBucket,
+          profileKey,
+          laneKey,
+          laneArch,
+          questSlot,
+          items,
+        }) => ({
           slotIdx,
           timeBucket,
           stateBucket,
           profileKey,
           ...(laneKey === null || laneKey === '' ? {} : { laneKey }),
           ...(laneArch === null || laneArch === '' ? {} : { laneArch }),
+          ...(questSlot ? { questSlot: true } : {}),
           items: items.map((item) => ({
             itemId: item.itemId,
             winsW: item.winsW,

@@ -120,6 +120,7 @@ export {
   manifestSchemaV5,
   manifestSchemaV6,
   manifestSchemaV7,
+  manifestSchemaV8,
 } from './schemas/manifest.js';
 export type {
   Manifest,
@@ -127,6 +128,7 @@ export type {
   ManifestV5,
   ManifestV6,
   ManifestV7,
+  ManifestV8,
 } from './schemas/manifest.js';
 export { LATEST_SCHEMA_VERSION, latestSchema, patchMetaSchema } from './schemas/manifest.js';
 export type { Latest, PatchMeta } from './schemas/manifest.js';

@@ -20,6 +20,16 @@ export type ItemPhase = 'lane' | 'mid';
 export type ItemProfileKey = 'AD' | 'AP' | 'mixed';
 
 /**
+ * Dedicated `slot_idx` for role-quest slots (D-106, BL-043b): the regular
+ * range is 0 = starting purchases and 1..6 = completed items (boots included
+ * for non-ADC roles). Role-quest acquisitions that live outside the six
+ * inventory slots — ADC quest boots and the SUPPORT control-ward slot —
+ * aggregate at this index instead of advancing the completed-item count.
+ * Structural layout constant, not a tunable threshold.
+ */
+export const ITEM_QUEST_SLOT_IDX = 7;
+
+/**
  * Purchase time bucket label (SPECS §8.2: buckets of 5 min). Returns a
  * minutes range like `"0-5"`, `"5-10"`, … so exports stay human-readable.
  * Negative timestamps clamp to the first bucket.

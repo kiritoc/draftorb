@@ -1642,7 +1642,7 @@ D-106 asks to check the effect of Top's role-quest Teleport upgrade (live since 
 - Alternatives: (a) full spec section in SPECS.md now — rejected, the verdict on #180 is pending and a full spec would imply implementation intent; SPECS §8.2 carries only a pointer to this entry; (b) hardcoded quest-item exclusion list — rejected by the owner guardrails, the D-083 taxonomy already encodes the classes and stays current with patches.
 - Status: **PROPOSED** — owner reviews before any implementation ticket; no code while the #180 verdict is NO-GO.
 
-### D-145 — Role-quest slot modeling in `item_build` (BL-043b/c, #102) — PROPOSED
+### D-145 — Role-quest slot modeling in `item_build` (BL-043b/c, #102) — ACCEPTED (owner, 2026-11-29)
 
 - Context: D-106 (accepted) extends the D-082/D-083 item-slot model to the patch-26.1 role quests. The BL-043a audit (`docs/reports/role-quest-data-audit.md`) proved which facts exist: ADC boots purchases are fully recorded in `item_events` and sit outside the 6-item `items_json` array; SUPPORT control-ward (item 3340) purchases exist but the item is class `consumable`; MID free tier-3 boots is proxy-only (`item_events` has no cost field); TOP Teleport quest is unmeasurable. This entry records the interpretation choices made while implementing; pending owner review.
 - Decision (assumptions made while implementing; simplest reading consistent with the audit, pending owner review):
@@ -1656,4 +1656,4 @@ D-106 asks to check the effect of Top's role-quest Teleport upgrade (live since 
   8. The engine mirror `ownedCompletedCount` gained an optional `myRole` parameter so `deriveItemContext` reproduces the ADC slot math.
 - Alternatives: (a) a third `decision_kind='quest'` — rejected, it forces an `item_build` table rebuild migration and splits quest purchases away from `builds/` pick shares, while `slot_idx` already isolates the contexts; (b) per-role slot indexes — rejected, one shared quest index is simpler and roles never share a context key; (c) modeling MID free boots via a Data Dragon price lookup — rejected for this ticket, it needs a new data dependency and still cannot prove which purchase was the grant.
 - Consequences: `item_build` rows for ADC/SUPPORT quest slots appear under `roles/<ROLE>/builds/` with `questSlot: true`; old exports remain valid (field optional) and old manifests remain loadable (v8 frozen). `item_build` needs no migration — `slot_idx` is a plain INTEGER and `decision_kind` is unchanged. Sample-size caveat from the audit stands: timeline evidence is patch 16.23 only.
-- Status: **PROPOSED** — awaiting owner review.
+- Status: **ACCEPTED** (owner, 2026-11-29) — shared slot index 7, SUPPORT-only ward modeling, MID/TOP unmodeled.

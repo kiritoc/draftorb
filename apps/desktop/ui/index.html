@@ -3,10 +3,60 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" type="image/png" href="/icon.png" />
     <title>DraftOrb</title>
+    <style>
+      /* BL-065: static splash painted before the JS bundle loads; React
+         replaces it on mount (see ui/src/components/SplashScreen.tsx). */
+      .splash {
+        position: fixed;
+        inset: 0;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 1rem;
+        background: #f8fafc;
+        color: #0f172a;
+        font-family:
+          system-ui,
+          -apple-system,
+          'Segoe UI',
+          sans-serif;
+      }
+      .splash-logo {
+        border-radius: 1rem;
+        box-shadow: 0 10px 15px -3px rgb(0 0 0 / 0.1);
+      }
+      .splash-name {
+        margin: 0;
+        font-size: 1.5rem;
+        font-weight: 600;
+      }
+      .splash-loading {
+        margin: 0;
+        font-size: 0.875rem;
+        color: #64748b;
+      }
+      @media (prefers-color-scheme: dark) {
+        .splash {
+          background: #0f172a;
+          color: #f1f5f9;
+        }
+        .splash-loading {
+          color: #94a3b8;
+        }
+      }
+    </style>
   </head>
   <body class="bg-slate-50 text-slate-900 dark:bg-slate-900 dark:text-slate-100">
-    <div id="root"></div>
+    <div id="root">
+      <div class="splash" role="status" aria-label="DraftOrb">
+        <img class="splash-logo" src="/icon.png" alt="" width="112" height="112" />
+        <p class="splash-name">DraftOrb</p>
+        <p class="splash-loading">Loading…</p>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

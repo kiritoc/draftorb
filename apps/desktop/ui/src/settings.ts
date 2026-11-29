@@ -10,6 +10,12 @@ export const settingsSchema = z.object({
   theme: z.enum(THEME_SETTINGS as [ThemeSetting, ...ThemeSetting[]]),
   /** Local DraftOrb clone (D-118, SPECS §19.1); no UI to set it yet. */
   repoFolder: z.string().min(1).optional(),
+  /**
+   * LCU kill switch (BL-041a, D-144): `false` disables all League Client
+   * reading. Absent means enabled — the same default the Rust command
+   * applies when the field is missing. No settings UI yet (#98 wires it).
+   */
+  lcuEnabled: z.boolean().optional(),
 });
 export type Settings = z.infer<typeof settingsSchema>;
 
@@ -80,6 +86,18 @@ export async function saveRepoFolder(
   const next: Settings = { ...current, repoFolder: folder };
   await saveSettings(next);
   return { settings: next };
+}
+
+/** Kill-switch read: absent or malformed settings mean LCU reading stays enabled (D-144). */
+export function isLcuEnabled(settings: Settings): boolean {
+  return settings.lcuEnabled !== false;
+}
+
+/** Persists the LCU kill switch and returns the stored settings. */
+export async function setLcuEnabled(current: Settings, enabled: boolean): Promise<Settings> {
+  const next: Settings = { ...current, lcuEnabled: enabled };
+  await saveSettings(next);
+  return next;
 }
 
 export async function saveSettings(settings: Settings): Promise<void> {

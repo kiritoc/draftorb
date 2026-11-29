@@ -2,6 +2,7 @@
 
 mod app_files;
 mod data_cache;
+mod lcu;
 mod profile_file;
 mod repo_pool;
 
@@ -113,7 +114,8 @@ fn main() {
             data_cache_read,
             data_cache_write,
             data_cache_prune,
-            data_cache_clear
+            data_cache_clear,
+            lcu::lcu_champ_select_snapshot
         ])
         .run(tauri::generate_context!())
         .expect("error while running DraftOrb");

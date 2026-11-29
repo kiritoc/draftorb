@@ -207,6 +207,8 @@ Order of preference (D-105):
 3. **Image recognition** (fallback only, if client access is not allowed or does not work): capture screen -> portraits (template matching/embeddings vs Data Dragon icons), scoreboard: items (template matching) + K/D/A/CS (OCR). Always followed by a **correction UI**. No memory reading, no input injection.
    Read Riot's third-party policy before shipping E6/E7 (first ticket of the live phase); log result in DECISIONS.md (D-105). Policy research recorded in `docs/reports/bl-040-riot-policy.md` with findings as D-140 (client reading, #180) and D-141 (API terms already in use, #181). Owner ruling 2026-11-29 (D-140, recorded but unsigned pending the owner's passage review + `scripts/live-client-probe.ts` run): **LCU GO**; **Live Client Data API GO for read/measure only** (polling + GameState mapping on narrow endpoints — no `allgamedata`, kill switch, disabled by default, stops out of game); **in-game advice NO-GO by default**, reopening only on a written Riot answer (#180 stays open until then).
 
+   BL-041a (#97) ships the LCU leg as a read-only module (D-144): a Rust Tauri command (`lcu_champ_select_snapshot`) owns lockfile discovery, Basic auth and GET polling of `lol-gameflow/v1/gameflow-phase` and `lol-champ-select/v1/session`; `apps/desktop/ui/src/lcu/` maps the session to draft fields in pure, tested TypeScript. The `lcuEnabled` settings flag disables all LCU reading (kill switch, enforced in Rust before any I/O). No pick-screen wiring in this ticket — BL-041b (#98) consumes `LcuPollState`/`LcuDraftSnapshot`; manual input remains the unaffected fallback (AC).
+
 ## 10. Non-functional
 
 - Engine call < 50 ms for a full draft on a mid laptop.

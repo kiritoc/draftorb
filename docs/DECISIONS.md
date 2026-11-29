@@ -1642,7 +1642,7 @@ D-106 asks to check the effect of Top's role-quest Teleport upgrade (live since 
 - Alternatives: (a) full spec section in SPECS.md now — rejected, the verdict on #180 is pending and a full spec would imply implementation intent; SPECS §8.2 carries only a pointer to this entry; (b) hardcoded quest-item exclusion list — rejected by the owner guardrails, the D-083 taxonomy already encodes the classes and stays current with patches.
 - Status: **PROPOSED** — owner reviews before any implementation ticket; no code while the #180 verdict is NO-GO.
 
-### D-144 — LCU champ-select reader: Rust transport, kill switch, mapping contract — PROPOSED (BL-041a, #97)
+### D-144 — LCU champ-select reader: Rust transport, kill switch, mapping contract — ACCEPTED (owner, 2026-11-29) (BL-041a, #97)
 
 - Context: BL-041a (#97) implements the LCU leg of SPECS §9 auto-detection (D-105; D-140 verdict GO for LCU, owner ruling 2026-11-29). Owner requirements added in the #97 comment: kill switch from THIS ticket, endpoint list for Developer Portal annotation before distribution, timeout + clean error state, manual input unaffected.
 - Decision (implementation, pending owner confirmation):
@@ -1655,4 +1655,4 @@ D-106 asks to check the effect of Top's role-quest Teleport upgrade (live since 
   7. **Failure contract**: client closed/crashed -> `lockfile-missing`, `request-failed` or `lcu-poll-timeout` states; 3 s HTTP timeout per request plus an 8 s cap on the whole poll, so the UI can never hang (AC). `apps/web` untouched (D-121).
 - Alternatives: (a) `tauri-plugin-http` `dangerousAcceptInvalidCerts` fetch from the webview — rejected, it would need a `127.0.0.1` scope entry and gives less explicit control over lockfile auth; (b) a Node-side reader — rejected, the desktop app has no Node runtime; (c) WebSocket push — deferred, polling suffices for v1; (d) disabled-by-default kill switch — rejected per item 5.
 - Consequences: `ui/src/lcu/` (`lcu-types`, `lcu-map`, `lcu-client`, `lcu-poller`) is the module #98 (BL-041b) consumes; this ticket wires nothing into the pick screen. The endpoint list in item 3 must be annotated in the Developer Portal before distribution. Live Client Data API remains out of scope (read/measure only per the owner ruling).
-- Status: **PROPOSED** — awaiting owner confirmation.
+- Status: **ACCEPTED** (owner, 2026-11-29) — Rust transport + deps + enabled-by-default kill switch confirmed.

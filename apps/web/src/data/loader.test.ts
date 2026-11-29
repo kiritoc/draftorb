@@ -13,7 +13,8 @@ const latestJson = {
 };
 
 const manifestJson = {
-  schemaVersion: 9,
+  schemaVersion: 10,
+  queueId: 420,
   patch: '16.21',
   generatedAt: '2026-11-04T16:47:00.000Z',
   region: 'euw1',

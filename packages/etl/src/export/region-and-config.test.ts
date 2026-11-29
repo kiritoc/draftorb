@@ -76,6 +76,26 @@ describe('exportJson', () => {
     );
   });
 
+  it('labels the manifest with the stored queue and warns on mixed queues (BL-062)', () => {
+    seed(suite.db, 'match', [{ patch: '16.21', queueId: 420, matchId: 'm1' }]);
+    const single = suite.exportOnce();
+    expect(single.manifest.queueId).toBe(420);
+    expect(single.warnings.some((warning) => warning.includes('queues'))).toBe(false);
+
+    seed(suite.db, 'match', [{ patch: '16.21', queueId: 400, matchId: 'm2' }]);
+    const mixed = suite.exportOnce();
+    expect(mixed.manifest.queueId).toBe(400); // lowest queue_id, like region
+    expect(mixed.warnings).toContain(
+      'export: database contains 2 queues (400, 420); labelled as 400; aggregates combine all queues',
+    );
+  });
+
+  it('defaults the manifest queue to ranked solo/duo when matches carry none', () => {
+    // No matches at all: the suite's explicit patch lets the export run on
+    // empty tables and the queue label falls back to the ingest default.
+    expect(suite.exportOnce().manifest.queueId).toBe(420);
+  });
+
   it('rounds equal role probabilities without violating the sum-to-one schema', () => {
     const roleProbabilities = exportRoleProbabilities(
       (['TOP', 'MID', 'SUPPORT'] as const).map((role) => ({

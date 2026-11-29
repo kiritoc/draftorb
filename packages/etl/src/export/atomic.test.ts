@@ -236,6 +236,7 @@ describe('exportJson', () => {
           rankBuckets: [],
           roles: [],
           minimalRoles: [],
+          queueId: 420,
           files: [],
         }),
       );
@@ -394,6 +395,7 @@ describe('exportJson', () => {
         rankBuckets: [],
         roles: [],
         minimalRoles: [],
+        queueId: 420,
         // `files` omitted: fails manifestSchema.
       }),
     );

@@ -1615,7 +1615,9 @@ D-106 asks to check the effect of Top's role-quest Teleport upgrade (live since 
   - Sharing boundary: personal keys already cover "products that are intended for just the developer or a small private community", so sharing with a small private circle does not by itself force a production key. A production key (working prototype + Riot review) is required only for public distribution — public consumption explicitly includes open alpha/beta tests — plus one product per key, the mandated "not endorsed by Riot Games" boilerplate, the key never shipped in binaries, and immediate shutdown on key revocation (B1/B4/B5).
 - Owner ruling 2026-11-29: accepted — personal/pre-release use only; no
   public distribution until the production-key boundary is clarified. The
-  queue-420 export check is tracked separately as BL-062 / issue #208.
+  queue-420 export check was tracked separately as BL-062 / issue #208;
+  resolved: the manifest carried no queue identity, so `queueId` was added
+  (schema v10, frozen `manifestSchemaV9` keeps older exports loadable).
 - Status: **ACCEPTED** (owner, 2026-11-29) — recorded for owner review; no behavior change implied for the current single-user scope.
 
 ### D-142 — Per-role matchup contexts for the profile setup fallback — ACCEPTED (owner, 2026-11-29) (BL-056, #184)

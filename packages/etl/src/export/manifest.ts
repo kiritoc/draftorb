@@ -25,6 +25,8 @@ export interface ManifestInput {
   patch: string;
   generatedAt: string;
   region: string;
+  /** Riot match-v5 queueId the aggregates were built from (BL-062, D-141). */
+  queueId: number;
   roles: readonly string[];
   /** Roles exported at champion-level statistics only (BL-024, D-097). */
   minimalRoles: readonly string[];
@@ -37,6 +39,7 @@ export function buildManifest(input: ManifestInput): Manifest {
     patch: input.patch,
     generatedAt: input.generatedAt,
     region: input.region,
+    queueId: input.queueId,
     rankBuckets: [...RANK_BUCKETS],
     roles: [...input.roles],
     minimalRoles: [...input.minimalRoles],

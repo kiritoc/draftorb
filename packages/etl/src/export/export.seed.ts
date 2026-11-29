@@ -1,6 +1,6 @@
 import type Database from 'better-sqlite3';
 
-type MatchSeed = { patch?: string; platform?: string; matchId?: string };
+type MatchSeed = { patch?: string; platform?: string; matchId?: string; queueId?: number };
 type RoleProbSeed = {
   championId: number;
   role: string;
@@ -118,7 +118,7 @@ const TABLES = {
       row.matchId ?? 'm1',
       row.platform ?? 'euw1',
       row.patch ?? '16.21',
-      420,
+      row.queueId ?? 420,
       1800,
       1,
       6.5,

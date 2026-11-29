@@ -86,7 +86,7 @@ describe('exportCommand', () => {
     db.close();
 
     await exportCommand.run([]);
-    expect(output()).toMatch(/schema v9/);
+    expect(output()).toMatch(/schema v10/);
     expect(output()).toMatch(/roles: SUPPORT, TOP, JUNGLE, ADC, MID/);
 
     const manifest = JSON.parse(

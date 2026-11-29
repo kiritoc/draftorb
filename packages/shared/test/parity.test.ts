@@ -23,7 +23,7 @@ describe('shared schema parity (D-011)', () => {
     expect(shared.damageTypeSchema).toBeDefined();
     expect(shared.championRangeSchema).toBeDefined();
     expect(shared.SHARED_VERSION).toBeDefined();
-    expect(shared.MANIFEST_SCHEMA_VERSION).toBe(9);
+    expect(shared.MANIFEST_SCHEMA_VERSION).toBe(10);
     expect(shared.DRAFT_RESULT_SCHEMA_VERSION).toBe(2);
   });
 
@@ -172,6 +172,7 @@ describe('shared schema parity (D-011)', () => {
     expect(shared.manifestSchemaV6).toBeDefined();
     expect(shared.manifestSchemaV7).toBeDefined();
     expect(shared.manifestSchemaV8).toBeDefined();
+    expect(shared.manifestSchemaV9).toBeDefined();
     const manifest = shared.manifestSchema.safeParse({
       patch: '14.23',
       generatedAt: '2026-01-01T00:00:00Z',
@@ -179,11 +180,12 @@ describe('shared schema parity (D-011)', () => {
       rankBuckets: ['DIAMOND'],
       roles: ['SUPPORT'],
       minimalRoles: [],
+      queueId: 420,
       files: [{ path: 'champions.json' }],
-      schemaVersion: 9,
+      schemaVersion: 10,
     });
     expect(manifest.success).toBe(true);
-    expect(manifest.data).toMatchObject({ schemaVersion: 9 });
+    expect(manifest.data).toMatchObject({ schemaVersion: 10, queueId: 420 });
     // v1 exports (5-column baselines) are rejected.
     expect(() =>
       shared.manifestSchema.parse({

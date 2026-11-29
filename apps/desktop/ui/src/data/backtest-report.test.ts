@@ -6,7 +6,7 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { Manifest } from '@draftorb/shared';
+import type { ManifestV8 } from '@draftorb/shared';
 
 vi.mock('./aggregates', () => ({
   cacheRead: vi.fn(),
@@ -125,7 +125,7 @@ function seedRelease(manifestFiles: string[]): void {
       roles: ['SUPPORT'],
       minimalRoles: [],
       files: manifestFiles.map((path) => ({ path, sha256: '0'.repeat(64) })),
-    } satisfies Manifest,
+    } satisfies ManifestV8,
   });
 }
 

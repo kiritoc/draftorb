@@ -68,17 +68,22 @@ export interface ItemContext {
 /**
  * Count completed/boots items owned — mirrors the aggregator's
  * `ownedCompleted()` so the recommended slot matches the stored `slot_idx`.
- * Items unknown to `itemClasses` count as components (ignored).
+ * Items unknown to `itemClasses` count as components (ignored). For ADC the
+ * role quest moves boots into the dedicated quest slot (D-106,
+ * `ITEM_QUEST_SLOT_IDX`), so boots no longer count toward the completed-item
+ * index; pass `myRole` to reproduce that. Without a role, boots count as
+ * before (non-ADC roles keep boots inside the completed index).
  */
 export function ownedCompletedCount(
   owned: readonly number[],
   itemClasses: ReadonlyMap<number, { cls: string }> | undefined,
+  myRole?: Role,
 ): number {
   if (itemClasses === undefined) return owned.length;
   let n = 0;
   for (const id of owned) {
     const cls = itemClasses.get(id)?.cls;
-    if (cls === 'completed' || cls === 'boots') n += 1;
+    if (cls === 'completed' || (cls === 'boots' && myRole !== 'ADC')) n += 1;
   }
   return n;
 }
@@ -169,7 +174,7 @@ export function deriveItemContext(
   const itemsConfig = opts.itemsConfig ?? DEFAULT_ITEMS_CONFIG;
 
   const ownedIds = state.me.items.map(Number);
-  const slotIdx = ownedCompletedCount(ownedIds, opts.itemClasses);
+  const slotIdx = ownedCompletedCount(ownedIds, opts.itemClasses, myRole);
   const seconds = state.time;
   const phase = itemPhase(slotIdx, seconds, itemConfig);
   const timeBucket = itemTimeBucket(seconds, itemConfig);

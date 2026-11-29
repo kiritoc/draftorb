@@ -27,6 +27,7 @@ import {
   manifestSchemaV5,
   manifestSchemaV6,
   manifestSchemaV7,
+  manifestSchemaV8,
   type ChampionTagsMap,
   type Latest,
   type Manifest,
@@ -106,11 +107,14 @@ function all<T>(db: Database.Database, sql: string, params: readonly unknown[] =
 }
 
 /** Published manifest shapes the pointer guard accepts, newest first: the
- *  current schema, then the frozen v6 layout from before the BL-052 v7
- *  bump, then the frozen v5 layout from before the BL-013a v6 bump, then
- *  the frozen v4 layout from before the BL-024 v5 bump. */
+ *  current schema, then the frozen v8 layout from before the BL-043b v9
+ *  bump, then the frozen v7 layout from before the BL-031a v8 bump, then
+ *  the frozen v6 layout from before the BL-052 v7 bump, then the frozen v5
+ *  layout from before the BL-013a v6 bump, then the frozen v4 layout from
+ *  before the BL-024 v5 bump. */
 const PUBLISHED_MANIFEST_SCHEMAS = [
   manifestSchema,
+  manifestSchemaV8,
   manifestSchemaV7,
   manifestSchemaV6,
   manifestSchemaV5,

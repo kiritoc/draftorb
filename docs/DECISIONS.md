@@ -1642,6 +1642,8 @@ D-106 asks to check the effect of Top's role-quest Teleport upgrade (live since 
 - Alternatives: (a) full spec section in SPECS.md now — rejected, the verdict on #180 is pending and a full spec would imply implementation intent; SPECS §8.2 carries only a pointer to this entry; (b) hardcoded quest-item exclusion list — rejected by the owner guardrails, the D-083 taxonomy already encodes the classes and stays current with patches.
 - Status: **PROPOSED** — owner reviews before any implementation ticket; no code while the #180 verdict is NO-GO.
 
+<<<<<<< HEAD
+
 ### D-144 — LCU champ-select reader: Rust transport, kill switch, mapping contract — ACCEPTED (owner, 2026-11-29) (BL-041a, #97)
 
 - Context: BL-041a (#97) implements the LCU leg of SPECS §9 auto-detection (D-105; D-140 verdict GO for LCU, owner ruling 2026-11-29). Owner requirements added in the #97 comment: kill switch from THIS ticket, endpoint list for Developer Portal annotation before distribution, timeout + clean error state, manual input unaffected.
@@ -1656,3 +1658,19 @@ D-106 asks to check the effect of Top's role-quest Teleport upgrade (live since 
 - Alternatives: (a) `tauri-plugin-http` `dangerousAcceptInvalidCerts` fetch from the webview — rejected, it would need a `127.0.0.1` scope entry and gives less explicit control over lockfile auth; (b) a Node-side reader — rejected, the desktop app has no Node runtime; (c) WebSocket push — deferred, polling suffices for v1; (d) disabled-by-default kill switch — rejected per item 5.
 - Consequences: `ui/src/lcu/` (`lcu-types`, `lcu-map`, `lcu-client`, `lcu-poller`) is the module #98 (BL-041b) consumes; this ticket wires nothing into the pick screen. The endpoint list in item 3 must be annotated in the Developer Portal before distribution. Live Client Data API remains out of scope (read/measure only per the owner ruling).
 - Status: **ACCEPTED** (owner, 2026-11-29) — Rust transport + deps + enabled-by-default kill switch confirmed.
+
+### D-145 — Role-quest slot modeling in `item_build` (BL-043b/c, #102) — ACCEPTED (owner, 2026-11-29)
+
+- Context: D-106 (accepted) extends the D-082/D-083 item-slot model to the patch-26.1 role quests. The BL-043a audit (`docs/reports/role-quest-data-audit.md`) proved which facts exist: ADC boots purchases are fully recorded in `item_events` and sit outside the 6-item `items_json` array; SUPPORT control-ward (item 3340) purchases exist but the item is class `consumable`; MID free tier-3 boots is proxy-only (`item_events` has no cost field); TOP Teleport quest is unmeasurable. This entry records the interpretation choices made while implementing; pending owner review.
+- Decision (assumptions made while implementing; simplest reading consistent with the audit, pending owner review):
+  1. **One quest slot index for every role quest**: `ITEM_QUEST_SLOT_IDX = 7` (engine `item-context.ts`, structural constant). The regular range stays 0 = starting purchases, 1..6 = completed items (boots included for non-ADC roles). Slot 7 cannot collide with a regular slot because at most 6 inventory items exist.
+  2. **ADC**: every `boots`-class purchase emits an `'item'` row at slot 7 and boots are excluded from `ownedCompleted()` for ADC only, so completed items keep slots 1..6. Boot upgrades/rebuys each emit a row at slot 7 — the same per-purchase semantics completed items already have (undo/sold/destroyed still net out through `owned`).
+  3. **SUPPORT**: purchases of `CONTROL_WARD_ITEM_IDS` ({3340}) emit `'item'` rows at slot 7 for SUPPORT participants only; other roles' ward buys stay invisible (plain consumables). "Up to 2" is the in-game slot capacity — a display rule, not an aggregation cap: every purchase event is a proven fact and rebuys net out like any other item.
+  4. **MID**: no quest modeling. Free-vs-paid tier-3 boots cannot be proven from `item_events` (no cost field), so MID boots stay ordinary completed-index items — matching the audit finding that MID boots sit inside `items_json`.
+  5. **TOP**: nothing modeled; the Teleport quest upgrade is unmeasurable from stored data (champion-select spell ids only, D-137 already covers the consequence).
+  6. **Quest-slot rows keep `decision_kind='item'`** (they are real purchases) and go through the unchanged phase rule — `itemPhase(7, …)` is always `mid`, so quest contexts carry no `laneKey`.
+  7. **Export**: build contexts with `slotIdx >= ITEM_QUEST_SLOT_IDX` gain `questSlot: true` (optional field, absent elsewhere); manifest schema version bumped to 9, v8 frozen for the latest-pointer guard and the desktop offline cache.
+  8. The engine mirror `ownedCompletedCount` gained an optional `myRole` parameter so `deriveItemContext` reproduces the ADC slot math.
+- Alternatives: (a) a third `decision_kind='quest'` — rejected, it forces an `item_build` table rebuild migration and splits quest purchases away from `builds/` pick shares, while `slot_idx` already isolates the contexts; (b) per-role slot indexes — rejected, one shared quest index is simpler and roles never share a context key; (c) modeling MID free boots via a Data Dragon price lookup — rejected for this ticket, it needs a new data dependency and still cannot prove which purchase was the grant.
+- Consequences: `item_build` rows for ADC/SUPPORT quest slots appear under `roles/<ROLE>/builds/` with `questSlot: true`; old exports remain valid (field optional) and old manifests remain loadable (v8 frozen). `item_build` needs no migration — `slot_idx` is a plain INTEGER and `decision_kind` is unchanged. Sample-size caveat from the audit stands: timeline evidence is patch 16.23 only.
+- Status: **ACCEPTED** (owner, 2026-11-29) — shared slot index 7, SUPPORT-only ward modeling, MID/TOP unmodeled.

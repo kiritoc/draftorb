@@ -176,6 +176,26 @@ describe('exportJson', () => {
     );
   });
 
+  it('marks the dedicated role-quest slot with questSlot (D-106, BL-043b)', () => {
+    const result = buildBuildFiles(
+      [
+        supportBuildRow({ slotIdx: 7, itemId: 1001, gamesW: 8, gamesW2: 8 }),
+        supportBuildRow({ slotIdx: 1, itemId: 3047 }),
+      ],
+      ['SUPPORT'],
+      0,
+    );
+    const file = result.files[0];
+    if (file === undefined) throw new Error('missing build file');
+    const output = itemBuildExportSchema.parse(JSON.parse(file.content)) as {
+      contexts: Array<{ slotIdx: number; questSlot?: boolean }>;
+    };
+    const quest = output.contexts.find((c) => c.slotIdx === 7);
+    const regular = output.contexts.find((c) => c.slotIdx === 1);
+    expect(quest?.questSlot).toBe(true);
+    expect(regular?.questSlot).toBeUndefined();
+  });
+
   it('emits no build file when every item fails the export gate', () => {
     const result = buildBuildFiles(
       [

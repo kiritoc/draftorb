@@ -16,6 +16,17 @@ Live handoff log for DraftOrb. Newest entries first. Historical session logs liv
 ## Current handoff
 
 - Date: 2026-11-29
+- Branch/PR: `feat/bl-065-app-icon` / BL-065 (#219)
+- State: REVIEW
+- Done: owner artwork (`draftorb.jpg`, 1024x1024) is now the app branding. `pnpm exec tauri icon <jpg>` regenerated the full `src-tauri/icons/` set (icon.ico used by `bundle.icon`, icon.png, Square*Logo, ios/android folders). `ui/public/icon.png` (the 512px icon.png) serves as favicon (`<link rel="icon">`) and splash logo. New `components/SplashScreen.tsx` replaces the blank `return null` while settings/theme resolve; `index.html` paints the same splash statically (inline styles + `prefers-color-scheme` media query) so the logo shows before the JS bundle loads, and React replaces it on mount. Obsolete placeholder generator `scripts/gen-icon.ts` + `gen:icon` script removed so it cannot clobber the real icons.
+- Files touched: `apps/desktop/src-tauri/icons/**`, `apps/desktop/ui/{index.html,public/icon.png,src/App.tsx,src/components/SplashScreen.tsx}`, `apps/desktop/{package.json,scripts/gen-icon.ts (deleted)}`, `docs/PROGRESS.md`.
+- Tests: `pnpm --filter @draftorb/desktop typecheck` green; eslint clean on touched files; `vitest run apps/desktop` 440/440 green; `vite build` emits `dist/icon.png` + splash markup in `dist/index.html`.
+- Blockers / next step: owner review; the window/taskbar icon only changes in a packaged build (`tauri build` / CI artifact), dev runs keep the old exe icon until rebuild.
+- Pitfalls: `tauri icon` accepts jpg input directly (image crate); generated ios/android icon folders are committed for future targets even though only NSIS ships today. React `createRoot` clears the static splash on mount.
+
+### Previous handoff (BL-042a live-client)
+
+- Date: 2026-11-29
 - Branch/PR: `feat/bl-042a-live-client` (worktree `draftorb-lcd`), issue #99 / BL-042a — no PR opened yet (owner review first)
 - State: REVIEW
 - Done: Live Client Data polling module → `GameState` mapping, measurement plumbing only. Rust command `lcd_game_state_snapshot` (`src-tauri/src/live_client.rs`) does GET-only plain-HTTP reads of the narrow endpoints `/liveclientdata/gamestats` + `/liveclientdata/playerlist` (`/allgamedata` and `/activeplayer` excluded per the owner ruling; `/eventdata` allowed but unused). `ui/src/live-client/` mirrors the `lcu/` module shape: lenient zod schemas (privacy by construction — summoner/RiotID/rune fields never declared), pure `mapLcdGame` → shared `GameState`, never-throw client, and a poller with exponential backoff (2 s → 15 s cap) for the out-of-game dead port. Kill switch `liveClientEnabled` defaults DISABLED (explicit `true` required), enforced in Rust before any I/O and in the TS poller; settings helpers `isLiveClientEnabled`/`setLiveClientEnabled` added, no UI yet. `goldDiff`/`towers`/`dragons` deliberately unpopulated (not exposed by allowed endpoints); local player resolves via `localChampionId`/`localRole` hint only — ambiguous mirrors stay unidentified with the raw player list still returned. D-147 PROPOSED; SPECS §9 updated.

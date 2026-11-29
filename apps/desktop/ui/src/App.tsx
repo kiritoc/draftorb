@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { Role } from '@draftorb/shared';
 import { AppShell } from './components/AppShell';
+import { SplashScreen } from './components/SplashScreen';
 import { ROLE_ORDER } from './config';
 import type { ScreenId } from './components/Nav';
 import type { DataStatus } from './data-status';
@@ -166,8 +167,10 @@ export function App() {
     setGameResetNonce((nonce) => nonce + 1);
   }, [enabledRoles]);
 
-  // Render nothing until the stored theme is known: no wrong-theme flash.
-  if (settings === null || resolvedTheme === null) return null;
+  // Show the splash (not a blank window) until the stored theme is known:
+  // no wrong-theme flash. The same markup is painted statically by
+  // index.html before the bundle loads (BL-065).
+  if (settings === null || resolvedTheme === null) return <SplashScreen dark={prefersDark} />;
 
   return (
     <AppShell

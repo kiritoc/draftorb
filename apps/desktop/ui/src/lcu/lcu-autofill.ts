@@ -229,23 +229,31 @@ export function applyLcuSnapshot(
   });
 
   // Bans: union of current + client bans minus user-removed ids, capped.
+  // Ownership (B-116): an id already listed stays auto only if it was auto
+  // before (a manual ban the client also reports stays manual); an id this
+  // call appends is auto; an id blocked by the cap is not listed, so not auto.
   const removed = new Set(auto.removedBans);
+  const wasAuto = new Set(auto.autoBans);
   const wanted = snapshot.bans.filter((id) => !removed.has(id));
   let bans = fields.bans;
+  const autoBans: ChampionId[] = [];
   for (const id of wanted) {
-    if (!bans.includes(id) && bans.length < BAN_LIMIT) {
+    if (bans.includes(id)) {
+      if (wasAuto.has(id)) autoBans.push(id);
+    } else if (bans.length < BAN_LIMIT) {
       bans = [...bans, id];
+      autoBans.push(id);
       changed = true;
     }
   }
 
   const nextAuto: LcuAutoFillState = {
     slots,
-    autoBans: wanted,
+    autoBans,
     removedBans: auto.removedBans,
     confirmed: false,
   };
-  if (!sameIdList(auto.autoBans, wanted)) changed = true;
+  if (!sameIdList(auto.autoBans, autoBans)) changed = true;
 
   const nextFields: LcuDraftFields = { user, allies, enemies, bans };
   return { fields: nextFields, auto: nextAuto, changed };

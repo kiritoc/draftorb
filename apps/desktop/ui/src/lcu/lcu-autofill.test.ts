@@ -217,6 +217,25 @@ describe('applyLcuSnapshot — bans', () => {
     );
     expect(result.fields.bans).toHaveLength(10);
     expect(result.fields.bans.slice(0, 2)).toEqual([1, 2]);
+    // Ids blocked by the cap were never written: they are not auto (B-116).
+    expect(result.auto.autoBans).toEqual(many.slice(0, 8));
+  });
+
+  it('a manual ban the client also reports stays manual (B-116)', () => {
+    const result = applyLcuSnapshot(
+      { ...emptyFields(), bans: [777] },
+      EMPTY_LCU_AUTO_STATE,
+      snapshot({ bans: [777, 360] }),
+    );
+    expect(result.fields.bans).toEqual([777, 360]);
+    expect(result.auto.autoBans).toEqual([360]);
+  });
+
+  it('keeps an auto ban auto on the next snapshot', () => {
+    const first = applyLcuSnapshot(emptyFields(), EMPTY_LCU_AUTO_STATE, snapshot());
+    const second = applyLcuSnapshot(first.fields, first.auto, snapshot());
+    expect(second.auto.autoBans).toEqual([777, 360]);
+    expect(second.changed).toBe(false);
   });
 });
 

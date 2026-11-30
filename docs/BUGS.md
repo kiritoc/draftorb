@@ -6,6 +6,7 @@ Severity: S1 blocker, S2 major, S3 minor, S4 cosmetic. Status: OPEN, INVESTIGATI
 
 | ID    | Sev | Area           | Title                                                                                                                                                                                                                                                                  | Status | Found by/date              | Ticket  |
 | ----- | --- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | -------------------------- | ------- |
+| B-116 | S4  | desktop        | LCU auto-fill badged a manual ban "auto" when the client also reported it, and counted ids blocked by the 10-ban cap as auto                                                                                                                                           | FIXED  | review batch/2026-11-30    | TS-58   |
 | B-115 | S2  | desktop        | The LCU session schema did not match the champ-select payload seen in public captures (nested `actions`, `theirTeam`, position letter case), so a real session was expected to fail validation and auto-fill nothing                                                   | FIXED  | review batch/2026-11-30    | TS-18   |
 | B-114 | S2  | engine         | `recommendRunes` ranked pages by shrunk score before the D-102 evidence gate (B-086 was fixed for spells and starters only), so thin pages could push a sufficient page out of the top pages and the setup screen reported insufficient data                           | FIXED  | review batch/2026-11-30    | TS-16   |
 | B-113 | S2  | desktop        | After a role switch the pick screen ranked the new role with the previous role's dataset until the new load finished, with no loading indicator                                                                                                                        | FIXED  | review batch/2026-11-30    | TS-19   |
@@ -120,6 +121,15 @@ Review notes that predate the bug log live in [Review history](#review-history) 
 - Fix (commit/ticket): not fixed in the 2026-11-30 review batch (the files are the batch's instructions and are not edited). The owner removes `fable-instructions/` (or formats it) before pushing. Until then the batch gate is "no new failure compared with the baseline": typecheck, lint and tests green, and Prettier warns on these three files only.
 
 ## Fixed
+
+### B-116 — Manual bans were badged "auto" when the client also reported them — FIXED
+
+- Severity / Area: S4 / desktop (`apps/desktop/ui/src/lcu/lcu-autofill.ts` `applyLcuSnapshot`; D-146 item 4)
+- Steps to reproduce: ban 777 by hand, then receive a client snapshot with bans `[777, 360]`.
+- Expected / Actual: expected `autoBans = [360]` (D-146: a ban the user adds manually stays manual even when the client also reports it); actual `autoBans = [777, 360]`, so the manual ban showed the "auto" badge, ids blocked by the cap were listed as auto, and `hasLcuAutoFields` could be true with no visible auto field. With the session reset of TS-22 such a ban would have been removed at the next champ select.
+- Environment: reproduced by unit tests (macOS, Node 26).
+- Suspected cause: `autoBans` was set to every client ban not removed by the user.
+- Fix (commit/ticket): `autoBans` is derived from ownership: an id already listed stays auto only if it was auto before, an id appended in this call is auto, an id blocked by the cap is not. Restores documented D-146 behaviour (no decision change). Done before TS-22, as that finding requires. Regression tests in `lcu-autofill.test.ts`: "a manual ban the client also reports stays manual (B-116)", the extended "respects the 10-ban cap", and the guard "keeps an auto ban auto on the next snapshot".
 
 ### B-115 — LCU session schema did not match the real champ-select payload — FIXED
 

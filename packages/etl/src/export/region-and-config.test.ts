@@ -6,6 +6,7 @@ import { seed } from './export.fixtures.js';
 import { createExportTestSuite, PATCH } from './export.test-utils.js';
 import { exportJson } from './index.js';
 import { exportRoleProbabilities } from './role-prob.js';
+import { recordAggregateSnapshot } from '../aggregate-meta.js';
 
 const suite = createExportTestSuite();
 
@@ -143,5 +144,29 @@ describe('exportJson', () => {
       ),
     ).toBe(true);
     expect(suite.exportOnce().warnings.some((w) => w.includes('requested patch'))).toBe(false);
+  });
+
+  it('warns when the aggregate snapshot patch differs from the exported patch (B-134)', () => {
+    seed(suite.db, 'match', [{ patch: '16.21' }]);
+    const snapshot = (patch: string) =>
+      recordAggregateSnapshot(suite.db, {
+        patch,
+        patchIndex: null,
+        currentPatchIndex: -1,
+        patchesMaxIndex: null,
+        aggregatedAt: '2026-11-30T00:00:00.000Z',
+      });
+    snapshot('16.20');
+    expect(
+      suite
+        .exportOnce()
+        .warnings.some((w) =>
+          w.includes('aggregates were computed for patch 16.20 but are exported as 16.21'),
+        ),
+    ).toBe(true);
+    snapshot('16.21');
+    expect(suite.exportOnce().warnings.some((w) => w.includes('aggregates were computed'))).toBe(
+      false,
+    );
   });
 });

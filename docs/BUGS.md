@@ -6,6 +6,7 @@ Severity: S1 blocker, S2 major, S3 minor, S4 cosmetic. Status: OPEN, INVESTIGATI
 
 | ID    | Sev | Area           | Title                                                                                                                                                                                                                                                        | Status | Found by/date              | Ticket  |
 | ----- | --- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------ | -------------------------- | ------- |
+| B-092 | S3  | docs           | Baseline `pnpm format:check` fails on the three review handoff files committed under `fable-instructions/` (not Prettier-formatted); `pnpm check` stops before the tests                                                                                     | OPEN   | review batch/2026-11-30    | –       |
 | B-091 | S3  | shared         | `gameStateSchema.kills` was `nonnegative` but SPECS §8.2/`stateBucket` treat it as a signed team kill diff — the first real producer (BL-042a LCD mapper) emitted `-3` and failed schema validation                                                          | FIXED  | Devin Review/PR #218       | BL-042a |
 | B-090 | S3  | etl            | Local `data/DraftOrb.sqlite` is a 0-byte file (with stale `-shm`/`-wal`); database content lives only in the private state releases, so local ETL commands see an empty DB until `pnpm etl pull --db` restores it                                            | OPEN   | Devin/2026-11-28           | BL-043a |
 | B-089 | S3  | desktop        | Header "Baseline ranking" pill is unconditional: once a validated backtest report ships (D-133 `matchup.enabled`), the pill keeps claiming baseline ranking while matchup layers are active — needs to be driven by the same report gate as `matchupEnabled` | FIXED  | Devin Review/PR #194       | –       |
@@ -54,6 +55,17 @@ Review notes that predate the bug log live in [Review history](#review-history) 
 - Suspected cause:
 - Fix (commit/ticket):
 ```
+
+## Open (details)
+
+### B-092 — Baseline `pnpm format:check` fails on the committed review handoff files — OPEN
+
+- Severity / Area: S3 / docs
+- Steps to reproduce: on the snapshot commit `4db978f` ("init from zip"), run `pnpm check` (or `pnpm format:check`).
+- Expected / Actual: expected a green format check; actual Prettier warns on `fable-instructions/draftorb-opus-start-here.md`, `fable-instructions/draftorb-rust-review-handoff.md` and `fable-instructions/draftorb-typescript-review-handoff.md`, so `pnpm check` exits 1 before `pnpm test` runs. `pnpm typecheck`, `pnpm lint` and `pnpm test` (198 files, 2085 tests) are green on their own.
+- Environment: macOS 26 (arm64), Node 26.12.1, pnpm 12.15.0.
+- Suspected cause: the review handoff files were committed with the snapshot. The Rust handoff states they are not meant to be committed.
+- Fix (commit/ticket): not fixed in the 2026-11-30 review batch (the files are the batch's instructions and are not edited). The owner removes `fable-instructions/` (or formats it) before pushing. Until then the batch gate is "no new failure compared with the baseline": typecheck, lint and tests green, and Prettier warns on these three files only.
 
 ## Fixed
 

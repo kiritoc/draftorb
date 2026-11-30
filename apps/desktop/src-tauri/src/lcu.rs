@@ -167,22 +167,36 @@ pub fn find_lockfile() -> Option<PathBuf> {
 /// client as unavailable.
 #[cfg(windows)]
 fn lockfile_from_process() -> Option<PathBuf> {
+    use std::os::windows::process::CommandExt;
+    // Win32 CREATE_NO_WINDOW: a console child of a GUI-subsystem parent
+    // otherwise gets a new visible console window.
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     let script = "(Get-Process LeagueClientUx,LeagueClient -ErrorAction SilentlyContinue | \
                    Select-Object -First 1 -ExpandProperty Path)";
     for shell in ["powershell", "pwsh"] {
         let output = std::process::Command::new(shell)
             .args(["-NoProfile", "-Command", script])
+            .creation_flags(CREATE_NO_WINDOW)
             .output();
-        if let Ok(output) = output {
-            if output.status.success() {
-                let exe = String::from_utf8_lossy(&output.stdout).trim().to_string();
-                if !exe.is_empty() {
-                    return Path::new(&exe).parent().map(|d| d.join("lockfile"));
-                }
-            }
+        match output {
+            // The shell ran: its answer is final, even when empty.
+            Ok(output) if output.status.success() => return lockfile_next_to_exe(&output.stdout),
+            // Not installed or failed to run: try the next shell.
+            _ => continue,
         }
     }
     None
+}
+
+/// Lockfile path next to the executable printed by the probe; `None` for
+/// empty output (the client is not running).
+#[cfg(any(windows, test))]
+fn lockfile_next_to_exe(stdout: &[u8]) -> Option<PathBuf> {
+    let exe = String::from_utf8_lossy(stdout).trim().to_string();
+    if exe.is_empty() {
+        return None;
+    }
+    Path::new(&exe).parent().map(|dir| dir.join("lockfile"))
 }
 
 #[cfg(not(windows))]
@@ -327,6 +341,18 @@ mod tests {
         std::fs::write(dir.join("settings.json"), r#"{"theme":"dark"}"#).unwrap();
         assert!(lcu_enabled(&dir));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn lockfile_next_to_exe_handles_empty_and_real_output() {
+        assert_eq!(lockfile_next_to_exe(b""), None);
+        assert_eq!(lockfile_next_to_exe(b" \r\n"), None);
+        let exe = std::env::temp_dir().join("LeagueClientUx.exe");
+        let stdout = format!("{}\r\n", exe.display());
+        assert_eq!(
+            lockfile_next_to_exe(stdout.as_bytes()),
+            Some(std::env::temp_dir().join("lockfile"))
+        );
     }
 
     #[test]

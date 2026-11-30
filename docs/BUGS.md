@@ -6,6 +6,8 @@ Severity: S1 blocker, S2 major, S3 minor, S4 cosmetic. Status: OPEN, INVESTIGATI
 
 | ID    | Sev | Area           | Title                                                                                                                                                                                                                                                                  | Status | Found by/date              | Ticket  |
 | ----- | --- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | -------------------------- | ------- |
+| B-097 | S3  | desktop        | Lockfile process probe spawned PowerShell without `CREATE_NO_WINDOW` from the GUI-subsystem release build (visible console flashes every 30 s while the client is closed) and also spawned `pwsh` after `powershell` had answered                                      | FIXED  | review batch/2026-11-30    | F-02    |
+| B-098 | S3  | desktop        | Lockfile process probe decodes PowerShell output as UTF-8; Windows PowerShell 5.1 writes redirected output in the OEM code page, so an install path with a non-ASCII character may never be found (suspected, not verified)                                            | OPEN   | review batch/2026-11-30    | F-02    |
 | B-096 | S2  | desktop        | `load_app_file` reported every read failure (permission, directory, non-UTF-8) as a missing file, so an unreadable `pool.json`/`settings.json` loaded as empty with no notice and the next save overwrote it                                                           | FIXED  | review batch/2026-11-30    | F-01    |
 | B-095 | S3  | desktop        | No CI job runs the 30 Rust unit tests of the desktop shell (`cargo test` never runs on Windows); not fixed in the 2026-11-30 batch because this checkout's `.github/` predates the `windows` CI job                                                                    | OPEN   | review batch/2026-11-30    | F-03    |
 | B-094 | S2  | etl            | `pull --db` replaced only the main database file; stale `-wal`/`-shm` sidecars from a killed writer were replayed by SQLite over the restored snapshot                                                                                                                 | FIXED  | review batch/2026-11-30    | TS-02   |
@@ -62,6 +64,16 @@ Review notes that predate the bug log live in [Review history](#review-history) 
 
 ## Open (details)
 
+### B-098 — Lockfile process probe may mis-decode a non-ASCII install path — OPEN
+
+- Severity / Area: S3 / desktop (`apps/desktop/src-tauri/src/lcu.rs` `lockfile_from_process` / `lockfile_next_to_exe`; review finding F-02, defect 3)
+- Steps to reproduce (suspected): install League of Legends under a path containing a non-ASCII character, start the client, open the pick screen with LCU reading on.
+- Expected / Actual: expected the lockfile to be found next to the client executable; suspected actual: the probe output is decoded with `String::from_utf8_lossy` while Windows PowerShell 5.1 writes redirected output in the console OEM code page, the decoded path is wrong, `is_file()` fails and discovery fails on every probe.
+- Environment: not reproduced; needs Windows with both `powershell` and `pwsh`.
+- Suspected cause: output encoding of the PowerShell child process.
+- Candidate fix (not implemented by owner decision of 2026-11-30, because it can only be confirmed on Windows): prefix the probe script with `[Console]::OutputEncoding = [System.Text.Encoding]::UTF8;` and check the result under `CREATE_NO_WINDOW` with both PowerShell editions.
+- Fix (commit/ticket): none yet.
+
 ### B-095 — No CI job runs the Rust unit tests of the desktop shell — OPEN
 
 - Severity / Area: S3 / desktop (CI, review finding F-03; the workflow edit was approved by the owner on 2026-11-30)
@@ -82,6 +94,15 @@ Review notes that predate the bug log live in [Review history](#review-history) 
 - Fix (commit/ticket): not fixed in the 2026-11-30 review batch (the files are the batch's instructions and are not edited). The owner removes `fable-instructions/` (or formats it) before pushing. Until then the batch gate is "no new failure compared with the baseline": typecheck, lint and tests green, and Prettier warns on these three files only.
 
 ## Fixed
+
+### B-097 — Lockfile process probe opened visible console windows — FIXED
+
+- Severity / Area: S3 / desktop (`apps/desktop/src-tauri/src/lcu.rs` `lockfile_from_process`; review finding F-02)
+- Steps to reproduce: Windows 11 release build, League client closed, pick screen open (LCU reading is on by default): the process probe runs every 30 s.
+- Expected / Actual: expected no window; actual (code path, LIKELY) `std::process::Command::output()` started a console program from a `windows_subsystem = "windows"` process without `CREATE_NO_WINDOW`, so Windows opened a console window for each child; when `powershell` ran and printed nothing (client not running) the loop spawned `pwsh` too.
+- Environment: code path only; the agent did not run on Windows.
+- Suspected cause: missing creation flag; loop fell through on an empty successful answer.
+- Fix (commit/ticket): the probe sets `CREATE_NO_WINDOW` (`0x0800_0000`) through `CommandExt::creation_flags`, returns after the first shell that ran successfully (even with empty output), and parses stdout with the new pure `lockfile_next_to_exe`. Script text unchanged; the output-encoding part is B-098 (OPEN). Regression test: `lockfile_next_to_exe_handles_empty_and_real_output`. No automated test can assert that no window appears. The `#[cfg(windows)]` lines were type-checked on macOS with `cargo check --target x86_64-pc-windows-gnu --tests` (mingw-w64), not built with MSVC or run on Windows. Owner to verify on a Windows 11 release build: with the League client closed, keep the pick screen open for two minutes, confirm no console window appears; then start the client and confirm the status line reaches "waiting" or "connected".
 
 ### B-096 — `load_app_file` reported every read failure as a missing file — FIXED
 

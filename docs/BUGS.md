@@ -6,7 +6,7 @@ Severity: S1 blocker, S2 major, S3 minor, S4 cosmetic. Status: OPEN, INVESTIGATI
 
 | ID    | Sev | Area           | Title                                                                                                                                                                                                                                                                  | Status | Found by/date              | Ticket  |
 | ----- | --- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | -------------------------- | ------- |
-| B-121 | S2  | etl            | `publish` pruned old state releases without looking at their assets (plain string sort, no `--cleanup-tag`), so exports-only publishes could delete every database backup; and an exports-only release broke the scheduled restore                                     | OPEN   | review batch/2026-11-30    | TS-10   |
+| B-121 | S2  | etl            | `publish` pruned old state releases without looking at their assets (plain string sort, no `--cleanup-tag`), so exports-only publishes could delete every database backup; and an exports-only release broke the scheduled restore                                     | FIXED  | review batch/2026-11-30    | TS-10   |
 | B-120 | S2  | etl            | `team_gold_diff` and lane snapshots used `currentGold` (unspent gold) instead of `totalGold`; snapshots also stored a NULL position (coordinate object read as a string) and a CS without jungle monsters                                                              | FIXED  | review batch/2026-11-30    | TS-14   |
 | B-104 | S2  | etl            | Item-build aggregation counted undone purchases (a purchase reverted by `ITEM_UNDO` kept its `item_build` row) and a re-bought item counted one game twice                                                                                                             | FIXED  | review batch/2026-11-30    | TS-12   |
 | B-119 | S2  | etl            | `CONTROL_WARD_ITEM_IDS` held the Stealth Ward trinket (3340) instead of Control Ward (2055), so the SUPPORT role-quest slot aggregated trinket pickups and ignored real Control Ward purchases                                                                         | FIXED  | review batch/2026-11-30    | TS-11   |
@@ -87,15 +87,6 @@ Review notes that predate the bug log live in [Review history](#review-history) 
 
 ## Open (details)
 
-### B-121 — `publish` pruning could delete every DB backup; exports-only releases broke the scheduled restore — OPEN
-
-- Severity / Area: S2 / etl + CI (`commands/publish.ts` `runPublish`, `state-release.ts`; `.github/workflows/etl.yml` "Fetch database state"; D-091)
-- Steps to reproduce: run `pnpm etl publish` (exports only, default `--keep 8`) eight times, or once while the scheduled ETL is active.
-- Expected / Actual: expected the newest database backup to survive and the scheduled run to restore it; actual pruning kept the newest 8 tags by plain string order whatever their assets (the last DB release could be deleted, tags were left behind), and `etl.yml` restores from the newest `state-*` tag whatever its assets, so the next run stopped at "Could not download DraftOrb.sqlite.gz".
-- Environment: code path; the TypeScript half is reproduced by unit tests (macOS, Node 26). LIKELY for the workflow half (depends on `gh release download --pattern` failing when no asset matches).
-- Fix, TypeScript half (commit `fix(etl): never prune the newest database backup when publishing state`): new pure `selectStateReleasesToPrune` (chronological `compareStateTags`, keeps the newest `keep` tags plus the newest release carrying `DraftOrb.sqlite.gz`; `keep <= 0` disables pruning); `runPublish` uses it and deletes with `--cleanup-tag`. D-091 Update; SETUP.md line. Regression tests in `pull.test.ts`: "prune selection keeps the newest release carrying the DB asset", "prune selection orders mixed-width tags chronologically", "ignores non-state tags and prunes nothing with keep 0".
-- Workflow half (make `etl.yml` restore from the newest release that carries the database asset; approved by the owner on 2026-11-30): pending, separate commit under this id.
-
 ### B-098 — Lockfile process probe may mis-decode a non-ASCII install path — OPEN
 
 - Severity / Area: S3 / desktop (`apps/desktop/src-tauri/src/lcu.rs` `lockfile_from_process` / `lockfile_next_to_exe`; review finding F-02, defect 3)
@@ -126,6 +117,15 @@ Review notes that predate the bug log live in [Review history](#review-history) 
 - Fix (commit/ticket): not fixed in the 2026-11-30 review batch (the files are the batch's instructions and are not edited). The owner removes `fable-instructions/` (or formats it) before pushing. Until then the batch gate is "no new failure compared with the baseline": typecheck, lint and tests green, and Prettier warns on these three files only.
 
 ## Fixed
+
+### B-121 — `publish` pruning could delete every DB backup; exports-only releases broke the scheduled restore — FIXED
+
+- Severity / Area: S2 / etl + CI (`commands/publish.ts` `runPublish`, `state-release.ts`; `.github/workflows/etl.yml` "Fetch database state"; D-091)
+- Steps to reproduce: run `pnpm etl publish` (exports only, default `--keep 8`) eight times, or once while the scheduled ETL is active.
+- Expected / Actual: expected the newest database backup to survive and the scheduled run to restore it; actual pruning kept the newest 8 tags by plain string order whatever their assets (the last DB release could be deleted, tags were left behind), and `etl.yml` restores from the newest `state-*` tag whatever its assets, so the next run stopped at "Could not download DraftOrb.sqlite.gz".
+- Environment: code path; the TypeScript half is reproduced by unit tests (macOS, Node 26). LIKELY for the workflow half (depends on `gh release download --pattern` failing when no asset matches).
+- Fix, TypeScript half (commit `fix(etl): never prune the newest database backup when publishing state`): new pure `selectStateReleasesToPrune` (chronological `compareStateTags`, keeps the newest `keep` tags plus the newest release carrying `DraftOrb.sqlite.gz`; `keep <= 0` disables pruning); `runPublish` uses it and deletes with `--cleanup-tag`. D-091 Update; SETUP.md line. Regression tests in `pull.test.ts`: "prune selection keeps the newest release carrying the DB asset", "prune selection orders mixed-width tags chronologically", "ignores non-state tags and prunes nothing with keep 0".
+- Fix, workflow half (commit `chore(ci): restore the ETL database from the newest release that has it`; approved by the owner on 2026-11-30): the "Fetch database state" step of `etl.yml` lists releases through `gh api repos/$STATE_REPO/releases?per_page=100` and picks, with the same normalized sort key, the newest `state-*` tag whose assets include `$DB_FILE`. Upload and prune steps unchanged. Not run: no CI in the 2026-11-30 batch; checked with Prettier, a YAML parser and a local bash run of the extracted snippet with a stubbed `gh`. Owner follow-up: one manual `workflow_dispatch` run.
 
 ### B-120 — `team_gold_diff` and lane snapshots used `currentGold` (unspent gold) — FIXED
 

@@ -21,6 +21,9 @@
  *    'path' row (decision_kind='path') at the current completed index.
  *  - `component`/`consumable`/`excluded` purchases contribute nothing.
  *  - `undo`/`sold`/`destroyed` net out via replay and never appear directly.
+ *    Rows are buffered per participant until the replay ends: an `undo`
+ *    retracts the row of the purchase it reverts (B-104), so a misclick that
+ *    was undone contributes nothing.
  *
  * Context columns:
  *  - `time_bucket`: engine `itemTimeBucket` over ts_ms/1000.
@@ -569,6 +572,13 @@ export async function aggregateItemBuilds(
         else owned.set(itemId, next);
       };
 
+      // Rows of this participant, buffered so an undo can retract them
+      // (B-104): live purchase count per row key, plus the row key (or null
+      // for a purchase that emitted nothing) of each purchase per item id.
+      const live = new Map<string, { n: number; create: () => ItemBuildAccum }>();
+      const purchaseKeys = new Map<number, Array<string | null>>();
+      const pathKeys = new Set<string>();
+
       const sortedEvents = [...myEvents].sort((a, b) => a.ts_ms - b.ts_ms || a.seq - b.seq);
       for (const ev of sortedEvents) {
         if (ev.event_type === 'sold' || ev.event_type === 'destroyed') {
@@ -578,13 +588,23 @@ export async function aggregateItemBuilds(
         if (ev.event_type === 'undo') {
           // Same rule as engine netPurchasedItems: a sale undo (no before_id)
           // only restores after_id (B-103).
-          if (ev.before_id !== null) applyDelta(ev.before_id, -1);
-          else if (ev.after_id === null) applyDelta(ev.item_id, -1);
+          if (ev.before_id !== null) {
+            applyDelta(ev.before_id, -1);
+            const undoneKey = purchaseKeys.get(ev.before_id)?.pop() ?? null;
+            const undone = undoneKey === null ? undefined : live.get(undoneKey);
+            if (undone !== undefined && undoneKey !== null) {
+              undone.n -= 1;
+              if (pathKeys.has(undoneKey)) seenPath.delete(ev.before_id);
+            }
+          } else if (ev.after_id === null) applyDelta(ev.item_id, -1);
           if (ev.after_id !== null && ev.after_id > 0) applyDelta(ev.after_id, 1);
           continue;
         }
         // purchase
         applyDelta(ev.item_id, 1);
+        const keysOfItem = purchaseKeys.get(ev.item_id) ?? [];
+        purchaseKeys.set(ev.item_id, keysOfItem);
+        let emittedKey: string | null = null;
         if (!classes.has(ev.item_id)) unclassified.add(ev.item_id);
         const cls = clsOf(ev.item_id);
         const seconds = ev.ts_ms / 1000;
@@ -605,22 +625,31 @@ export async function aggregateItemBuilds(
           const key =
             `${me.championId}|${me.role}|${slotIdx}|${timeBucket}|${sb}|` +
             `${profileKey}|${laneKey}|${kind}|${ev.item_id}`;
-          accumulatePlayerWeighted(accum, key, me.puuid, baseW, me.win, () => ({
-            championId: me.championId,
-            myRole: me.role,
-            slotIdx,
-            timeBucket,
-            stateBucket: sb,
-            profileKey,
-            laneKey,
-            decisionKind: kind,
-            itemId: ev.item_id,
-            winsW: 0,
-            gamesW: 0,
-            gamesW2: 0,
-            playerWeights: new Map(),
-          }));
-          sawContribution = true;
+          emittedKey = key;
+          if (kind === 'path') pathKeys.add(key);
+          const entry = live.get(key);
+          if (entry !== undefined) {
+            entry.n += 1;
+            return;
+          }
+          live.set(key, {
+            n: 1,
+            create: () => ({
+              championId: me.championId,
+              myRole: me.role,
+              slotIdx,
+              timeBucket,
+              stateBucket: sb,
+              profileKey,
+              laneKey,
+              decisionKind: kind,
+              itemId: ev.item_id,
+              winsW: 0,
+              gamesW: 0,
+              gamesW2: 0,
+              playerWeights: new Map(),
+            }),
+          });
         };
 
         if (cls === 'completed' || cls === 'boots') {
@@ -652,6 +681,15 @@ export async function aggregateItemBuilds(
           emit('item', ITEM_QUEST_SLOT_IDX, phase === 'lane' ? myLaneKey : '');
         }
         // component/consumable/excluded: no row.
+        keysOfItem.push(emittedKey);
+      }
+
+      // Per-purchase semantics (D-145 items 2 and 3) for purchases still live.
+      for (const [key, entry] of live) {
+        for (let i = 0; i < entry.n; i += 1) {
+          accumulatePlayerWeighted(accum, key, me.puuid, baseW, me.win, entry.create);
+          sawContribution = true;
+        }
       }
     }
   };

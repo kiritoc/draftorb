@@ -6,6 +6,7 @@ Severity: S1 blocker, S2 major, S3 minor, S4 cosmetic. Status: OPEN, INVESTIGATI
 
 | ID    | Sev | Area           | Title                                                                                                                                                                                                                                                                  | Status | Found by/date              | Ticket  |
 | ----- | --- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | -------------------------- | ------- |
+| B-104 | S2  | etl            | Item-build aggregation counted undone purchases (a purchase reverted by `ITEM_UNDO` kept its `item_build` row) and a re-bought item counted one game twice                                                                                                             | OPEN   | review batch/2026-11-30    | TS-12   |
 | B-103 | S2  | etl+engine     | Sale-undo timeline events (`ITEM_UNDO` with `beforeId = 0`) were dropped at extraction, and both undo replays removed `item_id` first, under-counting a restored item when two copies were owned                                                                       | FIXED  | review batch/2026-11-30    | TS-13   |
 | B-102 | S2  | etl            | `loadItemClasses()` swallowed every read/parse failure of the item classes files, so a broken `data/item-classes.generated.json` silently classified every purchase as `component` and emptied the item builds                                                         | FIXED  | review batch/2026-11-30    | TS-15   |
 | B-101 | S2  | etl            | The unenriched-match retry pass of `matches` ignored `--time-budget`, `--call-budget` and an early stop, had no failure limit, and counted `RiotAuthError` as an ordinary enrichment failure                                                                           | FIXED  | review batch/2026-11-30    | TS-04   |
@@ -68,6 +69,15 @@ Review notes that predate the bug log live in [Review history](#review-history) 
 ```
 
 ## Open (details)
+
+### B-104 — Undone purchases still counted, and a re-buy counted one game twice — OPEN
+
+- Severity / Area: S2 / etl (`aggregate-items.ts` replay in `processMatch`; review finding TS-12, undo half)
+- Steps to reproduce: events purchase 9002 at 30 s, `undo` (beforeId 9002) at 31 s, purchase 9001 at 40 s; run `pnpm etl aggregate`.
+- Expected / Actual: expected only 9001 at slot 1 (the file header says undo nets out via replay); actual both 9002 and 9001 got slot-1 rows, so misclicks inflated pick shares and win-rate samples of items the player did not keep.
+- Environment: code path; reproduced by the new unit test (macOS, Node 26).
+- Suspected cause: rows were accumulated at each purchase and never retracted; an undo only decremented the `owned` counter.
+- Fix, undo half (commit `fix(etl): retract item-build rows of undone purchases`): rows are buffered per participant during the replay (live purchase count per row key plus the row key of every purchase per item id); an undo with a `before_id` retracts the latest purchase of that item, and an undone `path` purchase is removed from `seenPath` so a re-buy is counted. After the replay every live purchase is accumulated once (per-purchase semantics of D-145 unchanged in this commit). Slot arithmetic, key format and the D-102 cap are unchanged. File header and `docs/DATA_MODEL.md` updated. Regression tests in `aggregate-items.test.ts`: "does not count a purchase that was undone" and the guard "counts a re-bought jungle path item after its purchase was undone". Re-buy half (one game counted twice per context key): pending, separate commit under this id (approved by the owner on 2026-11-30, amends D-145). Owner follow-up: re-aggregation and re-export.
 
 ### B-098 — Lockfile process probe may mis-decode a non-ASCII install path — OPEN
 

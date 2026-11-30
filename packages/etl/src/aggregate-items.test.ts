@@ -532,6 +532,49 @@ describe('aggregateItemBuilds', () => {
   });
 });
 
+describe('aggregateItemBuilds undone purchases', () => {
+  it('does not count a purchase that was undone', async () => {
+    await withDbAsync(async (db, tagsPath) => {
+      seedGame(db, 'm1', {
+        events: [
+          { ts: 30_000, itemId: 9002 },
+          { ts: 31_000, itemId: 9002, eventType: 'undo', beforeId: 9002, afterId: null },
+          { ts: 40_000, itemId: 9001 },
+        ],
+      });
+      const rows = await aggregateItemBuilds(db, {
+        tagsPath,
+        fetchFn: mockFetch(),
+        itemClasses: TEST_CLASSES,
+        config: AGG_CONFIG,
+      });
+      expect(findRow(rows, (r) => r.itemId === 9002)).toBeUndefined();
+      const kept = rows.filter((r) => r.itemId === 9001 && r.decisionKind === 'item');
+      expect(kept).toHaveLength(1);
+      expect(kept[0]?.slotIdx).toBe(1);
+    });
+  });
+
+  it('counts a re-bought jungle path item after its purchase was undone', async () => {
+    await withDbAsync(async (db, tagsPath) => {
+      seedGame(db, 'm1', {
+        events: [
+          { ts: 10_000, itemId: 5002 },
+          { ts: 11_000, itemId: 5002, eventType: 'undo', beforeId: 5002, afterId: null },
+          { ts: 12_000, itemId: 5002 },
+        ],
+      });
+      const rows = await aggregateItemBuilds(db, {
+        tagsPath,
+        fetchFn: mockFetch(),
+        itemClasses: TEST_CLASSES,
+        config: AGG_CONFIG,
+      });
+      expect(rows.filter((r) => r.itemId === 5002 && r.decisionKind === 'path')).toHaveLength(1);
+    });
+  });
+});
+
 describe('aggregateItemBuilds sale undo', () => {
   it('restores the slot after a sale undo', async () => {
     await withDbAsync(async (db, tagsPath) => {

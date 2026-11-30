@@ -6,6 +6,7 @@ Severity: S1 blocker, S2 major, S3 minor, S4 cosmetic. Status: OPEN, INVESTIGATI
 
 | ID    | Sev | Area           | Title                                                                                                                                                                                                                                                                  | Status | Found by/date              | Ticket  |
 | ----- | --- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | -------------------------- | ------- |
+| B-106 | S3  | etl            | Item-build aggregation resolved timeline participant ids only through `match_participant_ids`, so a database rekeyed before B-105 kept losing item builds and starter bundles without a message                                                                        | FIXED  | review batch/2026-11-30    | TS-07   |
 | B-105 | S2  | etl            | `rekey` did not remap `match_participant_ids`, `participant_starters` and `participant_challenges`, so after a key change item builds and starter bundles silently shrank to matches timelined after the rekey                                                         | FIXED  | review batch/2026-11-30    | TS-07   |
 | B-104 | S2  | etl            | Item-build aggregation counted undone purchases (a purchase reverted by `ITEM_UNDO` kept its `item_build` row) and a re-bought item counted one game twice                                                                                                             | OPEN   | review batch/2026-11-30    | TS-12   |
 | B-103 | S2  | etl+engine     | Sale-undo timeline events (`ITEM_UNDO` with `beforeId = 0`) were dropped at extraction, and both undo replays removed `item_id` first, under-counting a restored item when two copies were owned                                                                       | FIXED  | review batch/2026-11-30    | TS-13   |
@@ -110,6 +111,15 @@ Review notes that predate the bug log live in [Review history](#review-history) 
 - Fix (commit/ticket): not fixed in the 2026-11-30 review batch (the files are the batch's instructions and are not edited). The owner removes `fable-instructions/` (or formats it) before pushing. Until then the batch gate is "no new failure compared with the baseline": typecheck, lint and tests green, and Prettier warns on these three files only.
 
 ## Fixed
+
+### B-106 — Item-build aggregation had no participant-id fallback for stale `match_participant_ids` — FIXED
+
+- Severity / Area: S3 / etl (`aggregate-items.ts` `aggregateItemBuilds`; reader-side hardening of review finding TS-07)
+- Steps to reproduce: a database rekeyed before B-105 (`match_participant_ids.puuid` stale, `participants`/`item_events` remapped); run `pnpm etl aggregate`.
+- Expected / Actual: expected the same item builds and starter bundles as with a correct map; actual both the SQL join and the fallback map came from the stale table, so every affected participant was skipped silently.
+- Environment: code path; reproduced by the new unit test (macOS, Node 26).
+- Suspected cause: no second source for the participant id.
+- Fix (commit/ticket): after loading the per-match participant map, missing puuids are filled from the `item_events` rows already loaded (each carries `participant_id` and `puuid`); the SQL join stays the primary source. D-060 Update line mentions it. Regression test: `aggregate-items.test.ts` "resolves participant ids from item_events when match_participant_ids is stale" (asserts the stale case equals the correct-map case).
 
 ### B-105 — `rekey` did not remap the timeline-era puuid tables — FIXED
 

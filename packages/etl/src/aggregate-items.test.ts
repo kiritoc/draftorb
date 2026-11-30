@@ -329,6 +329,40 @@ describe('aggregateItemBuilds', () => {
     });
   });
 
+  it('resolves participant ids from item_events when match_participant_ids is stale', async () => {
+    const run = async (stale: boolean) => {
+      let result: { bundle: string | undefined; rows: number } = { bundle: undefined, rows: 0 };
+      await withDbAsync(async (db, tagsPath) => {
+        seedGame(db, 'm1', {
+          events: [
+            { ts: 5_000, itemId: 3865 },
+            { ts: 10_000, itemId: 2003 },
+            { ts: 50_000, itemId: 9001 },
+          ],
+        });
+        // A rekey before B-105 left the old puuids in match_participant_ids.
+        if (stale) db.prepare("UPDATE match_participant_ids SET puuid = 'old-' || puuid").run();
+        const rows = await aggregateItemBuilds(db, {
+          tagsPath,
+          fetchFn: mockFetch(),
+          itemClasses: TEST_CLASSES,
+          config: AGG_CONFIG,
+        });
+        const bundle = db
+          .prepare(
+            `SELECT bundle_json FROM participant_starters WHERE match_id = 'm1' AND participant_id = 1`,
+          )
+          .get() as { bundle_json: string } | undefined;
+        result = { bundle: bundle?.bundle_json, rows: rows.length };
+      });
+      return result;
+    };
+    const correct = await run(false);
+    expect(correct.bundle).toBe('2003:1,3865:1');
+    // Same result as with a correct map: the fallback only fills gaps.
+    expect(await run(true)).toEqual(correct);
+  });
+
   it('filters non-experts and applies the mastery fallback', async () => {
     await withDbAsync(async (db, tagsPath) => {
       seedGame(db, 'm1', {

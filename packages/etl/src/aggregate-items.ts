@@ -449,6 +449,12 @@ export async function aggregateItemBuilds(
     const hasKills = killRows.length > 0;
     const pidRows = pidStmt.all(matchId) as Array<{ participant_id: number; puuid: string }>;
     const pidByPuuid = new Map(pidRows.map((r) => [r.puuid, r.participant_id]));
+    // Fill gaps from item_events (B-106): a rekey before B-105 left stale
+    // puuids in match_participant_ids, while item_events were remapped. The
+    // SQL join stays the primary source.
+    for (const e of rawEvents) {
+      if (!pidByPuuid.has(e.puuid)) pidByPuuid.set(e.puuid, e.participant_id);
+    }
 
     const items = await catalogFor(first.patch);
     const classes = classesAt(first.patch);

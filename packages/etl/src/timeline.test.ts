@@ -8,7 +8,8 @@ import { openDb, migrate } from './db';
 import { seedPatches } from './patches.test-helpers';
 import { runTimelinePipeline } from './timeline';
 import type { RiotMatchTimeline, RiotMatchTimelineEvent } from './riot';
-import { RiotApiError, type RiotClient } from './riot';
+import { RiotApiError, RiotSchemaError, type RiotClient } from './riot';
+import { TIMELINE_ERROR_MARKER } from './timeline';
 
 const PATCH = '16.21';
 
@@ -179,6 +180,50 @@ describe('runTimelinePipeline', () => {
       const client = mockClient(new RiotApiError('boom', 500, 'https://x'));
       const result = await runTimelinePipeline({ db, client });
       expect(result.failed).toBe(1);
+      expect(extractorRuns(db, 'm1')).toHaveLength(0);
+    });
+  });
+
+  function failingFor(failing: string, error: Error): RiotClient {
+    return {
+      getMatchTimeline: vi.fn(async (_platform: string, matchId: string) => {
+        if (matchId === failing) throw error;
+        return makeTimeline([]);
+      }),
+    } as unknown as RiotClient;
+  }
+
+  for (const [label, error] of [
+    ['returns 404', new RiotApiError('boom', 404, 'https://x')],
+    ['fails schema validation', new RiotSchemaError('https://x', 'bad shape')],
+  ] as const) {
+    it(`skips a match whose timeline ${label} and continues with older matches`, async () => {
+      await withDb(async (db) => {
+        for (const id of ['m1', 'm2', 'm3']) seedMatch(db, id);
+        const client = failingFor('m1', error);
+        const messages: string[] = [];
+        const result = await runTimelinePipeline({
+          db,
+          client,
+          onProgress: (m) => messages.push(m),
+        });
+        expect(result.invalid).toBe(1);
+        expect(result.fetched).toBe(2);
+        expect(extractorRuns(db, 'm1')).toContain(TIMELINE_ERROR_MARKER);
+        expect(messages.join('\n')).not.toContain('m1');
+
+        const again = failingFor('m1', error);
+        await runTimelinePipeline({ db, client: again });
+        expect(again.getMatchTimeline).not.toHaveBeenCalled();
+      });
+    });
+  }
+
+  it('rethrows an unknown error without marking the match', async () => {
+    await withDb(async (db) => {
+      seedMatch(db, 'm1');
+      const client = mockClient(new TypeError('terminated'));
+      await expect(runTimelinePipeline({ db, client })).rejects.toThrow('terminated');
       expect(extractorRuns(db, 'm1')).toHaveLength(0);
     });
   });

@@ -74,6 +74,16 @@ export function isTransientMatchError(error: unknown): boolean {
 }
 
 /**
+ * Errors that prove a single match can never be processed: a 400/404 for that
+ * match or a payload that fails schema validation. Callers record the match
+ * and continue; transient errors retry later; auth and unknown errors abort.
+ */
+export function isPermanentMatchError(error: unknown): boolean {
+  if (error instanceof RiotSchemaError) return true;
+  return error instanceof RiotApiError && (error.status === 400 || error.status === 404);
+}
+
+/**
  * Runs enrichment for a stored match and marks it as enriched on success.
  * Failures are logged but never abort the ingestion flow — the match
  * stays `enriched = 0` so it will be retried on the next run.

@@ -6,6 +6,7 @@ Severity: S1 blocker, S2 major, S3 minor, S4 cosmetic. Status: OPEN, INVESTIGATI
 
 | ID    | Sev | Area           | Title                                                                                                                                                                                                                                                                  | Status | Found by/date              | Ticket  |
 | ----- | --- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | -------------------------- | ------- |
+| B-100 | S2  | etl            | One non-transient timeline error (404, schema) aborted every timeline run at the same match, so all older pending matches were never processed                                                                                                                         | FIXED  | review batch/2026-11-30    | TS-05   |
 | B-099 | S2  | etl            | Riot client read the response body outside its retry block: a connection reset or timeout after the headers escaped as a raw `TypeError: terminated` (aborting `matches`, or marking backfill matches permanently without data)                                        | FIXED  | review batch/2026-11-30    | TS-03   |
 | B-097 | S3  | desktop        | Lockfile process probe spawned PowerShell without `CREATE_NO_WINDOW` from the GUI-subsystem release build (visible console flashes every 30 s while the client is closed) and also spawned `pwsh` after `powershell` had answered                                      | FIXED  | review batch/2026-11-30    | F-02    |
 | B-098 | S3  | desktop        | Lockfile process probe decodes PowerShell output as UTF-8; Windows PowerShell 5.1 writes redirected output in the OEM code page, so an install path with a non-ASCII character may never be found (suspected, not verified)                                            | OPEN   | review batch/2026-11-30    | F-02    |
@@ -95,6 +96,15 @@ Review notes that predate the bug log live in [Review history](#review-history) 
 - Fix (commit/ticket): not fixed in the 2026-11-30 review batch (the files are the batch's instructions and are not edited). The owner removes `fable-instructions/` (or formats it) before pushing. Until then the batch gate is "no new failure compared with the baseline": typecheck, lint and tests green, and Prettier warns on these three files only.
 
 ## Fixed
+
+### B-100 — One permanent timeline error blocked timeline ingestion — FIXED
+
+- Severity / Area: S2 / etl (`timeline.ts` `runTimelinePipelineInner`; refactor R1)
+- Steps to reproduce: a stored match whose timeline returns 404 or fails `riotMatchTimelineSchema`; run `pnpm etl timeline`.
+- Expected / Actual: expected that match to be recorded and skipped; actual the error was rethrown, nothing was written to `extractor_runs`, and because pending matches are ordered newest first every later run reached the same match and aborted again (the workflow step only warns), so `item_events`, `kill_events`, `participant_starters`, `starter_ctx` and `item_build` stopped growing.
+- Environment: code path; reproduced by the new unit tests (macOS, Node 26).
+- Suspected cause: no permanent branch in the catch block.
+- Fix (commit/ticket): new `isPermanentMatchError` in `matches-process.ts` (`RiotSchemaError`, or `RiotApiError` 400/404: the set `processMatch` already rejects; R1). The timeline catch tests auth (rethrow), transient (unchanged), permanent (mark every pending extractor done plus the reserved marker row `error:permanent` in one immediate transaction, count `invalid`, reset the consecutive-failure counter, log the class name only), then rethrows anything else. `invalid` is in the result, the pipeline log and both command summaries; `docs/DATA_MODEL.md` mentions the marker. Regression tests in `timeline.test.ts`: "skips a match whose timeline returns 404 and continues with older matches", the schema variant, and "rethrows an unknown error without marking the match".
 
 ### B-099 — Riot client read the response body outside the retry block — FIXED
 

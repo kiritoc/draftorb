@@ -24,28 +24,15 @@
  * plus overrides.
  */
 
-import { readFileSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+
+import { itemClassesFileSchema, type ItemClassEntry } from '@draftorb/shared';
 
 import type { RawDDragonItem } from './ddragon';
 import { defaultManualDataDir, resolveRepoRoot } from './config/paths';
 
-export type ItemClass =
-  | 'starter'
-  | 'quest_line'
-  | 'quest_reward'
-  | 'jungle_path'
-  | 'component'
-  | 'boots'
-  | 'completed'
-  | 'consumable'
-  | 'excluded';
-
-export interface ItemClassEntry {
-  readonly cls: ItemClass;
-  /** Lane family for quest_line/quest_reward (e.g. 'support', 'jungle'). */
-  readonly laneFamily?: string;
-}
+export type { ItemClassEntry };
 
 export type ItemClassMap = ReadonlyMap<number, ItemClassEntry>;
 
@@ -166,34 +153,43 @@ export function overridesClassesPath(): string {
   return join(defaultManualDataDir(), 'item-classes.json');
 }
 
+function readClassesFile(path: string): Record<string, ItemClassEntry> {
+  try {
+    return itemClassesFileSchema.parse(JSON.parse(readFileSync(path, 'utf8'))).items;
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new Error(`Cannot load item classes from ${path}: ${reason}`);
+  }
+}
+
+function isMissingFile(path: string): boolean {
+  try {
+    statSync(path);
+    return false;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'ENOENT';
+  }
+}
+
 /**
- * Loads generated classes plus manual overrides into a lookup map. Missing
- * generated file yields an empty map (callers treat items as unclassified).
+ * Loads generated classes plus manual overrides into a lookup map (B-102).
+ * A missing or invalid generated file throws: an empty map would silently
+ * classify every purchase as `component`. Only a missing overrides file is
+ * accepted. `paths` overrides the default locations (tests).
  */
-export function loadItemClasses(): Map<number, ItemClassEntry> {
+export function loadItemClasses(
+  paths: { generated?: string; overrides?: string } = {},
+): Map<number, ItemClassEntry> {
   const map = new Map<number, ItemClassEntry>();
-  try {
-    const raw = JSON.parse(readFileSync(generatedClassesPath(), 'utf8')) as {
-      items?: Record<string, ItemClassEntry>;
-    };
-    for (const [key, entry] of Object.entries(raw.items ?? {})) {
+  const add = (items: Record<string, ItemClassEntry>): void => {
+    for (const [key, entry] of Object.entries(items)) {
       const id = Number(key);
       if (Number.isFinite(id)) map.set(id, entry);
     }
-  } catch {
-    // Missing/invalid generated file: classes are optional at load time.
-  }
-  try {
-    const raw = JSON.parse(readFileSync(overridesClassesPath(), 'utf8')) as {
-      items?: Record<string, ItemClassEntry>;
-    };
-    for (const [key, entry] of Object.entries(raw.items ?? {})) {
-      const id = Number(key);
-      if (Number.isFinite(id)) map.set(id, entry);
-    }
-  } catch {
-    // No overrides file is fine.
-  }
+  };
+  add(readClassesFile(paths.generated ?? generatedClassesPath()));
+  const overrides = paths.overrides ?? overridesClassesPath();
+  if (!isMissingFile(overrides)) add(readClassesFile(overrides));
   return map;
 }
 

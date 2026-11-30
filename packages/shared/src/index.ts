@@ -179,6 +179,8 @@ export {
   itemBuildContextSchema,
   itemBuildExportSchema,
   itemClassNameSchema,
+  itemClassEntrySchema,
+  itemClassesFileSchema,
   itemClassesExportSchema,
   stateScaleExportSchema,
 } from './schemas/items.js';
@@ -193,6 +195,8 @@ export type {
   ItemBuildContext,
   ItemBuildExport,
   ItemClassName,
+  ItemClassEntry,
+  ItemClassesFile,
   ItemClassesExport,
   StateScaleExport,
 } from './schemas/items.js';

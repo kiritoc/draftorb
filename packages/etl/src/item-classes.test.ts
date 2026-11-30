@@ -1,7 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { afterEach, describe, expect, it } from 'vitest';
 
 import type { RawDDragonItem } from './ddragon';
-import { buildItemClasses, classifyItem } from './item-classes';
+import { buildItemClasses, classifyItem, loadItemClasses } from './item-classes';
 
 const item = (over: Partial<RawDDragonItem>): RawDDragonItem => ({
   name: 'test',
@@ -106,5 +110,70 @@ describe('generated file completeness (CI)', () => {
     expect(parsed.items['1001']?.cls).toBe('boots');
     // No gameplay class may be 'excluded' for known SR items.
     expect(parsed.items['3031']?.cls).toBe('completed');
+  });
+});
+
+describe('loadItemClasses', () => {
+  const dirs: string[] = [];
+  afterEach(() => {
+    for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+  });
+  function files(generated: string | null, overrides: string | null) {
+    const dir = mkdtempSync(join(tmpdir(), 'draftorb-item-classes-'));
+    dirs.push(dir);
+    const paths = {
+      generated: join(dir, 'generated.json'),
+      overrides: join(dir, 'overrides.json'),
+    };
+    if (generated !== null) writeFileSync(paths.generated, generated);
+    if (overrides !== null) writeFileSync(paths.overrides, overrides);
+    return paths;
+  }
+  const GOOD = JSON.stringify({
+    patch: '16.22',
+    version: '16.22.1',
+    items: { '1001': { cls: 'boots' } },
+  });
+
+  it('loads the generated file and applies overrides', () => {
+    const paths = files(
+      GOOD,
+      JSON.stringify({ items: { '1001': { cls: 'completed' }, '2': { cls: 'starter' } } }),
+    );
+    const map = loadItemClasses(paths);
+    expect(map.get(1001)).toEqual({ cls: 'completed' });
+    expect(map.get(2)).toEqual({ cls: 'starter' });
+  });
+
+  it('accepts a missing overrides file', () => {
+    const map = loadItemClasses(files(GOOD, null));
+    expect(map.get(1001)).toEqual({ cls: 'boots' });
+  });
+
+  it('throws on a missing generated file', () => {
+    expect(() => loadItemClasses(files(null, null))).toThrow(/Cannot load item classes from/);
+  });
+
+  it('throws on invalid JSON', () => {
+    expect(() => loadItemClasses(files('{not json', null))).toThrow(
+      /Cannot load item classes from/,
+    );
+  });
+
+  it('throws on a wrong shape', () => {
+    expect(() => loadItemClasses(files(JSON.stringify({ items: [] }), null))).toThrow(
+      /Cannot load item classes from/,
+    );
+  });
+
+  it('throws on an unknown cls', () => {
+    const bad = JSON.stringify({ items: { '1001': { cls: 'legendary' } } });
+    expect(() => loadItemClasses(files(bad, null))).toThrow(/Cannot load item classes from/);
+  });
+
+  it('throws on a broken overrides file', () => {
+    expect(() => loadItemClasses(files(GOOD, '{not json'))).toThrow(
+      /Cannot load item classes from/,
+    );
   });
 });

@@ -6,6 +6,7 @@ Severity: S1 blocker, S2 major, S3 minor, S4 cosmetic. Status: OPEN, INVESTIGATI
 
 | ID    | Sev | Area           | Title                                                                                                                                                                                                                                                                  | Status | Found by/date              | Ticket  |
 | ----- | --- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | -------------------------- | ------- |
+| B-102 | S2  | etl            | `loadItemClasses()` swallowed every read/parse failure of the item classes files, so a broken `data/item-classes.generated.json` silently classified every purchase as `component` and emptied the item builds                                                         | FIXED  | review batch/2026-11-30    | TS-15   |
 | B-101 | S2  | etl            | The unenriched-match retry pass of `matches` ignored `--time-budget`, `--call-budget` and an early stop, had no failure limit, and counted `RiotAuthError` as an ordinary enrichment failure                                                                           | FIXED  | review batch/2026-11-30    | TS-04   |
 | B-100 | S2  | etl            | One non-transient timeline error (404, schema) aborted every timeline run at the same match, so all older pending matches were never processed                                                                                                                         | FIXED  | review batch/2026-11-30    | TS-05   |
 | B-099 | S2  | etl            | Riot client read the response body outside its retry block: a connection reset or timeout after the headers escaped as a raw `TypeError: terminated` (aborting `matches`, or marking backfill matches permanently without data)                                        | FIXED  | review batch/2026-11-30    | TS-03   |
@@ -97,6 +98,15 @@ Review notes that predate the bug log live in [Review history](#review-history) 
 - Fix (commit/ticket): not fixed in the 2026-11-30 review batch (the files are the batch's instructions and are not edited). The owner removes `fable-instructions/` (or formats it) before pushing. Until then the batch gate is "no new failure compared with the baseline": typecheck, lint and tests green, and Prettier warns on these three files only.
 
 ## Fixed
+
+### B-102 — `loadItemClasses()` swallowed every failure — FIXED
+
+- Severity / Area: S2 / etl (`item-classes.ts` `loadItemClasses`, `aggregate-items.ts`, `packages/shared` item schemas)
+- Steps to reproduce: corrupt `data/item-classes.generated.json` (invalid JSON or a wrong shape) and run `pnpm etl aggregate`.
+- Expected / Actual: expected a clear error (the B-047 pattern for the tags loader); actual both reads were in a bare `try/catch` with `as` casts, the map came back empty, every purchase defaulted to `component` (emits nothing), `item_build` was rewritten with only quest-slot rows and the command reported success. Item ids added by later patches were also classified `component` without notice.
+- Environment: code path; reproduced by the new unit tests (macOS, Node 26).
+- Suspected cause: optional-at-load-time design of the loader.
+- Fix (commit/ticket): new shared `itemClassEntrySchema` and `itemClassesFileSchema` (`patch`/`version` optional), reused by `itemClassesExportSchema`; `ItemClassEntry` now comes from the schema (the duplicated `ItemClass` union is gone). `loadItemClasses(paths?)` validates both files and throws `Cannot load item classes from <path>: <reason>`; only a missing overrides file (`ENOENT`) is accepted. `aggregateItemBuilds` warns once with the count and up to five purchased item ids that have no class (the `component` default is unchanged). `export` now fails on a broken generated file instead of omitting `item-classes.json`. Regression tests: `item-classes.test.ts` (`loadItemClasses` describe: invalid JSON, wrong shape, unknown cls, broken overrides, missing generated file, missing overrides accepted), `packages/shared/test/index.test.ts` (`itemClassesFileSchema`), `aggregate-items.test.ts` "warns about purchased items without a class".
 
 ### B-101 — Unenriched-match retry pass ignored the run budgets — FIXED
 

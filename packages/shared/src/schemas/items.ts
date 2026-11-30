@@ -117,18 +117,33 @@ export const itemClassNameSchema = z.enum([
 ]);
 export type ItemClassName = z.infer<typeof itemClassNameSchema>;
 
+export const itemClassEntrySchema = z
+  .object({
+    cls: itemClassNameSchema,
+    /** Lane family for quest_line/quest_reward (e.g. 'support', 'jungle'). */
+    laneFamily: z.string().optional(),
+  })
+  .strict();
+export type ItemClassEntry = z.infer<typeof itemClassEntrySchema>;
+
+/**
+ * On-disk classes file: `data/item-classes.generated.json` (written by
+ * `classify-items` with `patch` and `version`) and the optional manual
+ * overrides file (`items` only).
+ */
+export const itemClassesFileSchema = z
+  .object({
+    patch: z.string().min(1).optional(),
+    version: z.string().min(1).optional(),
+    items: z.record(z.string(), itemClassEntrySchema),
+  })
+  .strict();
+export type ItemClassesFile = z.infer<typeof itemClassesFileSchema>;
+
 export const itemClassesExportSchema = z
   .object({
     patch: z.string().min(1),
-    items: z.record(
-      z.string(),
-      z
-        .object({
-          cls: itemClassNameSchema,
-          laneFamily: z.string().optional(),
-        })
-        .strict(),
-    ),
+    items: z.record(z.string(), itemClassEntrySchema),
   })
   .strict();
 export type ItemClassesExport = z.infer<typeof itemClassesExportSchema>;

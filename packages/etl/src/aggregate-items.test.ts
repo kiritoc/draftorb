@@ -532,6 +532,32 @@ describe('aggregateItemBuilds', () => {
   });
 });
 
+describe('aggregateItemBuilds unknown items', () => {
+  it('warns about purchased items without a class', async () => {
+    await withDbAsync(async (db, tagsPath) => {
+      seedGame(db, 'm1', {
+        events: [
+          { ts: 10_000, itemId: 3865 },
+          { ts: 20_000, itemId: 7777 },
+          { ts: 30_000, itemId: 7777 },
+        ],
+      });
+      const warnings: string[] = [];
+      await aggregateItemBuilds(db, {
+        tagsPath,
+        fetchFn: mockFetch(),
+        itemClasses: TEST_CLASSES,
+        config: AGG_CONFIG,
+        onWarn: (m) => warnings.push(m),
+      });
+      const unknown = warnings.filter((w) => w.includes('without a class'));
+      expect(unknown).toHaveLength(1);
+      expect(unknown[0]).toContain('1 purchased item id(s)');
+      expect(unknown[0]).toContain('7777');
+    });
+  });
+});
+
 async function withDbAsync(
   run: (db: ReturnType<typeof openDb>, tagsPath: string) => Promise<void>,
 ): Promise<void> {

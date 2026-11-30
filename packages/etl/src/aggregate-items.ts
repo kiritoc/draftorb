@@ -301,6 +301,9 @@ export async function aggregateItemBuilds(
     }
     return m;
   };
+  // Purchased ids with no class: aggregated as `component` (emit nothing), so
+  // a stale classes file must at least be visible (B-102).
+  const unclassified = new Set<number>();
 
   // --- Pass 1: item_state_scale (per patch, per time_bucket gold sd) ---
   const scaleRows = new Map<string, Map<string, number[]>>();
@@ -579,6 +582,7 @@ export async function aggregateItemBuilds(
         }
         // purchase
         applyDelta(ev.item_id, 1);
+        if (!classes.has(ev.item_id)) unclassified.add(ev.item_id);
         const cls = clsOf(ev.item_id);
         const seconds = ev.ts_ms / 1000;
         const timeBucket = itemTimeBucket(seconds, itemConfig);
@@ -676,6 +680,14 @@ export async function aggregateItemBuilds(
   }
 
   writeParticipantStarters(db, starterRows);
+
+  if (unclassified.size > 0) {
+    const sample = [...unclassified].sort((a, b) => a - b).slice(0, 5);
+    options.onWarn?.(
+      `${unclassified.size} purchased item id(s) without a class, aggregated as component ` +
+        `(e.g. ${sample.join(', ')}); regenerate data/item-classes.generated.json`,
+    );
+  }
 
   if (result.length === 0 && !sawContribution) return result;
 

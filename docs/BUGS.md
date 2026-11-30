@@ -6,6 +6,7 @@ Severity: S1 blocker, S2 major, S3 minor, S4 cosmetic. Status: OPEN, INVESTIGATI
 
 | ID    | Sev | Area           | Title                                                                                                                                                                                                                                                                  | Status | Found by/date              | Ticket  |
 | ----- | --- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | -------------------------- | ------- |
+| B-112 | S2  | desktop        | A same-patch aggregate refresh was not atomic: an interrupted write left a cache mixing two releases that passed every consistency check                                                                                                                               | FIXED  | review batch/2026-11-30    | TS-20   |
 | B-111 | S3  | desktop        | The aggregate download timeout covered only the response headers: a transfer that stalled after the headers left `ensureData` pending for the whole session                                                                                                            | FIXED  | review batch/2026-11-30    | TS-39   |
 | B-110 | S2  | desktop        | Every aggregate download failure (HTTP error, corrupt archive, incompatible manifest version, cache write error) was swallowed and shown as "(offline)", so an online user was never told to update the program                                                        | FIXED  | review batch/2026-11-30    | TS-21   |
 | B-109 | S2  | scripts        | `check-secrets` could not detect a key in the documented `RGAPI-` + dashed-UUID format, silently skipped text files above 4 MiB, and CI never gives it the `RIOT_API_KEY` value                                                                                        | FIXED  | review batch/2026-11-30    | TS-08   |
@@ -116,6 +117,15 @@ Review notes that predate the bug log live in [Review history](#review-history) 
 - Fix (commit/ticket): not fixed in the 2026-11-30 review batch (the files are the batch's instructions and are not edited). The owner removes `fable-instructions/` (or formats it) before pushing. Until then the batch gate is "no new failure compared with the baseline": typecheck, lint and tests green, and Prettier warns on these three files only.
 
 ## Fixed
+
+### B-112 — Same-patch refresh was not atomic — FIXED
+
+- Severity / Area: S2 / desktop (`apps/desktop/ui/src/data/aggregates.ts` `downloadAggregates`/`readConsistentMeta`, `export-data.ts` `loadCachedRelease`; D-124, SPECS §20)
+- Steps to reproduce: cache holds 16.22 generated at T1; the next launch downloads 16.22 generated at T2 and `data_cache_write` fails (or the window closes) at entry k.
+- Expected / Actual: expected the previous consistent cache or a detectable inconsistency (D-124); actual entries before k were T2, the rest T1, pointer and meta T1 (same patch, so "consistent"): the pick screen scored from two ETL runs under the older date, or failed with `cached aggregate missing` when the new manifest had landed.
+- Environment: code path; reproduced by the new unit tests (macOS, Node 26).
+- Suspected cause: the only check compared patch labels; nothing marked a write in progress.
+- Fix (commit/ticket): after verification the download blanks `latest.json`, writes patch files, then the other root files, then `latest.json`, then `cache-meta.json`, then prunes; `loadCachedRelease` returns null for a blank pointer; `readConsistentMeta` also requires equal `generatedAt`; an unchanged release (same patch, `generatedAt` and manifest text) skips the write phase, which also ends the accidental self-repair of a damaged cache file by an identical re-download. Trade-off (recorded under D-124): a failure during the write phase discards the previous cache until the next successful download. Offline launches are unaffected (the fetch fails before any write). D-124 Update line, SPECS §20 and the module comment updated. Regression tests: `aggregates.test.ts` ("invalidates the pointer first and restores it last", "leaves the pointer invalid when a data write fails", "skips the write phase when the same release is already cached", guard "an interrupted same-patch refresh reads as no cache") and `export-data.test.ts` ("treats an empty latest.json as nothing cached").
 
 ### B-111 — Download timeout covered only the response headers — FIXED
 

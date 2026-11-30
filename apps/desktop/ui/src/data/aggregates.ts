@@ -64,10 +64,12 @@ const META_NAME = 'cache-meta.json';
  * not a tuned engine parameter; the archive is about 1.5 MiB (D-124).
  */
 export const DOWNLOAD_TIMEOUT_MS = 60_000;
-/** Archive-root files written last so a mid-download crash leaves either the
- * old consistent cache or a detectable latest/meta mismatch. `backtest-draft.json`
- * is optional in the archive (B-080): when a republish drops it, the loader
- * refuses the stale cached copy because the new manifest no longer lists it. */
+/** Archive-root files written after the patch files. `latest.json` is blanked
+ * before the first data write and restored last (B-112), so an interrupted
+ * download reads as "nothing cached" rather than a cache mixing two releases.
+ * `backtest-draft.json` is optional in the archive (B-080): when a republish
+ * drops it, the loader refuses the stale cached copy because the new manifest
+ * no longer lists it. */
 const ROOT_FILES = new Set(['latest.json', 'champion-tags.json', 'backtest-draft.json']);
 /** Top-level cache entries kept across patch upgrades. */
 const CACHE_KEEP = new Set([META_NAME, ...ROOT_FILES]);
@@ -171,7 +173,8 @@ export async function readCachedMeta(): Promise<CacheMeta | null> {
 }
 
 /** Cached meta is only trusted when the cached `latest.json` agrees on the
- * patch — a crash between the two writes must not serve a mixed cache. */
+ * patch and generation — a crash between the writes must not serve a mixed
+ * cache. A blanked pointer (download in progress, B-112) fails the parse. */
 async function readConsistentMeta(): Promise<CacheMeta | null> {
   const meta = await readCachedMeta();
   if (meta === null) return null;
@@ -179,7 +182,13 @@ async function readConsistentMeta(): Promise<CacheMeta | null> {
   if (raw === null) return null;
   try {
     const latest = latestSchema.safeParse(JSON.parse(raw));
-    if (!latest.success || latest.data.patch !== meta.patch) return null;
+    if (
+      !latest.success ||
+      latest.data.patch !== meta.patch ||
+      latest.data.generatedAt !== meta.generatedAt
+    ) {
+      return null;
+    }
   } catch {
     return null;
   }
@@ -281,13 +290,18 @@ async function phase<T>(failure: DataFailure, run: () => Promise<T>): Promise<T>
  */
 export async function downloadAggregates(url = PUBLIC_DATA_URL): Promise<CacheMeta> {
   const body = await phase('network', () => fetchArchive(url));
-  const { tar, latest } = await phase('invalid-archive', () => readArchive(body));
-  return phase('cache-write', () => cacheArchive(tar, latest));
+  const archive = await phase('invalid-archive', () => readArchive(body));
+  return phase('cache-write', () => cacheArchive(archive));
 }
 
-async function readArchive(
-  body: ArrayBuffer,
-): Promise<{ tar: TarEntry[]; latest: { patch: string; generatedAt: string } }> {
+interface VerifiedArchive {
+  tar: TarEntry[];
+  latest: { patch: string; generatedAt: string };
+  manifestName: string;
+  manifestText: string;
+}
+
+async function readArchive(body: ArrayBuffer): Promise<VerifiedArchive> {
   const tar = parseTar(await gunzip(body));
   if (tar.length === 0) throw new Error('empty aggregates archive');
 
@@ -302,7 +316,8 @@ async function readArchive(
   if (manifestEntry === undefined) {
     throw new Error(`archive is missing ${manifestName}`);
   }
-  const rawManifest: unknown = JSON.parse(new TextDecoder().decode(manifestEntry));
+  const manifestText = new TextDecoder().decode(manifestEntry);
+  const rawManifest: unknown = JSON.parse(manifestText);
   const version =
     rawManifest !== null && typeof rawManifest === 'object'
       ? (rawManifest as { schemaVersion?: unknown }).schemaVersion
@@ -319,17 +334,43 @@ async function readArchive(
     throw new Error(`invalid manifest ${manifestName}`);
   }
   await verifyArchive(byName, manifestName, manifest.data);
-  return { tar, latest: latest.data };
+  return { tar, latest: latest.data, manifestName, manifestText };
 }
 
-async function cacheArchive(
-  tar: TarEntry[],
-  latest: { patch: string; generatedAt: string },
-): Promise<CacheMeta> {
+/** Write order: patch files, other root files, `latest.json`, then meta. */
+function writeRank(name: string): number {
+  if (name === 'latest.json') return 2;
+  return ROOT_FILES.has(name) ? 1 : 0;
+}
+
+/** The same release (patch, generation and manifest) is already cached. */
+async function alreadyCached(archive: VerifiedArchive): Promise<CacheMeta | null> {
+  try {
+    const meta = await readConsistentMeta();
+    if (
+      meta === null ||
+      meta.patch !== archive.latest.patch ||
+      meta.generatedAt !== archive.latest.generatedAt
+    ) {
+      return null;
+    }
+    return (await cacheRead(archive.manifestName)) === archive.manifestText ? meta : null;
+  } catch {
+    return null;
+  }
+}
+
+async function cacheArchive(archive: VerifiedArchive): Promise<CacheMeta> {
+  const { tar, latest } = archive;
+  // Unchanged release: no write window at all. A damaged cached file is then
+  // no longer repaired by an identical re-download (B-112).
+  const cached = await alreadyCached(archive);
+  if (cached !== null) return cached;
+
+  // Blank the pointer every loader reads first; it is restored last.
+  await cacheWrite('latest.json', '');
   const decoder = new TextDecoder();
-  const ordered = [...tar].sort(
-    (a, b) => Number(ROOT_FILES.has(a.name)) - Number(ROOT_FILES.has(b.name)),
-  );
+  const ordered = [...tar].sort((a, b) => writeRank(a.name) - writeRank(b.name));
   for (const entry of ordered) {
     await cacheWrite(entry.name, decoder.decode(entry.data));
   }

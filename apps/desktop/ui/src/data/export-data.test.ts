@@ -141,6 +141,23 @@ describe('createRecommendData', () => {
   });
 });
 
+function invalidatePointer(): void {
+  const base = mockRead.getMockImplementation();
+  if (base === undefined) throw new Error('expected seeded mock');
+  mockRead.mockImplementation(async (name: string) => (name === 'latest.json' ? '' : base(name)));
+}
+
+describe('interrupted refresh (B-112)', () => {
+  it('treats an empty latest.json as nothing cached', async () => {
+    seedCache();
+    invalidatePointer();
+    const { loadCachedRelease } = await import('./export-data');
+    expect(await loadCachedRelease()).toBeNull();
+    expect(await loadPickData('SUPPORT')).toBeNull();
+    expect(await loadChampionCatalog()).toBeNull();
+  });
+});
+
 describe('loadChampionCatalog', () => {
   it('returns null when nothing is cached', async () => {
     mockRead.mockResolvedValue(null);

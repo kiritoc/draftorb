@@ -334,6 +334,69 @@ describe('ensureData', () => {
   });
 });
 
+describe('same-patch refresh (B-112)', () => {
+  function recordTauriWrites(failAt?: number): Array<[string, string]> {
+    const writes: Array<[string, string]> = [];
+    const store = new Map<string, string>();
+    vi.mocked(isTauri).mockReturnValue(true);
+    vi.mocked(invokeCommand).mockImplementation(
+      async (cmd: string, args?: Record<string, unknown>) => {
+        if (cmd === 'data_cache_write') {
+          if (failAt !== undefined && writes.length + 1 === failAt) throw new Error('disk full');
+          const name = args?.name as string;
+          const content = args?.content as string;
+          writes.push([name, content]);
+          store.set(name, content);
+          return null;
+        }
+        if (cmd === 'data_cache_read') return store.get(args?.name as string) ?? null;
+        return null;
+      },
+    );
+    return writes;
+  }
+
+  it('an interrupted same-patch refresh reads as no cache', async () => {
+    mockFetch(makeTarball(fixture()));
+    await downloadAggregates('https://example.test/x.tar.gz');
+    // Interrupted refresh: pointer invalidated, one data file rewritten.
+    await cacheWrite('latest.json', '');
+    await cacheWrite('16.22/champions.json', '[7]');
+    offline();
+    expect(await ensureData('https://example.test/x.tar.gz')).toEqual({
+      kind: 'none',
+      failure: 'network',
+    });
+  });
+
+  it('invalidates the pointer first and restores it last', async () => {
+    const writes = recordTauriWrites();
+    mockFetch(makeTarball(fixture()));
+    await downloadAggregates('https://example.test/x.tar.gz');
+    expect(writes[0]).toEqual(['latest.json', '']);
+    expect(writes.slice(-2).map(([name]) => name)).toEqual(['latest.json', 'cache-meta.json']);
+    expect(writes.at(-2)?.[1]).toContain('16.22');
+  });
+
+  it('leaves the pointer invalid when a data write fails', async () => {
+    const writes = recordTauriWrites(3);
+    mockFetch(makeTarball(fixture()));
+    await expect(downloadAggregates('https://example.test/x.tar.gz')).rejects.toThrow();
+    expect(writes.filter(([name]) => name === 'latest.json').map(([, c]) => c)).toEqual(['']);
+    expect(await cacheRead('latest.json')).toBe('');
+  });
+
+  it('skips the write phase when the same release is already cached', async () => {
+    mockFetch(makeTarball(fixture()));
+    await downloadAggregates('https://example.test/x.tar.gz');
+    await cacheWrite('16.22/champions.json', '[9]');
+    mockFetch(makeTarball(fixture()));
+    await downloadAggregates('https://example.test/x.tar.gz');
+    // Not rewritten: same patch, generatedAt and manifest text.
+    expect(await cacheRead('16.22/champions.json')).toBe('[9]');
+  });
+});
+
 describe('cache pruning', () => {
   it('drops old patch directories after a successful download', async () => {
     mockFetch(makeTarball(fixture('15.1')));

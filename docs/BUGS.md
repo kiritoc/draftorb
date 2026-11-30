@@ -6,6 +6,7 @@ Severity: S1 blocker, S2 major, S3 minor, S4 cosmetic. Status: OPEN, INVESTIGATI
 
 | ID    | Sev | Area           | Title                                                                                                                                                                                                                                                                  | Status | Found by/date              | Ticket  |
 | ----- | --- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | -------------------------- | ------- |
+| B-129 | S3  | etl            | Stored and external JSON (bootstrap champion catalog, player and profile cursors, GitHub releases response) was consumed through `as` casts instead of zod: damaged input crashed with raw errors or produced string-concatenated counters                             | FIXED  | review batch/2026-11-30    | TS-27   |
 | B-128 | S3  | etl            | `profile-sync` rewrote a failed profile's export (code, workflow comment and D-070 say it is kept), exported a failed first sync as a fresh empty profile, and a sync resumed over several runs stored the oldest chunk's game time as its cursor                      | FIXED  | review batch/2026-11-30    | TS-25   |
 | B-127 | S3  | etl            | `profile-sync` had no skip path for a permanently failing match: one 404 or schema-invalid id froze the profile's cursor, so new games were never discovered                                                                                                           | FIXED  | review batch/2026-11-30    | TS-24   |
 | B-126 | S3  | etl            | `backfill-challenges` and `backfill-profile-starters` stamped any non-transient error (including bugs and `TypeError: terminated`) as permanent "no data"; `backfill-summoners` aborted on the same 404 match forever                                                  | FIXED  | review batch/2026-11-30    | TS-23   |
@@ -134,6 +135,15 @@ Review notes that predate the bug log live in [Review history](#review-history) 
 - Fix (commit/ticket): not fixed in the 2026-11-30 review batch (the files are the batch's instructions and are not edited). The owner removes `fable-instructions/` (or formats it) before pushing. Until then the batch gate is "no new failure compared with the baseline": typecheck, lint and tests green, and Prettier warns on these three files only.
 
 ## Fixed
+
+### B-129 — Stored JSON consumed through `as` casts instead of zod — FIXED
+
+- Severity / Area: S3 / etl (`commands/derive-roles.ts`, `matches-store.ts` `readCursor`, `profile-sync.ts` `readCursor`, `state-release.ts` `listStateReleases`)
+- Steps to reproduce: a bootstrap catalog `{"1":null}` for `derive-roles`; an ingest cursor with `"stored":"3"`; a releases API error object for `pull`/`publish`.
+- Expected / Actual: expected a clear error or a clean restart of that player; actual a raw `TypeError`, string concatenation in progress counters (`ctx.base.stored + run.stored`), or an error object treated as a list.
+- Environment: reproduced by unit tests (macOS, Node 26).
+- Suspected cause: casts instead of the repository's zod rule ("never trust stored data").
+- Fix (commit/ticket): `derive-roles` validates the bootstrap catalog with `championsMapSchema` and throws a `CliError` naming the file before invalidating the manifest or writing; ETL-internal `playerCursorSchema` and `profileCursorSchema` (legacy cursors without counters still accepted, defaults 0; a wrong-typed field rejects the cursor, so the player/profile restarts); new `parseStateReleases` validates the releases response and throws a `CliError` on mismatch. No migration, no new dependency. Regression tests: `derive-roles.test.ts` "rejects an invalid bootstrap catalog without rewriting champions.json (B-129)", `matches-store.test.ts` "readCursor returns null for non-numeric counters" / "readCursor accepts a legacy cursor without counters", `pull.test.ts` `parseStateReleases` cases.
 
 ### B-128 — `profile-sync` rewrote exports on failure — FIXED
 

@@ -13,7 +13,7 @@
 import type Database from 'better-sqlite3';
 import { join } from 'node:path';
 
-import type { ProfileConfigEntry } from '@draftorb/shared';
+import { z, type ProfileConfigEntry } from '@draftorb/shared';
 
 import { ETL_CONFIG } from './config/etl-config';
 import { defaultPublicDataDir, resolveDbPath } from './config/paths';
@@ -84,27 +84,35 @@ function cursorKey(profileId: string): string {
   return `profile-sync:${profileId}`;
 }
 
+/** Stored profile cursor (B-129); a present field of the wrong type rejects it. */
+const profileCursorSchema = z.object({
+  snapshot: z.array(z.string()),
+  processed: z.number(),
+  lastGameCreation: z.number().optional(),
+  maxCreatedSeen: z.number().optional(),
+  updatedAt: z.number().optional(),
+});
+
 function readCursor(db: Database.Database, key: string): ProfileCursor | null {
   const row = db.prepare('SELECT value FROM ingest_state WHERE key = ?').get(key) as
     { value: string } | undefined;
   if (!row) return null;
+  let raw: unknown;
   try {
-    const parsed = JSON.parse(row.value) as Partial<ProfileCursor>;
-    if (!Array.isArray(parsed.snapshot) || typeof parsed.processed !== 'number') {
-      return null;
-    }
-    return {
-      snapshot: parsed.snapshot.filter((id): id is string => typeof id === 'string'),
-      processed: Math.max(0, Math.min(parsed.processed, parsed.snapshot.length)),
-      lastGameCreation: typeof parsed.lastGameCreation === 'number' ? parsed.lastGameCreation : 0,
-      ...(typeof parsed.maxCreatedSeen === 'number'
-        ? { maxCreatedSeen: parsed.maxCreatedSeen }
-        : {}),
-      updatedAt: typeof parsed.updatedAt === 'number' ? parsed.updatedAt : 0,
-    };
+    raw = JSON.parse(row.value);
   } catch {
     return null;
   }
+  const parsed = profileCursorSchema.safeParse(raw);
+  if (!parsed.success) return null;
+  const cursor = parsed.data;
+  return {
+    snapshot: cursor.snapshot,
+    processed: Math.max(0, Math.min(cursor.processed, cursor.snapshot.length)),
+    lastGameCreation: cursor.lastGameCreation ?? 0,
+    ...(cursor.maxCreatedSeen !== undefined ? { maxCreatedSeen: cursor.maxCreatedSeen } : {}),
+    updatedAt: cursor.updatedAt ?? 0,
+  };
 }
 
 function writeCursor(db: Database.Database, key: string, cursor: ProfileCursor): void {

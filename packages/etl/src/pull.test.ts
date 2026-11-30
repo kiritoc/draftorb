@@ -18,9 +18,11 @@ import {
   parseOriginOwner,
   pickNewestStateTag,
   pickNewestStateTagWithAssets,
+  parseStateReleases,
   resolveStateRepo,
   selectStateReleasesToPrune,
 } from './state-release';
+import { CliError } from './cli-args';
 import { extractTarGz, parseTar, resolveEntryTarget } from './tar-extract';
 
 const tempDirs: string[] = [];
@@ -144,6 +146,22 @@ describe('pickNewestStateTag', () => {
     ];
     // 11:23:00 < 11:23:06 < 11:23:59; the tag without a trailing Z is ignored.
     expect(pickNewestStateTag(tags)).toBe('state-20261108T112359Z');
+  });
+});
+
+describe('parseStateReleases (B-129)', () => {
+  it('maps releases to tag and asset names and skips drafts', () => {
+    const json = JSON.stringify([
+      { tag_name: 'state-20261112T1123Z', draft: false, assets: [{ name: 'DraftOrb.sqlite.gz' }] },
+      { tag_name: 'state-20261113T1123Z', draft: true, assets: [] },
+    ]);
+    expect(parseStateReleases(json)).toEqual([
+      { tag: 'state-20261112T1123Z', assets: ['DraftOrb.sqlite.gz'] },
+    ]);
+  });
+
+  it('rejects a non-array response', () => {
+    expect(() => parseStateReleases('{"message":"Not Found"}')).toThrow(CliError);
   });
 });
 

@@ -1,7 +1,8 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import type { ChampionRoleProbabilities, ChampionsMap, Role } from '@draftorb/shared';
+import { championsMapSchema } from '@draftorb/shared';
+import type { ChampionRoleProbabilities, Role } from '@draftorb/shared';
 
 import { dbPathFromEnv, defaultPublicDataDir } from '../config/paths';
 import { getMigrationStatus, openDb } from '../db';
@@ -103,8 +104,18 @@ export async function runDeriveRoles(args: string[]): Promise<void> {
   if (!existsSync(bootstrapPath) || staticRewrote) {
     writeFileSync(bootstrapPath, current, 'utf-8');
   }
-  const champions = JSON.parse(readFileSync(bootstrapPath, 'utf8')) as unknown;
-  const updated = applyDerivedRoles(champions as ChampionsMap, roleProbabilities);
+  // Validated before anything is invalidated or written (B-129).
+  let raw: unknown;
+  try {
+    raw = JSON.parse(readFileSync(bootstrapPath, 'utf8'));
+  } catch (error) {
+    throw new CliError(`Invalid champion catalog ${bootstrapPath}: ${String(error)}`);
+  }
+  const champions = championsMapSchema.safeParse(raw);
+  if (!champions.success) {
+    throw new CliError(`Invalid champion catalog ${bootstrapPath}: ${champions.error.message}`);
+  }
+  const updated = applyDerivedRoles(champions.data, roleProbabilities);
   const serialized = JSON.stringify(updated, null, 2);
   invalidateManifest(join(publicDir, targetPatch));
   writeFileSync(championsPath, serialized, 'utf-8');

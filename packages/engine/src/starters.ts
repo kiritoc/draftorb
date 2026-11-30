@@ -41,11 +41,9 @@ import type {
 import { DEFAULT_CONFIG, DEFAULT_STARTER_CONFIG, rankToBucket } from './config.js';
 import type { RankWeightingConfig, StarterConfig } from './config.js';
 import { isLowData, meetsEvidenceGate } from './levels.js';
-import { shrink, toEquivalentCounts } from './weighting.js';
+import { scoreContextChain } from './context-chain.js';
+import { toEquivalentCounts } from './weighting.js';
 import { selectLaneContextSlots } from './runes-context.js';
-
-/** Prior win rate the broadest (global) context shrinks toward. */
-const GLOBAL_PRIOR = 0.5;
 
 interface BundleAgg {
   readonly items: readonly StarterBundleItem[];
@@ -59,7 +57,7 @@ interface BundleAgg {
 interface ScoredContext {
   readonly contextKey: string;
   readonly contextLevel: number;
-  readonly bundles: Map<string, BundleAgg>;
+  readonly picks: Map<string, BundleAgg>;
   readonly totalWinsE: number;
   readonly totalGamesE: number;
 }
@@ -164,7 +162,7 @@ function aggregateContextBundles(entry: StarterContextEntry): ScoredContext | nu
   return {
     contextKey: entry.contextKey,
     contextLevel: entry.contextLevel,
-    bundles,
+    picks: bundles,
     totalWinsE,
     totalGamesE,
   };
@@ -235,56 +233,12 @@ export function recommendStarters(
     return { ...base, bundles: [], dataAvailable: false };
   }
 
-  const k = starterConfig.kStarter;
-  const m = matched.length;
-
-  // Pooled estimate per context, broadest first (same chain as runes/summoners).
-  const ctxEst: number[] = new Array<number>(m).fill(GLOBAL_PRIOR);
-  for (let j = m - 1; j >= 0; j--) {
-    const ctx = matched[j];
-    if (ctx === undefined) continue;
-    const prior = j === m - 1 ? GLOBAL_PRIOR : ctxEst[j + 1];
-    ctxEst[j] = shrink(ctx.totalWinsE, ctx.totalGamesE, k, prior ?? GLOBAL_PRIOR);
-  }
-
-  // Bundle estimate at context j, shrunk toward the same bundle's estimate at
-  // the nearest broader context where it has data; when the bundle is absent
-  // from every broader context, toward that context's pooled estimate.
-  const memo = new Map<string, number>();
-  const estBundle = (key: string, j: number): number => {
-    const memoKey = `${String(j)} ${key}`;
-    const cached = memo.get(memoKey);
-    if (cached !== undefined) return cached;
-    const ctx = matched[j];
-    const agg = ctx?.bundles.get(key);
-    if (ctx === undefined || agg === undefined) return GLOBAL_PRIOR;
-    let prior = GLOBAL_PRIOR;
-    let found = false;
-    for (let kIdx = j + 1; kIdx < m; kIdx++) {
-      if (matched[kIdx]?.bundles.has(key)) {
-        prior = estBundle(key, kIdx);
-        found = true;
-        break;
-      }
-    }
-    if (!found) {
-      prior = j + 1 < m ? (ctxEst[j + 1] ?? GLOBAL_PRIOR) : GLOBAL_PRIOR;
-    }
-    const value = shrink(agg.winsE, agg.gamesE, k, prior);
-    memo.set(memoKey, value);
-    return value;
-  };
-
-  // Score every bundle once, at the most specific context where it appears.
-  const scored = new Map<string, { ctx: ScoredContext; agg: BundleAgg; score: number }>();
-  for (let j = 0; j < m; j++) {
-    const ctx = matched[j];
-    if (ctx === undefined) continue;
-    for (const [key, agg] of ctx.bundles) {
-      if (scored.has(key)) continue;
-      scored.set(key, { ctx, agg, score: estBundle(key, j) });
-    }
-  }
+  // Every bundle scored once, at its first sighting in the chain (B-118).
+  const scored = scoreContextChain<BundleAgg, ScoredContext>(
+    matched,
+    starterConfig.kStarter,
+    config,
+  );
 
   // Fill the display slots from the narrowest evidence first (D-134):
   // sufficient picks (D-102 gate) always outrank thin ones, and within each
@@ -293,8 +247,7 @@ export function recommendStarters(
   // a cross-role bundle can never displace lane/champion/role advice; they
   // only take the slots narrower evidence leaves open. Broader contexts
   // still shape every score through the shrinkage priors above.
-  const ranked = [...scored.entries()]
-    .map(([key, s]) => ({ key, ...s }))
+  const ranked = [...scored]
     .sort(
       (a, b) =>
         Number(meetsEvidenceGate(b.agg.gamesE, b.agg.players, config)) -

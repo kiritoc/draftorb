@@ -34,16 +34,13 @@ import type {
 import { DEFAULT_CONFIG, DEFAULT_RUNE_CONFIG, rankToBucket } from './config.js';
 import type { RankWeightingConfig, RuneConfig } from './config.js';
 import { isLowData, meetsEvidenceGate } from './levels.js';
-import { shrink } from './weighting.js';
+import { scoreContextChain } from './context-chain.js';
 import { aggregateContextPages, computeEnemyDamageMix, contextKeys } from './runes-context.js';
 import type { PageAgg, ScoredContext } from './runes-context.js';
 
 // Re-exported for reuse (e.g. item threat profiles, T-053); the rest of
 // runes-context stays internal like recommend-indexes/recommend-slots.
 export { computeEnemyDamageMix } from './runes-context.js';
-
-/** Prior win rate the broadest (global) context shrinks toward. */
-const GLOBAL_PRIOR = 0.5;
 
 /**
  * Recommend rune pages for a champion in the current draft context
@@ -112,66 +109,14 @@ export function recommendRunes(
     return { ...base, pages: [], adaptationHints: [], dataAvailable: false };
   }
 
-  const k = runeConfig.kRune;
-  const m = matched.length;
-
-  // Pooled estimate per context, broadest first: each context's total is
-  // shrunk toward the pooled estimate of the next broader context (0.5 at
-  // the broadest level), mirroring the page-level chain.
-  const ctxEst: number[] = new Array<number>(m).fill(GLOBAL_PRIOR);
-  for (let j = m - 1; j >= 0; j--) {
-    const ctx = matched[j];
-    if (ctx === undefined) continue;
-    const prior = j === m - 1 ? GLOBAL_PRIOR : ctxEst[j + 1];
-    ctxEst[j] = shrink(ctx.totalWinsE, ctx.totalGamesE, k, prior ?? GLOBAL_PRIOR);
-  }
-
-  // Page estimate at context j, shrunk toward the same page's estimate at
-  // the nearest broader context where it has data; when the page is absent
-  // from every broader context, toward that context's pooled estimate.
-  const memo = new Map<string, number>();
-  const estPage = (key: string, j: number): number => {
-    const memoKey = `${String(j)} ${key}`;
-    const cached = memo.get(memoKey);
-    if (cached !== undefined) return cached;
-    const ctx = matched[j];
-    const agg = ctx?.pages.get(key);
-    if (ctx === undefined || agg === undefined) return GLOBAL_PRIOR;
-    let prior = GLOBAL_PRIOR;
-    let found = false;
-    for (let kIdx = j + 1; kIdx < m; kIdx++) {
-      if (matched[kIdx]?.pages.has(key)) {
-        prior = estPage(key, kIdx);
-        found = true;
-        break;
-      }
-    }
-    if (!found) {
-      prior = j + 1 < m ? (ctxEst[j + 1] ?? GLOBAL_PRIOR) : GLOBAL_PRIOR;
-    }
-    const value = shrink(agg.winsE, agg.gamesE, k, prior);
-    memo.set(memoKey, value);
-    return value;
-  };
-
-  // Score every page once, at the most specific context where it appears
-  // (contexts are ordered specific -> broad, so first sighting wins).
-  const scored = new Map<string, { ctx: ScoredContext; agg: PageAgg; score: number }>();
-  for (let j = 0; j < m; j++) {
-    const ctx = matched[j];
-    if (ctx === undefined) continue;
-    for (const [key, agg] of ctx.pages) {
-      if (scored.has(key)) continue;
-      scored.set(key, { ctx, agg, score: estPage(key, j) });
-    }
-  }
+  // Every page scored once, at its first sighting in the chain (B-118).
+  const scored = scoreContextChain<PageAgg, ScoredContext>(matched, runeConfig.kRune, config);
 
   // Evidence first (B-086 rule applied to runes, B-114): a page below the
   // D-102 evidence gate never outranks one that meets it, so thin pages of a
   // narrow context cannot push a usable page out of `topPages`. Within each
   // class the shrunk score ranks, pick share breaks ties, then the key.
-  const ranked = [...scored.entries()]
-    .map(([key, s]) => ({ key, ...s }))
+  const ranked = [...scored]
     .sort(
       (a, b) =>
         Number(meetsEvidenceGate(b.agg.gamesE, b.agg.players, config)) -
@@ -203,7 +148,7 @@ export function recommendRunes(
   const mixCtx = matched.find((c) => c.contextKey === `damagemix:${mix}`);
   if (mixCtx !== undefined) {
     let best: { key: string; agg: PageAgg } | null = null;
-    for (const [key, agg] of mixCtx.pages) {
+    for (const [key, agg] of mixCtx.picks) {
       if (
         best === null ||
         agg.gamesW > best.agg.gamesW ||

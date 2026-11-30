@@ -6,6 +6,7 @@ Severity: S1 blocker, S2 major, S3 minor, S4 cosmetic. Status: OPEN, INVESTIGATI
 
 | ID    | Sev | Area           | Title                                                                                                                                                                                                                                                                  | Status | Found by/date              | Ticket  |
 | ----- | --- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | -------------------------- | ------- |
+| B-118 | S2  | engine         | Runes, summoner spells and starter bundles judged evidence only at a pick's narrowest sighting, so picks thin in a narrow context but well evidenced one level broader were labelled insufficient and ranked below rare broad picks                                    | OPEN   | review batch/2026-11-30    | TS-17   |
 | B-117 | S2  | desktop        | LCU auto-fill never reset between champ-select sessions: after a dodge or between games the previous lobby's picks and bans stayed and the new lobby's bans were dropped at the 10-ban cap                                                                             | FIXED  | review batch/2026-11-30    | TS-22   |
 | B-116 | S4  | desktop        | LCU auto-fill badged a manual ban "auto" when the client also reported it, and counted ids blocked by the 10-ban cap as auto                                                                                                                                           | FIXED  | review batch/2026-11-30    | TS-58   |
 | B-115 | S2  | desktop        | The LCU session schema did not match the champ-select payload seen in public captures (nested `actions`, `theirTeam`, position letter case), so a real session was expected to fail validation and auto-fill nothing                                                   | FIXED  | review batch/2026-11-30    | TS-18   |
@@ -82,6 +83,16 @@ Review notes that predate the bug log live in [Review history](#review-history) 
 ```
 
 ## Open (details)
+
+### B-118 — Evidence judged only at the narrowest sighting — OPEN
+
+- Severity / Area: S2 / engine (`runes.ts`, `summoners.ts`, `starters.ts`; D-059 item 4; refactor R2)
+- Steps to reproduce: a narrow context with picks A, B, C at nEff 12 (5 players) and a broader context with the same picks at nEff 300 (60 players) plus a weaker D (nEff 200); call any of the three recommenders.
+- Expected / Actual: expected A, B, C reported from the broader context as sufficient; actual each pick was scored and reported at its first (narrowest) sighting, so A, B, C were thin and, with the evidence-first ordering (B-086/B-114), the rare D ranked first.
+- Environment: engine code path (macOS, Node 26).
+- Suspected cause: the export keeps rows with n_eff >= 10 while the gate needs 25; first sighting wins regardless of evidence.
+- Part 1 (commit `refactor(engine): share the context-chain scoring of runes, spells and starters`): new `packages/engine/src/context-chain.ts` `scoreContextChain` replaces the three copies of the pooled estimate, the memoised shrink chain and the first-sighting loop; the three maps are renamed `picks`; behaviour unchanged (all existing engine tests unchanged and green); new `packages/engine/test/context-chain.test.ts`.
+- Part 2 (the rule change, approved by the owner on 2026-11-30, amends D-059 item 4): pending, separate commit under this id.
 
 ### B-104 — Undone purchases still counted, and a re-buy counted one game twice — OPEN
 

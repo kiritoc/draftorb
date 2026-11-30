@@ -170,7 +170,7 @@ export interface PageAgg {
 export interface ScoredContext {
   readonly contextKey: string;
   readonly contextLevel: number;
-  readonly pages: Map<string, PageAgg>;
+  readonly picks: Map<string, PageAgg>;
   readonly totalWinsE: number;
   readonly totalGamesE: number;
 }
@@ -250,7 +250,7 @@ export function aggregateContextPages(entry: RuneContextEntry): ScoredContext | 
   return {
     contextKey: entry.contextKey,
     contextLevel: entry.contextLevel,
-    pages,
+    picks: pages,
     totalWinsE,
     totalGamesE,
   };

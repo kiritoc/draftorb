@@ -12,7 +12,7 @@ import { makeMatch } from './matches.test-helpers';
 import { syncProfiles, type ProfileSyncOptions } from './profile-sync';
 import type { RiotClient, RiotMatchDto } from './riot';
 import { CliError } from './cli-args';
-import { RiotAuthError } from './riot/types';
+import { RiotApiError, RiotAuthError } from './riot/types';
 
 const DAY_MS = 86_400_000;
 const NOW_MS = 1_760_000_000_000;
@@ -82,6 +82,7 @@ interface MockClientSpec {
   matches: Record<string, RiotMatchDto>;
   mastery?: { championId: number; championPoints: number; championLevel?: number }[];
   failOn?: string[];
+  notFoundOn?: string[];
 }
 
 function mockClient(spec: MockClientSpec) {
@@ -107,6 +108,9 @@ function mockClient(spec: MockClientSpec) {
     ),
     getMatch: vi.fn(async (_region: string, matchId: string) => {
       if (spec.failOn?.includes(matchId)) throw new Error(`boom ${matchId}`);
+      if (spec.notFoundOn?.includes(matchId)) {
+        throw new RiotApiError('not found', 404, 'https://example.test');
+      }
       const match = spec.matches[matchId];
       if (!match) throw new Error(`no match ${matchId}`);
       return match;
@@ -273,6 +277,35 @@ describe('syncProfiles', () => {
       JSON.parse(readFileSync(exportPath, 'utf-8')),
     ).syncedAt;
     expect(syncedAtAfter).toBe(syncedAtBefore);
+  });
+
+  it('skips a match whose detail returns 404 and keeps syncing (B-127)', async () => {
+    const dir = tempDir();
+    const matches = {
+      M3: profileMatch('M3', NOW_MS - DAY_MS),
+      M1: profileMatch('M1', NOW_MS - 3 * DAY_MS),
+    };
+    const client = mockClient({ ids: ['M3', 'BAD', 'M1'], matches, notFoundOn: ['BAD'] });
+    const options = baseOptions(dir, client);
+    migrate(options.db);
+
+    const first = must((await syncProfiles(options)).profiles[0]);
+    expect(first.status).toBe('synced');
+    expect(first.invalid).toBe(1);
+    expect(first.stored).toBe(2);
+
+    const newer = { ...matches, M4: profileMatch('M4', NOW_MS - DAY_MS / 2) };
+    const client2 = mockClient({
+      ids: ['M4', 'M3', 'BAD', 'M1'],
+      matches: newer,
+      notFoundOn: ['BAD'],
+    });
+    const second = must(
+      (await syncProfiles({ ...options, db: options.db, client: client2 })).profiles[0],
+    );
+    options.db.close();
+    expect(second.status).toBe('synced');
+    expect(second.stored).toBe(1);
   });
 
   it('skips games older than the 180-day export window', async () => {

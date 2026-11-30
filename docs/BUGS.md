@@ -6,6 +6,7 @@ Severity: S1 blocker, S2 major, S3 minor, S4 cosmetic. Status: OPEN, INVESTIGATI
 
 | ID    | Sev | Area           | Title                                                                                                                                                                                                                                                                  | Status | Found by/date              | Ticket  |
 | ----- | --- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | -------------------------- | ------- |
+| B-127 | S3  | etl            | `profile-sync` had no skip path for a permanently failing match: one 404 or schema-invalid id froze the profile's cursor, so new games were never discovered                                                                                                           | FIXED  | review batch/2026-11-30    | TS-24   |
 | B-126 | S3  | etl            | `backfill-challenges` and `backfill-profile-starters` stamped any non-transient error (including bugs and `TypeError: terminated`) as permanent "no data"; `backfill-summoners` aborted on the same 404 match forever                                                  | FIXED  | review batch/2026-11-30    | TS-23   |
 | B-125 | S3  | desktop        | The Live Client Data reader speaks plain HTTP while Riot documents that API as HTTPS with a self-signed certificate; if the game accepts only TLS, every request fails and looks like "not in a game" (latent: reader off by default, no screen uses it)               | OPEN   | review batch/2026-11-30    | F-12    |
 | B-124 | S4  | desktop        | Two atomic-write implementations in the desktop shell with different temp-file naming (`data_cache` replaced the extension, so `a.json`/`a.csv` shared `a.tmp` and `*.tmp` entries were written in place); neither removed its temp file on failure                    | FIXED  | review batch/2026-11-30    | F-06    |
@@ -132,6 +133,15 @@ Review notes that predate the bug log live in [Review history](#review-history) 
 - Fix (commit/ticket): not fixed in the 2026-11-30 review batch (the files are the batch's instructions and are not edited). The owner removes `fable-instructions/` (or formats it) before pushing. Until then the batch gate is "no new failure compared with the baseline": typecheck, lint and tests green, and Prettier warns on these three files only.
 
 ## Fixed
+
+### B-127 — `profile-sync` had no skip path for a permanently failing match — FIXED
+
+- Severity / Area: S3 / etl (`profile-sync.ts` `syncProfile`)
+- Steps to reproduce: a listed match id whose detail returns 404 (or fails the schema) during `pnpm etl profile-sync`.
+- Expected / Actual: expected the id counted invalid and the sync to continue; actual the unguarded `getMatch` threw out of `syncProfile`, the cursor stayed before the id, and every later run resumed at it without relisting, so `synced_at` and the exported "my data" stopped advancing (the scheduled run only warns).
+- Environment: reproduced by unit tests (macOS, Node 26).
+- Suspected cause: no permanent-error branch (as `ingestMatches` has).
+- Fix (commit/ticket): the detail fetch is guarded; `isPermanentMatchError` (R1) counts the id as `invalid` and advances the cursor (persisted by the existing cursor writes; not counted in `fetched`, `maxCreatedSeen` untouched); any other error, auth included, still fails the sync. Regression test: `profile-sync.test.ts` "skips a match whose detail returns 404 and keeps syncing (B-127)" (a second run lists and stores a newer id); the existing `failOn` tests still fail the profile.
 
 ### B-126 — Backfills classified unknown errors as permanent; `backfill-summoners` aborted on the same match forever — FIXED
 

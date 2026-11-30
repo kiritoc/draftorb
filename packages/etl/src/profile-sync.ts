@@ -27,7 +27,8 @@ import { LOCAL_PROFILE_EXPORT_DIR, writeProfileExports } from './profile-export'
 import { loadProfilesConfig, profileRouting } from './profiles-config';
 import { MATCH_IDS_PAGE_SIZE } from './matches-store';
 import { DEFAULT_MIN_DURATION_SECONDS, RANKED_SOLO_QUEUE_ID } from './matches';
-import { RiotAuthError, RiotClient, type RegionalRouting } from './riot';
+import { isPermanentMatchError } from './matches-process';
+import { RiotAuthError, RiotClient, type RegionalRouting, type RiotMatchDto } from './riot';
 import { CliError, UsageError } from './cli-args';
 
 /** Games older than this are never stored: the export caps at 180 days (D-069). */
@@ -272,7 +273,18 @@ export async function syncProfile(
       continue;
     }
 
-    const match = await client.getMatch(region, matchId);
+    let match: RiotMatchDto;
+    try {
+      match = await client.getMatch(region, matchId);
+    } catch (error) {
+      // A match that can never be fetched (400/404 or schema, B-127) is
+      // counted invalid and passed, so one bad id cannot freeze the profile.
+      // Anything else, auth included, still fails the sync.
+      if (!isPermanentMatchError(error)) throw error;
+      result.invalid += 1;
+      cursor.processed = i + 1;
+      continue;
+    }
     fetched += 1;
     maxCreatedSeen = Math.max(maxCreatedSeen, match.info.gameCreation);
 

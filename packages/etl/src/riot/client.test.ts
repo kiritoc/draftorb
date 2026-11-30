@@ -430,6 +430,63 @@ describe('RiotClient', () => {
       expect(sleepDurations).toEqual([100]);
     });
 
+    it('retries a response whose body read fails, then succeeds', async () => {
+      const sleepDurations: number[] = [];
+      const broken = {
+        ...createMockResponse(200, {}),
+        text: async () => {
+          throw new TypeError('terminated');
+        },
+      } as unknown as Response;
+      const mockFetch = vi
+        .fn()
+        .mockResolvedValueOnce(broken)
+        .mockResolvedValueOnce(createMockResponse(200, { success: true }));
+
+      const client = new RiotClient({
+        apiKey: dummyApiKey,
+        fetchFn: mockFetch,
+        initialBackoffMs: 100,
+        sleepFn: async (ms: number) => {
+          sleepDurations.push(ms);
+        },
+      });
+
+      await expect(client.request('https://euw1.api.riotgames.com/test')).resolves.toEqual({
+        success: true,
+      });
+      expect(mockFetch).toHaveBeenCalledTimes(2);
+      expect(sleepDurations).toEqual([100]);
+    });
+
+    it('throws RiotApiError status 0 when the body read keeps failing', async () => {
+      const mockFetch = vi.fn().mockImplementation(
+        async () =>
+          ({
+            ...createMockResponse(200, {}),
+            text: async () => {
+              throw new TypeError('terminated');
+            },
+          }) as unknown as Response,
+      );
+
+      const client = new RiotClient({
+        apiKey: dummyApiKey,
+        fetchFn: mockFetch,
+        max5xxRetries: 2,
+        initialBackoffMs: 100,
+        sleepFn: async () => undefined,
+      });
+
+      const error = await client
+        .request('https://euw1.api.riotgames.com/test')
+        .catch((reason: unknown) => reason);
+      expect(error).toBeInstanceOf(RiotApiError);
+      if (!(error instanceof RiotApiError)) throw new Error('Expected RiotApiError');
+      expect(error.status).toBe(0);
+      expect(mockFetch).toHaveBeenCalledTimes(2);
+    });
+
     it('retries a 200 response with a non-JSON body with backoff, then throws RiotApiError once retries are exhausted', async () => {
       const sleepDurations: number[] = [];
       const mockFetch = vi.fn().mockResolvedValue(createMockResponse(200, 'not json'));

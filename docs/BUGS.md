@@ -6,6 +6,7 @@ Severity: S1 blocker, S2 major, S3 minor, S4 cosmetic. Status: OPEN, INVESTIGATI
 
 | ID    | Sev | Area           | Title                                                                                                                                                                                                                                                                  | Status | Found by/date              | Ticket  |
 | ----- | --- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | -------------------------- | ------- |
+| B-099 | S2  | etl            | Riot client read the response body outside its retry block: a connection reset or timeout after the headers escaped as a raw `TypeError: terminated` (aborting `matches`, or marking backfill matches permanently without data)                                        | FIXED  | review batch/2026-11-30    | TS-03   |
 | B-097 | S3  | desktop        | Lockfile process probe spawned PowerShell without `CREATE_NO_WINDOW` from the GUI-subsystem release build (visible console flashes every 30 s while the client is closed) and also spawned `pwsh` after `powershell` had answered                                      | FIXED  | review batch/2026-11-30    | F-02    |
 | B-098 | S3  | desktop        | Lockfile process probe decodes PowerShell output as UTF-8; Windows PowerShell 5.1 writes redirected output in the OEM code page, so an install path with a non-ASCII character may never be found (suspected, not verified)                                            | OPEN   | review batch/2026-11-30    | F-02    |
 | B-096 | S2  | desktop        | `load_app_file` reported every read failure (permission, directory, non-UTF-8) as a missing file, so an unreadable `pool.json`/`settings.json` loaded as empty with no notice and the next save overwrote it                                                           | FIXED  | review batch/2026-11-30    | F-01    |
@@ -94,6 +95,15 @@ Review notes that predate the bug log live in [Review history](#review-history) 
 - Fix (commit/ticket): not fixed in the 2026-11-30 review batch (the files are the batch's instructions and are not edited). The owner removes `fable-instructions/` (or formats it) before pushing. Until then the batch gate is "no new failure compared with the baseline": typecheck, lint and tests green, and Prettier warns on these three files only.
 
 ## Fixed
+
+### B-099 — Riot client read the response body outside the retry block — FIXED
+
+- Severity / Area: S2 / etl (`riot/client.ts` `RiotClient.request`)
+- Steps to reproduce: a Riot response whose connection closes after the headers (`response.text()` rejects with `TypeError: terminated`, or a `TimeoutError` during the body).
+- Expected / Actual: expected the network retry path (backoff, then `RiotApiError` with status 0); actual the raw error escaped: `matches`, `timeline` and `backfill-summoners` ended with "Fatal error: terminated" (exit 1), while `backfill-challenges`, `backfill-profile-starters` and `profile-sync` recorded the match as permanently without data.
+- Environment: code path; reproduced by the new unit tests (macOS, Node 26).
+- Suspected cause: `updateFromHeaders` and `response.text()` ran after the `try` that wraps the fetch.
+- Fix (commit/ticket): the header update and the body read moved inside the existing `try`, so they share the network retry count, backoff and final `RiotApiError(..., 0, ...)`. The 401/403, 429 and 5xx branches, retry counts and backoff values are unchanged. Regression tests in `riot/client.test.ts`: "retries a response whose body read fails, then succeeds" and "throws RiotApiError status 0 when the body read keeps failing".
 
 ### B-097 — Lockfile process probe opened visible console windows — FIXED
 

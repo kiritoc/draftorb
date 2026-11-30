@@ -6,6 +6,7 @@ Severity: S1 blocker, S2 major, S3 minor, S4 cosmetic. Status: OPEN, INVESTIGATI
 
 | ID    | Sev | Area           | Title                                                                                                                                                                                                                                                                  | Status | Found by/date              | Ticket  |
 | ----- | --- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | -------------------------- | ------- |
+| B-124 | S4  | desktop        | Two atomic-write implementations in the desktop shell with different temp-file naming (`data_cache` replaced the extension, so `a.json`/`a.csv` shared `a.tmp` and `*.tmp` entries were written in place); neither removed its temp file on failure                    | FIXED  | review batch/2026-11-30    | F-06    |
 | B-123 | S3  | desktop        | The "loopback-only" LCU and Live Client Data HTTP clients honored proxy settings and followed redirects (the LCU one with certificate checks disabled); Basic auth, non-2xx handling and bad playerlist JSON had no test                                               | FIXED  | review batch/2026-11-30    | F-05    |
 | B-122 | S3  | desktop        | LCU lockfile discovery blocked an async-runtime worker and held the cache mutex across the PowerShell process probe (no timeout); the throttle and cache rules had no unit test                                                                                        | FIXED  | review batch/2026-11-30    | F-04    |
 | B-121 | S2  | etl            | `publish` pruned old state releases without looking at their assets (plain string sort, no `--cleanup-tag`), so exports-only publishes could delete every database backup; and an exports-only release broke the scheduled restore                                     | FIXED  | review batch/2026-11-30    | TS-10   |
@@ -119,6 +120,15 @@ Review notes that predate the bug log live in [Review history](#review-history) 
 - Fix (commit/ticket): not fixed in the 2026-11-30 review batch (the files are the batch's instructions and are not edited). The owner removes `fable-instructions/` (or formats it) before pushing. Until then the batch gate is "no new failure compared with the baseline": typecheck, lint and tests green, and Prettier warns on these three files only.
 
 ## Fixed
+
+### B-124 — Two atomic-write implementations with different temp-file naming — FIXED
+
+- Severity / Area: S4 / desktop (`apps/desktop/src-tauri/src/app_files.rs` `write_atomic`, `data_cache.rs` `write`; review finding F-06 with refactor R2, F-07 cache comment)
+- Steps to reproduce: make the rename fail (a directory at the target name) when writing `pool.json`, `pool.config.json` or a cache file.
+- Expected / Actual: expected no temp file left behind and one naming scheme; actual `<name>.tmp` (or `<stem>.tmp` in the cache) stayed on disk (for `repo_pool::write` an untracked `pool.config.json.tmp` in the user's git clone), and `data_cache::write` used `with_extension("tmp")`, contrary to its doc comment.
+- Environment: reproduced by unit tests on macOS 26 arm64 (rustc 1.100.0).
+- Suspected cause: duplicated helper.
+- Fix (commit/ticket): `app_files::write_atomic` is the single helper and removes its temp file when the write or the rename fails; `data_cache::write` resolves and validates the name, creates the parent and delegates to it (temp name `<file name>.tmp`). `resolve`, its errors, `save_to` creating the config dir and `repo_pool::write` never creating folders are unchanged. Doc comments of `data_cache::read` (it returns `Err` for a directory or non-UTF-8, `None` only when missing; F-07), `data_cache::write` and `prune` (consistency now rests on the B-112 pointer order) corrected. Regression tests: `write_atomic_removes_the_tmp_file_when_the_rename_fails` (app_files), `write_leaves_no_tmp_file` and `write_leaves_no_tmp_file_when_the_rename_fails` (data_cache); existing tests unchanged.
 
 ### B-123 — Loopback-only HTTP clients honored proxies and followed redirects — FIXED
 

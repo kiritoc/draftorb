@@ -6,6 +6,7 @@ Severity: S1 blocker, S2 major, S3 minor, S4 cosmetic. Status: OPEN, INVESTIGATI
 
 | ID    | Sev | Area           | Title                                                                                                                                                                                                                                                                  | Status | Found by/date              | Ticket  |
 | ----- | --- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | -------------------------- | ------- |
+| B-109 | S2  | scripts        | `check-secrets` could not detect a key in the documented `RGAPI-` + dashed-UUID format, silently skipped text files above 4 MiB, and CI never gives it the `RIOT_API_KEY` value                                                                                        | OPEN   | review batch/2026-11-30    | TS-08   |
 | B-108 | S2  | scripts        | `live-client-probe` dumps kept other players' identifiers (`riotId`, `riotIdTagLine`, event names such as `KillerName`) and its output directory was not gitignored, while the script told the user to attach the dumps to a public issue                              | FIXED  | review batch/2026-11-30    | TS-09   |
 | B-107 | S3  | etl            | `prune` (and the `matches` reject paths) left orphan rows with puuids in `participant_challenges` and `lane_snapshots`, which have no FK cascade to `matches`                                                                                                          | FIXED  | review batch/2026-11-30    | TS-06   |
 | B-106 | S3  | etl            | Item-build aggregation resolved timeline participant ids only through `match_participant_ids`, so a database rekeyed before B-105 kept losing item builds and starter bundles without a message                                                                        | FIXED  | review batch/2026-11-30    | TS-07   |
@@ -73,6 +74,16 @@ Review notes that predate the bug log live in [Review history](#review-history) 
 ```
 
 ## Open (details)
+
+### B-109 — `check-secrets` could not detect the documented key format — OPEN
+
+- Severity / Area: S2 / scripts + CI (`scripts/check-secrets.mjs` `secretNeedles`, `isProbablyBinary`; `.github/workflows/ci.yml`, `etl.yml`)
+- Steps to reproduce: commit a file containing a key in the format of `.env.example` (`RGAPI-` + dashed UUID) and run `node scripts/check-secrets.mjs`.
+- Expected / Actual: expected a failure; actual the only key needle required 16 consecutive alphanumerics (a dashed UUID has at most 12), the literal-value needle needs `RIOT_API_KEY` in the environment and neither workflow step sets it, and files above 4 MiB were skipped silently.
+- Environment: reproduced by the new unit tests (macOS, Node 26).
+- Suspected cause: the needle was tuned to tolerate the B-010 redaction fixtures.
+- Fix, script half (commit `fix(scripts): detect UUID-shaped Riot keys and oversized files in check-secrets`): new `RGAPI- UUID key` needle with an explicit allow-list for the documented dummy key; a NUL byte in the first 8 KiB still means binary (skipped) but a text file above the cap is reported as `path: exceeds scan cap`; the matched value is never printed. `docs/SETUP.md` and `docs/TESTING.md` describe the needle. Regression tests in `scripts/check-secrets.test.ts`: "fails on a planted UUID-shaped key", "reports a text file above the scan cap"; the placeholder test names the allow-list.
+- Workflow half (pass `RIOT_API_KEY: ${{ secrets.RIOT_API_KEY }}` to the `check-secrets` steps of `ci.yml` and `etl.yml`; approved by the owner on 2026-11-30): pending, separate commit under this id.
 
 ### B-104 — Undone purchases still counted, and a re-buy counted one game twice — OPEN
 

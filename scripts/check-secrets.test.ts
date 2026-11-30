@@ -35,6 +35,10 @@ function runCheck(args: string[], env: NodeJS.ProcessEnv = {}): ReturnType<typeo
 // Split so this committed file never contains a contiguous RGAPI- token.
 const PLANTED_KEY = 'RGAPI-' + 'abcdef1234567890abcdef1234567890abcdef12';
 
+// The documented key format (RGAPI- + dashed UUID), not on the allow-list.
+// Split so this committed file never contains a contiguous key.
+const PLANTED_UUID_KEY = 'RGAPI-' + 'deadbeef-0000-4000-8000-' + 'c0ffee00c0de';
+
 // Split so this committed file never contains a contiguous PUUID-like token.
 const PLANTED_PUUID =
   'AbCdEfGhIjKlMnOpQrStUvWxYz0123456789-' + 'AbCdEfGhIjKlMnOpQrStUvWxYz0123456789-ABCD';
@@ -60,7 +64,27 @@ describe('check-secrets', () => {
     expect(result.stderr).not.toContain(key);
   });
 
+  it('fails on a planted UUID-shaped key', () => {
+    const root = tempDir();
+    writeFileSync(join(root, 'env.txt'), `RIOT_API_KEY=${PLANTED_UUID_KEY}\n`);
+    const result = runCheck(['--root', root, '--dist', 'off']);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('env.txt');
+    expect(result.stderr).toContain('RGAPI- UUID key');
+    expect(result.stderr).not.toContain(PLANTED_UUID_KEY);
+  });
+
+  it('reports a text file above the scan cap', () => {
+    const root = tempDir();
+    writeFileSync(join(root, 'big.json'), 'a'.repeat(4 * 1024 * 1024 + 1));
+    const result = runCheck(['--root', root, '--dist', 'off']);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('big.json: exceeds scan cap');
+  });
+
   it('passes on placeholders and test fixtures that only look like keys', () => {
+    // The UUID-shaped dummy key below is on ALLOWED_DUMMY_KEYS in
+    // check-secrets.mjs (B-010 redaction fixtures); any other UUID key fails.
     const root = tempDir();
     writeFileSync(
       join(root, 'fixtures.txt'),

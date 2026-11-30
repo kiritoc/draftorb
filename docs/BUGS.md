@@ -6,6 +6,7 @@ Severity: S1 blocker, S2 major, S3 minor, S4 cosmetic. Status: OPEN, INVESTIGATI
 
 | ID    | Sev | Area           | Title                                                                                                                                                                                                                                                                  | Status | Found by/date              | Ticket  |
 | ----- | --- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | -------------------------- | ------- |
+| B-132 | S3  | etl            | Purchase-time enemy threat in item-build aggregation ignored assists (`assist_mask` stored but never read), skewing `profile_key` toward killers and away from the live threat computation                                                                             | FIXED  | review batch/2026-11-30    | TS-33   |
 | B-131 | S3  | etl            | `item_state_scale` counted every purchase event as a sample, so `minStateMatches` (30) could be met by a single match and correlated samples fed the published gold scale                                                                                              | FIXED  | review batch/2026-11-30    | TS-28   |
 | B-130 | S3  | etl            | `matches --refresh` with a time budget always started from the same players, so the lowest-ranked completed players were skipped on every run and their cursors aged                                                                                                   | FIXED  | review batch/2026-11-30    | TS-26   |
 | B-129 | S3  | etl            | Stored and external JSON (bootstrap champion catalog, player and profile cursors, GitHub releases response) was consumed through `as` casts instead of zod: damaged input crashed with raw errors or produced string-concatenated counters                             | FIXED  | review batch/2026-11-30    | TS-27   |
@@ -137,6 +138,15 @@ Review notes that predate the bug log live in [Review history](#review-history) 
 - Fix (commit/ticket): not fixed in the 2026-11-30 review batch (the files are the batch's instructions and are not edited). The owner removes `fable-instructions/` (or formats it) before pushing. Until then the batch gate is "no new failure compared with the baseline": typecheck, lint and tests green, and Prettier warns on these three files only.
 
 ## Fixed
+
+### B-132 — Purchase-time enemy threat ignored assists — FIXED
+
+- Severity / Area: S3 / etl (`aggregate-items.ts` `killsStmt`, `KillEventRow`, `enemyProfileAt`; D-084)
+- Steps to reproduce: an enemy with 0 kills and many assists before a purchase.
+- Expected / Actual: expected the engine threat formula `(kills + 0.5 * assists) / (deaths + 1)` to see the assists; actual assists were always 0 offline, so `threatShare` and the `AD|AP|mixed` `profile_key` of aggregated rows were skewed toward killers, unlike the live path.
+- Environment: reproduced by a unit test (macOS, Node 26).
+- Suspected cause: the query did not select `assist_mask`.
+- Fix (commit/ticket): `assist_mask` is selected and expanded per participant (bit `pid - 1`). D-084 Update line. The seed helper takes an optional `assistMask`. Regression test: `aggregate-items.test.ts` "counts assists from assist_mask in the purchase-time profile". Owner follow-up: re-run `pnpm etl aggregate` and `export` (no refetch).
 
 ### B-131 — `item_state_scale` counted every purchase event — FIXED
 

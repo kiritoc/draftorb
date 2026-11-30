@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -125,7 +125,12 @@ function seedGame(
     patch?: string;
     participants?: ParticipantSpec[];
     events?: EventSpec[];
-    kills?: Array<{ tMs: number; killerPid?: number | null; victimPid: number }>;
+    kills?: Array<{
+      tMs: number;
+      killerPid?: number | null;
+      victimPid: number;
+      assistMask?: number;
+    }>;
     createdAt?: number;
   } = {},
 ): void {
@@ -187,10 +192,10 @@ function seedGame(
   });
   const insertKill = db.prepare(
     `INSERT INTO kill_events (match_id, seq, t_ms, killer_pid, victim_pid, assist_mask)
-     VALUES (?, ?, ?, ?, ?, 0)`,
+     VALUES (?, ?, ?, ?, ?, ?)`,
   );
   kills.forEach((k, i) => {
-    insertKill.run(matchId, i, k.tMs, k.killerPid ?? null, k.victimPid);
+    insertKill.run(matchId, i, k.tMs, k.killerPid ?? null, k.victimPid, k.assistMask ?? 0);
   });
 }
 
@@ -702,6 +707,43 @@ describe('item_state_scale samples (B-131)', () => {
       expect(rows).toHaveLength(1);
       expect(rows[0]?.sample_count).toBe(30);
       expect(rows[0]?.gold_sd).toBeCloseTo(sd, 6);
+    });
+  });
+});
+
+describe('purchase-time threat profile (B-132)', () => {
+  it('counts assists from assist_mask in the purchase-time profile', async () => {
+    await withDbAsync(async (db) => {
+      // Enemy 0 (pid 6) is AD with nothing; enemy 1 (pid 7) is AP with only
+      // assists; enemy 2 (pid 8, no damage type) gets the kills.
+      const dir = mkdtempSync(join(tmpdir(), 'draftorb-threat-tags-'));
+      const tagsPath = writeTagsFile(dir);
+      const tags = JSON.parse(readFileSync(tagsPath, 'utf8')) as Record<
+        string,
+        { damageType: string }
+      >;
+      for (const [i, c] of ENEMY_CHAMPS.entries()) {
+        const entry = tags[String(c.championId)];
+        if (entry !== undefined) entry.damageType = i === 0 ? 'AD' : i === 1 ? 'AP' : 'NONE';
+      }
+      writeFileSync(tagsPath, JSON.stringify(tags));
+      seedGame(db, 'm1', {
+        events: [{ ts: 600_000, itemId: 9001 }],
+        kills: Array.from({ length: 4 }, (_, i) => ({
+          tMs: 60_000 * (i + 1),
+          killerPid: 8,
+          victimPid: 1,
+          assistMask: 1 << (7 - 1),
+        })),
+      });
+      const rows = await aggregateItemBuilds(db, {
+        tagsPath,
+        fetchFn: mockFetch(),
+        itemClasses: TEST_CLASSES,
+        config: AGG_CONFIG,
+      });
+      rmSync(dir, { recursive: true, force: true });
+      expect(findRow(rows, (r) => r.itemId === 9001)?.profileKey).toBe('AP');
     });
   });
 });

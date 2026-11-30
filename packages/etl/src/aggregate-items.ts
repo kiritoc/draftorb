@@ -158,6 +158,8 @@ interface KillEventRow {
   t_ms: number;
   killer_pid: number | null;
   victim_pid: number;
+  /** Bit `pid - 1` set for each assisting participant (`assistMaskOf`). */
+  assist_mask: number;
 }
 
 interface ItemBuildAccum extends EvidenceWeighted {
@@ -409,7 +411,7 @@ export async function aggregateItemBuilds(
      FROM item_events WHERE match_id = ? ORDER BY participant_id, ts_ms, seq`,
   );
   const killsStmt = db.prepare(
-    `SELECT t_ms, killer_pid, victim_pid FROM kill_events WHERE match_id = ? ORDER BY seq`,
+    `SELECT t_ms, killer_pid, victim_pid, assist_mask FROM kill_events WHERE match_id = ? ORDER BY seq`,
   );
   const pidStmt = db.prepare(
     'SELECT participant_id, puuid FROM match_participant_ids WHERE match_id = ?',
@@ -522,7 +524,12 @@ export async function aggregateItemBuilds(
         if (k.killer_pid !== null) {
           const k2 = kdaAt.get(k.killer_pid);
           if (k2 !== undefined) k2.kills += 1;
-          // assists approximated: not expanded from mask here (count once per killer)
+        }
+        // Assists from the stored mask (B-132), as the live threat path has.
+        for (let bit = 0; bit < 10; bit += 1) {
+          if ((k.assist_mask & (1 << bit)) === 0) continue;
+          const assister = kdaAt.get(bit + 1);
+          if (assister !== undefined) assister.assists += 1;
         }
       }
       // Items owned at ts per enemy.

@@ -1009,6 +1009,8 @@ superseded (was final-state approximation). Update: implemented in
   purchases (World Atlas) to SUPPORT participants lacking that item is a
   heuristic, not a measured fact.
 
+Update (2026-11-30, B-132): the purchase-time enemy KDA reconstructed from `kill_events` includes assists, expanded from the stored `assist_mask`, like the live threat path. Changes `profile_key` of aggregated rows (re-aggregation and re-export needed; no refetch).
+
 ### D-085 — Time-normalized state buckets and exported scale — ACCEPTED (owner, 2026-11-29)
 
 `item_state_scale` stores per-(patch, time_bucket) gold-diff standard

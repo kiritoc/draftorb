@@ -131,13 +131,30 @@ export function pruneMatches(db: Database.Database, options: PruneOptions = {}):
     db.prepare(`DELETE FROM ${table} WHERE match_id = ?`),
   );
   const checkedAt = Date.now();
+  const puuidsOf = db.prepare('SELECT DISTINCT puuid FROM participants WHERE match_id = ?');
+  // Same definition as enrichment's `countChampionGames` (B-133).
+  const recountChampionGames = db.prepare(
+    `UPDATE participants SET champion_games = (
+       SELECT COUNT(*) FROM participants p2
+       WHERE p2.puuid = participants.puuid AND p2.champion_id = participants.champion_id
+     ) WHERE puuid = ?`,
+  );
 
   const write = db.transaction(() => {
+    // Players who lose games keep a stale denormalised `champion_games`
+    // otherwise, and stay experts on games that no longer exist (B-133).
+    const affected = new Set<string>();
+    for (const row of rows) {
+      for (const { puuid } of puuidsOf.all(row.match_id) as Array<{ puuid: string }>) {
+        affected.add(puuid);
+      }
+    }
     for (const row of rows) {
       upsertTombstone.run(row.match_id, row.patch, checkedAt);
       for (const stmt of deleteNoCascade) stmt.run(row.match_id);
       deleteMatch.run(row.match_id);
     }
+    for (const puuid of affected) recountChampionGames.run(puuid);
   });
   write.immediate();
 

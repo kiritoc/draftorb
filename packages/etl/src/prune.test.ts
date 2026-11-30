@@ -129,6 +129,40 @@ describe('pruneMatches', () => {
     db.close();
   });
 
+  it('recounts champion_games for players who lost games to the prune (B-133)', () => {
+    const db = openDb(':memory:');
+    migrate(db);
+    seedPatches(db, PATCH_LABELS);
+    insertMatch(db, 'EUW1_OLD', '16.1');
+    insertMatch(db, 'EUW1_NEW1', '16.30');
+    insertMatch(db, 'EUW1_NEW2', '16.30');
+    for (const matchId of ['EUW1_OLD', 'EUW1_NEW1', 'EUW1_NEW2']) insertParticipant(db, matchId);
+    db.prepare('UPDATE participants SET champion_games = 3').run();
+
+    pruneMatches(db);
+
+    const counts = (
+      db.prepare('SELECT champion_games FROM participants ORDER BY match_id').all() as Array<{
+        champion_games: number;
+      }>
+    ).map((r) => r.champion_games);
+    expect(counts).toEqual([2, 2]);
+
+    // --dry-run writes nothing.
+    insertMatch(db, 'EUW1_OLD2', '16.1');
+    insertParticipant(db, 'EUW1_OLD2');
+    db.prepare('UPDATE participants SET champion_games = 9').run();
+    pruneMatches(db, { dryRun: true });
+    expect(
+      (
+        db.prepare('SELECT DISTINCT champion_games AS c FROM participants').all() as Array<{
+          c: number;
+        }>
+      ).map((r) => r.c),
+    ).toEqual([9]);
+    db.close();
+  });
+
   it('is idempotent: a second run finds nothing to prune', () => {
     const db = openDb(':memory:');
     migrate(db);

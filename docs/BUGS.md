@@ -6,6 +6,7 @@ Severity: S1 blocker, S2 major, S3 minor, S4 cosmetic. Status: OPEN, INVESTIGATI
 
 | ID    | Sev | Area           | Title                                                                                                                                                                                                                                                                  | Status | Found by/date              | Ticket  |
 | ----- | --- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | -------------------------- | ------- |
+| B-133 | S3  | etl            | `prune` did not recount `participants.champion_games`, so players who lost games kept a stale count and stayed experts on games that no longer exist                                                                                                                   | FIXED  | review batch/2026-11-30    | TS-34   |
 | B-132 | S3  | etl            | Purchase-time enemy threat in item-build aggregation ignored assists (`assist_mask` stored but never read), skewing `profile_key` toward killers and away from the live threat computation                                                                             | FIXED  | review batch/2026-11-30    | TS-33   |
 | B-131 | S3  | etl            | `item_state_scale` counted every purchase event as a sample, so `minStateMatches` (30) could be met by a single match and correlated samples fed the published gold scale                                                                                              | FIXED  | review batch/2026-11-30    | TS-28   |
 | B-130 | S3  | etl            | `matches --refresh` with a time budget always started from the same players, so the lowest-ranked completed players were skipped on every run and their cursors aged                                                                                                   | FIXED  | review batch/2026-11-30    | TS-26   |
@@ -138,6 +139,15 @@ Review notes that predate the bug log live in [Review history](#review-history) 
 - Fix (commit/ticket): not fixed in the 2026-11-30 review batch (the files are the batch's instructions and are not edited). The owner removes `fable-instructions/` (or formats it) before pushing. Until then the batch gate is "no new failure compared with the baseline": typecheck, lint and tests green, and Prettier warns on these three files only.
 
 ## Fixed
+
+### B-133 — `champion_games` went stale after a prune — FIXED
+
+- Severity / Area: S3 / etl (`prune.ts` `pruneMatches`; expert gates in the rune, summoner, starter and item aggregators)
+- Steps to reproduce: a player with 3 stored games on one champion across two patches; prune the older patch.
+- Expected / Actual: expected `champion_games = 2` on the surviving rows; actual 3 until the next game on that champion is enriched, so expert status depended on ingestion history and two databases with identical rows could aggregate differently.
+- Environment: reproduced by a unit test (macOS, Node 26).
+- Suspected cause: denormalised count refreshed only at enrichment.
+- Fix (commit/ticket): inside the prune transaction, the puuids of pruned matches are collected and, after the deletes, `champion_games` is recounted for their rows with the same definition as `countChampionGames`; `--dry-run` writes nothing. Aggregators unchanged. Regression test: `prune.test.ts` "recounts champion_games for players who lost games to the prune (B-133)" (includes the dry-run check). Owner follow-up: the next `prune` plus re-aggregation picks up corrected counts.
 
 ### B-132 — Purchase-time enemy threat ignored assists — FIXED
 

@@ -1,5 +1,7 @@
 # Role-quest data audit — BL-043a (issue #101)
 
+> Correction (2026-11-30, B-119, D-148): this audit labels item 3340 "Control Ward". Item 3340 is the Stealth Ward trinket (free at game start, which explains the minute-0 timing reported below); Control Ward is item 2055. The SUPPORT counts below measure trinket pickups, not Control Ward purchases. The SUPPORT purchase volume of item 2055 was not measured by this audit. `participant_starters` bundles containing `3340:1` are correct raw facts (the trinket); only this label is wrong. The rest of the report is unchanged.
+
 Research spike. No schema, migration or pipeline changes. Goal: inventory which
 role-quest facts (public patch 26.1 = internal 16.1, D-106/D-108; feeds the
 folded PROPOSED decisions D-082/D-083) already exist in

@@ -29,6 +29,7 @@ const TEST_CLASSES = new Map<number, ItemClassEntry>([
   [9003, { cls: 'component' }],
   [2003, { cls: 'consumable' }],
   [3340, { cls: 'consumable' }],
+  [2055, { cls: 'consumable' }],
   [1001, { cls: 'boots' }],
 ]);
 
@@ -530,8 +531,8 @@ describe('aggregateItemBuilds', () => {
     await withDbAsync(async (db, tagsPath) => {
       seedGame(db, 'm1', {
         events: [
-          { ts: 0, itemId: 3340 }, // me (SUPPORT) -> quest slot 7
-          { ts: 1_000, puuid: 'p-ally-0', itemId: 3340 }, // ally ADC -> plain consumable
+          { ts: 0, itemId: 2055 }, // me (SUPPORT) Control Ward -> quest slot 7
+          { ts: 1_000, puuid: 'p-ally-0', itemId: 2055 }, // ally ADC -> plain consumable
         ],
       });
       const rows = await aggregateItemBuilds(db, {
@@ -540,14 +541,27 @@ describe('aggregateItemBuilds', () => {
         itemClasses: TEST_CLASSES,
         config: AGG_CONFIG,
       });
-      const ward = findRow(rows, (r) => r.itemId === 3340);
+      const ward = findRow(rows, (r) => r.itemId === 2055);
       expect(ward).toMatchObject({
         myRole: 'SUPPORT',
         slotIdx: 7,
         decisionKind: 'item',
       });
       // The ally ADC purchase of the same ward item produced no row at all.
-      expect(rows.filter((r) => r.itemId === 3340)).toHaveLength(1);
+      expect(rows.filter((r) => r.itemId === 2055)).toHaveLength(1);
+    });
+  });
+
+  it('does not treat the Stealth Ward trinket (3340) as a control ward', async () => {
+    await withDbAsync(async (db, tagsPath) => {
+      seedGame(db, 'm1', { events: [{ ts: 0, itemId: 3340 }] });
+      const rows = await aggregateItemBuilds(db, {
+        tagsPath,
+        fetchFn: mockFetch(),
+        itemClasses: TEST_CLASSES,
+        config: AGG_CONFIG,
+      });
+      expect(rows.filter((r) => r.itemId === 3340)).toHaveLength(0);
     });
   });
 

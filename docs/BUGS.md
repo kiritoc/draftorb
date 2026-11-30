@@ -6,6 +6,7 @@ Severity: S1 blocker, S2 major, S3 minor, S4 cosmetic. Status: OPEN, INVESTIGATI
 
 | ID    | Sev | Area           | Title                                                                                                                                                                                                                                                                  | Status | Found by/date              | Ticket  |
 | ----- | --- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | -------------------------- | ------- |
+| B-119 | S2  | etl            | `CONTROL_WARD_ITEM_IDS` held the Stealth Ward trinket (3340) instead of Control Ward (2055), so the SUPPORT role-quest slot aggregated trinket pickups and ignored real Control Ward purchases                                                                         | FIXED  | review batch/2026-11-30    | TS-11   |
 | B-118 | S2  | engine         | Runes, summoner spells and starter bundles judged evidence only at a pick's narrowest sighting, so picks thin in a narrow context but well evidenced one level broader were labelled insufficient and ranked below rare broad picks                                    | FIXED  | review batch/2026-11-30    | TS-17   |
 | B-117 | S2  | desktop        | LCU auto-fill never reset between champ-select sessions: after a dodge or between games the previous lobby's picks and bans stayed and the new lobby's bans were dropped at the 10-ban cap                                                                             | FIXED  | review batch/2026-11-30    | TS-22   |
 | B-116 | S4  | desktop        | LCU auto-fill badged a manual ban "auto" when the client also reported it, and counted ids blocked by the 10-ban cap as auto                                                                                                                                           | FIXED  | review batch/2026-11-30    | TS-58   |
@@ -123,6 +124,15 @@ Review notes that predate the bug log live in [Review history](#review-history) 
 - Fix (commit/ticket): not fixed in the 2026-11-30 review batch (the files are the batch's instructions and are not edited). The owner removes `fable-instructions/` (or formats it) before pushing. Until then the batch gate is "no new failure compared with the baseline": typecheck, lint and tests green, and Prettier warns on these three files only.
 
 ## Fixed
+
+### B-119 — `CONTROL_WARD_ITEM_IDS` held the trinket (3340), not Control Ward (2055) — FIXED
+
+- Severity / Area: S2 / etl (`item-classes.ts` `CONTROL_WARD_ITEM_IDS`, `aggregate-items.ts` quest-slot branch; D-145 item 3)
+- Steps to reproduce: aggregate a SUPPORT game with a Control Ward purchase (2055) and the game-start trinket (3340).
+- Expected / Actual: expected one slot-7 row for 2055; actual one slot-7 row for 3340 (the trinket) and nothing for 2055, so every published SUPPORT quest-slot context described trinket pickups.
+- Environment: reproduced by unit tests (macOS, Node 26); item identities from Data Dragon and Riot's Live Client Data sample.
+- Suspected cause: the BL-043a audit labelled 3340 "Control Ward".
+- Fix (commit/ticket): `CONTROL_WARD_ITEM_IDS = {2055}`; doc comment, SPECS §8.2, DATA_MODEL and a dated correction note in `docs/reports/role-quest-data-audit.md` updated; new D-148 amends D-145 item 3 (ACCEPTED, owner 2026-11-30). `participant_starters` untouched. Regression tests in `aggregate-items.test.ts`: "routes SUPPORT control-ward purchases to the quest slot only for SUPPORT" now uses 2055, and "does not treat the Stealth Ward trinket (3340) as a control ward". Owner follow-up: re-run `pnpm etl aggregate` and `export`; measure SUPPORT purchases of 2055 on the real database.
 
 ### B-118 — Evidence judged only at the narrowest sighting — FIXED
 

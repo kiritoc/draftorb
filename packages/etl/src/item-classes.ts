@@ -43,14 +43,15 @@ const SUPPORT_QUEST_LINE_IDS = new Set([3865, 3866, 3867, 3868]);
 const SUPPORT_QUEST_REWARD_IDS = new Set([3869, 3870, 3871, 3876, 3877]);
 
 /**
- * Control Ward item ids (D-106 role quest, BL-043b). Class `consumable`, so
+ * Control Ward item ids (D-106 role quest, BL-043b; D-148). Item 2055 is
+ * Control Ward; 3340 is the free Stealth Ward trinket every player picks up
+ * at game start and is NOT a control ward (B-119). Class `consumable`, so
  * they never advance a slot on their own; the SUPPORT role-quest slot
  * (up to 2 wards in game) is modeled in `aggregate-items.ts` from raw
- * purchase events — the only place the fact is proven present (BL-043a
- * audit). Only SUPPORT purchases are quest-slot rows; other roles buy wards
- * as ordinary consumables.
+ * purchase events. Only SUPPORT purchases are quest-slot rows; other roles
+ * buy wards as ordinary consumables.
  */
-export const CONTROL_WARD_ITEM_IDS: ReadonlySet<number> = new Set([3340]);
+export const CONTROL_WARD_ITEM_IDS: ReadonlySet<number> = new Set([2055]);
 
 /** Classic jungle pet quest / upgrade internals. */
 const JUNGLE_QUEST_IDS = new Set([

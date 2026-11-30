@@ -6,6 +6,7 @@ Severity: S1 blocker, S2 major, S3 minor, S4 cosmetic. Status: OPEN, INVESTIGATI
 
 | ID    | Sev | Area           | Title                                                                                                                                                                                                                                                                  | Status | Found by/date              | Ticket  |
 | ----- | --- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | -------------------------- | ------- |
+| B-126 | S3  | etl            | `backfill-challenges` and `backfill-profile-starters` stamped any non-transient error (including bugs and `TypeError: terminated`) as permanent "no data"; `backfill-summoners` aborted on the same 404 match forever                                                  | FIXED  | review batch/2026-11-30    | TS-23   |
 | B-125 | S3  | desktop        | The Live Client Data reader speaks plain HTTP while Riot documents that API as HTTPS with a self-signed certificate; if the game accepts only TLS, every request fails and looks like "not in a game" (latent: reader off by default, no screen uses it)               | OPEN   | review batch/2026-11-30    | F-12    |
 | B-124 | S4  | desktop        | Two atomic-write implementations in the desktop shell with different temp-file naming (`data_cache` replaced the extension, so `a.json`/`a.csv` shared `a.tmp` and `*.tmp` entries were written in place); neither removed its temp file on failure                    | FIXED  | review batch/2026-11-30    | F-06    |
 | B-123 | S3  | desktop        | The "loopback-only" LCU and Live Client Data HTTP clients honored proxy settings and followed redirects (the LCU one with certificate checks disabled); Basic auth, non-2xx handling and bad playerlist JSON had no test                                               | FIXED  | review batch/2026-11-30    | F-05    |
@@ -131,6 +132,15 @@ Review notes that predate the bug log live in [Review history](#review-history) 
 - Fix (commit/ticket): not fixed in the 2026-11-30 review batch (the files are the batch's instructions and are not edited). The owner removes `fable-instructions/` (or formats it) before pushing. Until then the batch gate is "no new failure compared with the baseline": typecheck, lint and tests green, and Prettier warns on these three files only.
 
 ## Fixed
+
+### B-126 — Backfills classified unknown errors as permanent; `backfill-summoners` aborted on the same match forever — FIXED
+
+- Severity / Area: S3 / etl (`challenges-backfill.ts`, `profile-starters-backfill.ts`, `summoners-backfill.ts`; R1 predicate from B-100)
+- Steps to reproduce: a backfill run where one match fails with an error that is neither auth nor transient (a bug, `TypeError: terminated`), or a 404 match in `backfill-summoners`.
+- Expected / Actual: expected only proven-permanent failures to be stamped and the rest to abort the run; actual two backfills wrote permanent "checked, nothing to record" markers for unknown errors, while `backfill-summoners` rethrew the 404 and, the match staying first in its pending order, aborted every later run at it.
+- Environment: reproduced by unit tests (macOS, Node 26).
+- Suspected cause: no shared permanent classification (TS-05 added `isPermanentMatchError`).
+- Fix (commit/ticket): the two marking backfills mark only under `isPermanentMatchError` (400/404, schema) and rethrow anything else; `backfill-summoners` counts a permanent failure as skipped and continues (no placeholder spell ids), and throws `RiotSchemaError` for a schema mismatch. The "participant not found" branch is unchanged but now hints at running `profile-sync` first. Regression tests: `profile-starters-backfill.test.ts` (the permanent case now uses a 404; new "leaves the row NULL and rejects on an unknown error"), `challenges.test.ts` "does not mark rows on an unknown error", new `summoners-backfill.test.ts`.
 
 ### B-124 — Two atomic-write implementations with different temp-file naming — FIXED
 

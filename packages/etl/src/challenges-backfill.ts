@@ -12,7 +12,7 @@ import type Database from 'better-sqlite3';
 
 import { openDb } from './db';
 import { resolveDbPath } from './config/paths';
-import { isTransientMatchError } from './matches-process';
+import { isPermanentMatchError, isTransientMatchError } from './matches-process';
 import { RiotAuthError, RiotClient, type Platform } from './riot';
 import { extractChallenges, type ChallengeRow } from './challenges';
 
@@ -154,9 +154,11 @@ async function runChallengesBackfillInner(
         }
         continue;
       }
-      // Permanent failure (e.g. match detail no longer available): write NULL
-      // rows for the stored participants so the match is not retried forever.
-      // NULL honestly records "checked, no challenges payload".
+      // Only a proven-permanent failure (400/404 or schema, B-126) is marked:
+      // anything else may be a bug or a glitch and must not become "no data".
+      if (!isPermanentMatchError(error)) throw error;
+      // Write NULL rows for the stored participants so the match is not
+      // retried forever. NULL honestly records "checked, no challenges payload".
       const stored = db
         .prepare('SELECT puuid FROM participants WHERE match_id = ?')
         .all(match.match_id) as Array<{ puuid: string }>;

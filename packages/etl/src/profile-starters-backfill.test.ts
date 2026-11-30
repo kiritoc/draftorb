@@ -8,7 +8,7 @@ import {
   runProfileStartersBackfill,
   type ProfileStartersBackfillOptions,
 } from './profile-starters-backfill';
-import type { RiotClient, RiotMatchTimeline } from './riot';
+import { RiotApiError, type RiotClient, type RiotMatchTimeline } from './riot';
 
 const PROFILE_ID = 'test-profile';
 const PROFILE_PUUID = 'profile-puuid-0000';
@@ -242,7 +242,7 @@ describe('runProfileStartersBackfill', () => {
       timelines: { OK: TIMELINE_WITH_PURCHASES },
       failMatchOn: {
         TRANSIENT: new Error('fetch failed: network timeout'),
-        GONE: new Error('match detail no longer available'),
+        GONE: new RiotApiError('not found', 404, 'https://example.test'),
       },
     });
     const result = await runProfileStartersBackfill(baseOptions(db, client));
@@ -254,6 +254,15 @@ describe('runProfileStartersBackfill', () => {
     expect(bundleOf(db, 'TRANSIENT')).toBeNull();
     expect(bundleOf(db, 'GONE')).toBe('[]');
     expect(bundleOf(db, 'OK')).not.toBeNull();
+  });
+
+  it('leaves the row NULL and rejects on an unknown error (B-126)', async () => {
+    const db = testDb();
+    seedProfile(db);
+    seedGame(db, 'BUG', null, PROFILE_ID, 1);
+    const client = mockClient({ failMatchOn: { BUG: new TypeError('terminated') } });
+    await expect(runProfileStartersBackfill(baseOptions(db, client))).rejects.toThrow('terminated');
+    expect(bundleOf(db, 'BUG')).toBeNull();
   });
 
   it('stops early after 3 consecutive transient failures', async () => {

@@ -19,6 +19,7 @@ import {
   pickNewestStateTag,
   pickNewestStateTagWithAssets,
   resolveStateRepo,
+  selectStateReleasesToPrune,
 } from './state-release';
 import { extractTarGz, parseTar, resolveEntryTarget } from './tar-extract';
 
@@ -143,6 +144,41 @@ describe('pickNewestStateTag', () => {
     ];
     // 11:23:00 < 11:23:06 < 11:23:59; the tag without a trailing Z is ignored.
     expect(pickNewestStateTag(tags)).toBe('state-20261108T112359Z');
+  });
+});
+
+describe('selectStateReleasesToPrune (B-121)', () => {
+  const DB = 'DraftOrb.sqlite.gz';
+  const EXPORTS = 'public-exports.tar.gz';
+  const tag = (day: number) => `state-202611${String(day).padStart(2, '0')}T1200Z`;
+
+  it('prune selection keeps the newest release carrying the DB asset', () => {
+    const releases = Array.from({ length: 9 }, (_, i) => ({
+      tag: tag(i + 1),
+      assets: i === 0 ? [DB, EXPORTS] : [EXPORTS],
+    }));
+    expect(selectStateReleasesToPrune(releases, 8, DB)).toEqual([]);
+
+    const twoDb = releases.map((r, i) => (i === 1 ? { ...r, assets: [DB, EXPORTS] } : r));
+    expect(selectStateReleasesToPrune(twoDb, 8, DB)).toEqual([tag(1)]);
+  });
+
+  it('prune selection orders mixed-width tags chronologically', () => {
+    const releases = [
+      { tag: 'state-20261112T112306Z', assets: [DB] },
+      { tag: 'state-20261112T1123Z', assets: [DB] },
+    ];
+    expect(selectStateReleasesToPrune(releases, 1, DB)).toEqual(['state-20261112T1123Z']);
+  });
+
+  it('ignores non-state tags and prunes nothing with keep 0', () => {
+    const releases = [
+      { tag: 'v1.0.0', assets: [] },
+      { tag: tag(1), assets: [EXPORTS] },
+      { tag: tag(2), assets: [EXPORTS] },
+    ];
+    expect(selectStateReleasesToPrune(releases, 0, DB)).toEqual([]);
+    expect(selectStateReleasesToPrune(releases, 1, DB)).toEqual([tag(1)]);
   });
 });
 

@@ -71,6 +71,8 @@ Auth uses a **fine-grained personal access token** limited to that one repo with
 
 A run downloads the newest `state-*` release and **fails if none exists** (an empty DB can never overwrite good state). Keep a local copy of the database: if the state repo is deleted, state is lost.
 
+Local `pnpm etl publish [--db] [--keep N]` creates a `state-*` release (exports only unless `--db`) and prunes older ones down to `N`; the newest release carrying `DraftOrb.sqlite.gz` is never pruned (B-121).
+
 ## Seeding the first state release
 
 From a local checkout with the database at `data/DraftOrb.sqlite`:

@@ -36,7 +36,7 @@ import {
   listStateReleases,
   parseOriginOwner,
   resolveStateRepo,
-  STATE_RELEASE_TAG_PATTERN,
+  selectStateReleasesToPrune,
 } from '../state-release';
 import { createTarGz } from '../tar-create';
 import { execGh, log, originRemoteUrl, walkFiles, type Command } from './shared';
@@ -157,15 +157,16 @@ async function runPublish(args: string[]): Promise<void> {
     execGh(['release', 'create', tag, '--repo', repo, '--title', tag, '--notes', note, ...assets]);
     log.info(`Published ${tag} to ${repo} (${assets.length} asset(s))`);
 
-    // 4. prune old state releases
+    // 4. prune old state releases; the newest database backup is never
+    // pruned (B-121), even after many exports-only publishes.
     if (options.keep > 0) {
-      const releases = listStateReleases(repo)
-        .map((r) => r.tag)
-        .filter((t) => STATE_RELEASE_TAG_PATTERN.test(t))
-        .sort();
-      const excess = releases.slice(0, Math.max(0, releases.length - options.keep));
+      const excess = selectStateReleasesToPrune(
+        listStateReleases(repo),
+        options.keep,
+        DB_ASSET_NAME,
+      );
       for (const old of excess) {
-        execGh(['release', 'delete', old, '--repo', repo, '--yes']);
+        execGh(['release', 'delete', old, '--repo', repo, '--cleanup-tag', '--yes']);
         log.info(`Pruned old release ${old}`);
       }
     }

@@ -1128,6 +1128,8 @@ lands the runbook in `docs/proposed-etl-schedule.md` documents the manual
 `gh release` procedure. Update: `.github/workflows/etl.yml`,
 `docs/proposed-etl-schedule.md`, SETUP.md runbook section.
 
+Update (2026-11-30, B-121): `pnpm etl publish --keep N` prunes old `state-*` releases in chronological order (mixed-width tags safe) and never deletes the newest release that carries `DraftOrb.sqlite.gz`, so exports-only publishes cannot remove the last restorable database; deleted releases also drop their tag (`--cleanup-tag`).
+
 ### D-092 — Joint regularized draft model (T-123) — PROPOSED, code deleted by D-112, kept as the record of a negative result
 
 `packages/engine/src/joint/` implements a jointly fit logistic model that

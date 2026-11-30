@@ -28,7 +28,7 @@ function stateTagSortKey(tag: string): string {
   return tag.slice(6, 14) + tag.slice(15, -1).padEnd(6, '0');
 }
 
-function compareStateTags(a: string, b: string): number {
+export function compareStateTags(a: string, b: string): number {
   const ka = stateTagSortKey(a);
   const kb = stateTagSortKey(b);
   return ka < kb ? -1 : ka > kb ? 1 : 0;
@@ -67,6 +67,28 @@ export function pickNewestStateTagWithAssets(
     .map((release) => release.tag)
     .sort(compareStateTags);
   return tags.length > 0 ? (tags[tags.length - 1] ?? null) : null;
+}
+
+/**
+ * State releases `publish` may delete (B-121): everything but the newest
+ * `keep` tags (chronological order, mixed-width safe), and never the newest
+ * release carrying `protectedAsset` (the database backup), so exports-only
+ * publishes cannot prune away the last restorable database. `keep <= 0`
+ * disables pruning. Returned oldest first.
+ */
+export function selectStateReleasesToPrune(
+  releases: readonly StateReleaseSummary[],
+  keep: number,
+  protectedAsset: string,
+): string[] {
+  if (keep <= 0) return [];
+  const state = releases
+    .filter((release) => STATE_RELEASE_TAG_PATTERN.test(release.tag))
+    .sort((a, b) => compareStateTags(a.tag, b.tag));
+  const kept = new Set(state.slice(Math.max(0, state.length - keep)).map((r) => r.tag));
+  const newestProtected = pickNewestStateTagWithAssets(state, protectedAsset);
+  if (newestProtected !== null) kept.add(newestProtected);
+  return state.map((release) => release.tag).filter((tag) => !kept.has(tag));
 }
 
 /** `owner/name` validation for --repo / DRAFTORB_STATE_REPO values. */

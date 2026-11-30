@@ -6,6 +6,7 @@ Severity: S1 blocker, S2 major, S3 minor, S4 cosmetic. Status: OPEN, INVESTIGATI
 
 | ID    | Sev | Area           | Title                                                                                                                                                                                                                                                        | Status | Found by/date              | Ticket  |
 | ----- | --- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------ | -------------------------- | ------- |
+| B-093 | S2  | etl            | `rekey` deleted `players` rows and `match-ingest:` cursors of every match it did not scan (failed fetch, rejected key, `--limit`) and exited 0                                                                                                               | FIXED  | review batch/2026-11-30    | TS-01   |
 | B-092 | S3  | docs           | Baseline `pnpm format:check` fails on the three review handoff files committed under `fable-instructions/` (not Prettier-formatted); `pnpm check` stops before the tests                                                                                     | OPEN   | review batch/2026-11-30    | –       |
 | B-091 | S3  | shared         | `gameStateSchema.kills` was `nonnegative` but SPECS §8.2/`stateBucket` treat it as a signed team kill diff — the first real producer (BL-042a LCD mapper) emitted `-3` and failed schema validation                                                          | FIXED  | Devin Review/PR #218       | BL-042a |
 | B-090 | S3  | etl            | Local `data/DraftOrb.sqlite` is a 0-byte file (with stale `-shm`/`-wal`); database content lives only in the private state releases, so local ETL commands see an empty DB until `pnpm etl pull --db` restores it                                            | OPEN   | Devin/2026-11-28           | BL-043a |
@@ -68,6 +69,15 @@ Review notes that predate the bug log live in [Review history](#review-history) 
 - Fix (commit/ticket): not fixed in the 2026-11-30 review batch (the files are the batch's instructions and are not edited). The owner removes `fable-instructions/` (or formats it) before pushing. Until then the batch gate is "no new failure compared with the baseline": typecheck, lint and tests green, and Prettier warns on these three files only.
 
 ## Fixed
+
+### B-093 — `rekey` deleted players and cursors for matches it did not scan — FIXED
+
+- Severity / Area: S2 / etl (`rekey.ts` `rekeyPuuids`, D-060)
+- Steps to reproduce: run `pnpm etl rekey` with an expired key (every `getMatch` throws `RiotAuthError`), or with `--limit 10`, or with any failed match fetch.
+- Expected / Actual: expected players and cursors that no scanned match could vouch for to be kept; actual every `players` row and `match-ingest:` cursor outside the successfully scanned matches was deleted as "stale", the command exited 0, and the next `matches --refresh` selected nobody.
+- Environment: code path; reproduced by the new unit tests (macOS, Node 26).
+- Suspected cause: the stale sets were derived from the puuids of successfully scanned matches only; the fetch `catch` swallowed `RiotAuthError` and `--limit` truncated the scan.
+- Fix (commit/ticket): `rekeyPuuids` rethrows `RiotAuthError` before any write, counts fetch failures in the new `matchesFetchFailed` stat (still included in `matchesFailed`), and deletes stale players and cursors only when the scan was complete (no `--limit`, no failed fetch); otherwise it logs how many rows it kept. Renames and merges are unchanged. Regression tests in `rekey.test.ts`: "keeps players and cursors when match fetches fail", "keeps unscanned players and cursors with --limit", "aborts on RiotAuthError without writing". D-060 has an Update line.
 
 ### B-089 — Header "Baseline ranking" pill ignored the matchup flag — FIXED
 

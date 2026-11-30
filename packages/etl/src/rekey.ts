@@ -15,7 +15,7 @@
 
 import type Database from 'better-sqlite3';
 
-import type { Platform, RiotClient, RiotParticipantDto } from './riot';
+import { RiotAuthError, type Platform, type RiotClient, type RiotParticipantDto } from './riot';
 
 export interface RekeyOptions {
   /** Restrict to matches of one platform (matches.platform value). */
@@ -29,7 +29,10 @@ export interface RekeyOptions {
 
 export interface RekeyStats {
   matchesScanned: number;
+  /** Matches that could not be paired or fetched (includes `matchesFetchFailed`). */
   matchesFailed: number;
+  /** Matches whose fetch failed; any of them makes the scan incomplete. */
+  matchesFetchFailed: number;
   participantsRekeyed: number;
   playersRenamed: number;
   playersMerged: number;
@@ -129,6 +132,7 @@ export async function rekeyPuuids(
   const stats: RekeyStats = {
     matchesScanned: 0,
     matchesFailed: 0,
+    matchesFetchFailed: 0,
     participantsRekeyed: 0,
     playersRenamed: 0,
     playersMerged: 0,
@@ -186,7 +190,10 @@ export async function rekeyPuuids(
         }
       }
     } catch (error) {
+      // A rejected key fails every remaining fetch: abort before writing anything.
+      if (error instanceof RiotAuthError) throw error;
       stats.matchesFailed += 1;
+      stats.matchesFetchFailed += 1;
       log(
         `Rekey: match ${processed}/${targets.length} fetch failed: ${error instanceof Error ? error.message : String(error)}`,
       );
@@ -200,6 +207,10 @@ export async function rekeyPuuids(
   }
 
   const newPuuids = new Set(mapping.values());
+  // Stale players and cursors are only provable after every stored match was
+  // fetched: an unscanned or failed match may still reference them.
+  const scanComplete = options.limit === undefined && stats.matchesFetchFailed === 0;
+  let staleKept = 0;
 
   if (options.dryRun) {
     log(
@@ -252,6 +263,10 @@ export async function rekeyPuuids(
       puuid: string;
     }>) {
       if (!newPuuids.has(puuid)) {
+        if (!scanComplete) {
+          staleKept += 1;
+          continue;
+        }
         deleteStalePlayer.run(puuid);
         stats.playersDeleted += 1;
       }
@@ -289,6 +304,10 @@ export async function rekeyPuuids(
           stats.cursorsRenamed += 1;
         }
       } else if (mapped === undefined && !newPuuids.has(puuid)) {
+        if (!scanComplete) {
+          staleKept += 1;
+          continue;
+        }
         // Cursor for a puuid that no stored match references: unusable under
         // the current key, drop it so the player is re-ingested as new.
         deleteCursor.run(key);
@@ -297,6 +316,12 @@ export async function rekeyPuuids(
     }
   });
   apply();
+  if (!scanComplete) {
+    log(
+      `Rekey: scan incomplete (--limit or failed fetches); kept ${staleKept} unmapped ` +
+        'player/cursor row(s) instead of deleting them.',
+    );
+  }
 
   const participantPuuids = db.prepare('SELECT DISTINCT puuid FROM participants').all() as Array<{
     puuid: string;

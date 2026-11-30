@@ -18,7 +18,19 @@ import { createGunzip } from 'node:zlib';
 // the same destination would otherwise share one temp path).
 let partialCounter = 0;
 
-export async function gunzipFile(sourcePath: string, destPath: string): Promise<void> {
+export interface GunzipFileOptions {
+  /**
+   * Runs after a successful decompress, right before the temp file is renamed
+   * over `destPath`. A failed decompress never calls it.
+   */
+  beforeReplace?: () => void;
+}
+
+export async function gunzipFile(
+  sourcePath: string,
+  destPath: string,
+  options: GunzipFileOptions = {},
+): Promise<void> {
   mkdirSync(dirname(destPath), { recursive: true });
   const tmpPath = join(
     dirname(destPath),
@@ -26,6 +38,7 @@ export async function gunzipFile(sourcePath: string, destPath: string): Promise<
   );
   try {
     await pipeline(createReadStream(sourcePath), createGunzip(), createWriteStream(tmpPath));
+    options.beforeReplace?.();
     renameSync(tmpPath, destPath);
   } catch (error) {
     rmSync(tmpPath, { force: true });

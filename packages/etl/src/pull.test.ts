@@ -4,13 +4,14 @@
  * safety. The gh CLI itself is never invoked here.
  */
 
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import Database from 'better-sqlite3';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { parsePullArgs } from './commands/pull';
+import { parsePullArgs, restoreDatabase } from './commands/pull';
 import { UsageError } from './cli-args';
 import {
   isValidRepoSlug,
@@ -38,6 +39,52 @@ function must<T>(value: T | null | undefined): T {
   }
   return value;
 }
+
+// --- database restore (B-094) ---
+
+describe('restoreDatabase', () => {
+  it('restored database is not shadowed by a stale WAL', async () => {
+    const dir = tempDir();
+    const dbPath = join(dir, 'DraftOrb.sqlite');
+
+    // Old database A, killed writer: its WAL survives next to the main file.
+    const old = new Database(dbPath);
+    old.pragma('journal_mode = WAL');
+    old.pragma('wal_autocheckpoint = 0');
+    old.exec('CREATE TABLE old_rows (id INTEGER PRIMARY KEY)');
+    const insert = old.prepare('INSERT INTO old_rows (id) VALUES (?)');
+    for (let i = 0; i < 50; i += 1) insert.run(i);
+    const staleWal = readFileSync(`${dbPath}-wal`);
+    old.close();
+    writeFileSync(`${dbPath}-wal`, staleWal);
+
+    // Snapshot B to restore.
+    const snapshotPath = join(dir, 'snapshot.sqlite');
+    const snapshot = new Database(snapshotPath);
+    snapshot.exec('CREATE TABLE new_rows (id INTEGER PRIMARY KEY)');
+    snapshot.prepare('INSERT INTO new_rows (id) VALUES (?)').run(7);
+    snapshot.close();
+    const assetPath = join(dir, 'DraftOrb.sqlite.gz');
+    writeFileSync(assetPath, gzipSync(readFileSync(snapshotPath)));
+
+    await restoreDatabase(assetPath, dbPath);
+
+    expect(existsSync(`${dbPath}-wal`)).toBe(false);
+    expect(existsSync(`${dbPath}-shm`)).toBe(false);
+    const restored = new Database(dbPath, { readonly: true });
+    try {
+      const tables = (
+        restored.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as Array<{
+          name: string;
+        }>
+      ).map((row) => row.name);
+      expect(tables).toEqual(['new_rows']);
+      expect(restored.prepare('SELECT id FROM new_rows').all()).toEqual([{ id: 7 }]);
+    } finally {
+      restored.close();
+    }
+  });
+});
 
 // --- argument parsing ---
 

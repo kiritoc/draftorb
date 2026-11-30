@@ -447,9 +447,9 @@ export interface ItemContextConfig {
    */
   readonly stateZAhead: number;
   /**
-   * Minimum per-(patch, time_bucket) sample count for a usable gold standard
-   * deviation; below it the scale falls back to the legacy absolute
-   * thresholds.
+   * Minimum number of distinct matches per (patch, time_bucket) for a usable
+   * gold standard deviation (one sample per team per match, B-131); below
+   * it the scale falls back to the legacy absolute thresholds.
    */
   readonly minStateMatches: number;
 }

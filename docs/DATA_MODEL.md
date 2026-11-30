@@ -58,7 +58,7 @@ CREATE TABLE participant_challenges (  -- raw match-detail challenges JSON (T-12
 );  -- challenges_json NULL = checked, payload absent/unavailable; populated by matches ingestion + `etl backfill-challenges`
 CREATE TABLE extractor_runs (match_id TEXT NOT NULL, extractor TEXT NOT NULL, PRIMARY KEY (match_id, extractor));  -- resumable backfill; extractor 'error:permanent' marks a match whose timeline failed with 400/404 or a schema error (B-100)
 CREATE TABLE participant_starters (match_id TEXT NOT NULL, participant_id INTEGER NOT NULL, puuid TEXT NOT NULL, bundle_json TEXT NOT NULL, PRIMARY KEY (match_id, participant_id));
-CREATE TABLE item_state_scale (patch TEXT NOT NULL, time_bucket TEXT NOT NULL, sample_count INTEGER NOT NULL, gold_sd REAL NOT NULL, PRIMARY KEY (patch, time_bucket));
+CREATE TABLE item_state_scale (patch TEXT NOT NULL, time_bucket TEXT NOT NULL, sample_count INTEGER NOT NULL, gold_sd REAL NOT NULL, PRIMARY KEY (patch, time_bucket));  -- one sample per (match, team, bucket): the team gold diff at that team's first purchase in the bucket; sample_count = distinct matches (B-131)
 CREATE TABLE ingest_state (key TEXT PRIMARY KEY, value TEXT);  -- cursors for resumability
 CREATE TABLE match_rejects (  -- matches seen and rejected, deduped across players
   match_id TEXT PRIMARY KEY,

@@ -6,6 +6,7 @@ Severity: S1 blocker, S2 major, S3 minor, S4 cosmetic. Status: OPEN, INVESTIGATI
 
 | ID    | Sev | Area           | Title                                                                                                                                                                                                                                                                  | Status | Found by/date              | Ticket  |
 | ----- | --- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | -------------------------- | ------- |
+| B-131 | S3  | etl            | `item_state_scale` counted every purchase event as a sample, so `minStateMatches` (30) could be met by a single match and correlated samples fed the published gold scale                                                                                              | FIXED  | review batch/2026-11-30    | TS-28   |
 | B-130 | S3  | etl            | `matches --refresh` with a time budget always started from the same players, so the lowest-ranked completed players were skipped on every run and their cursors aged                                                                                                   | FIXED  | review batch/2026-11-30    | TS-26   |
 | B-129 | S3  | etl            | Stored and external JSON (bootstrap champion catalog, player and profile cursors, GitHub releases response) was consumed through `as` casts instead of zod: damaged input crashed with raw errors or produced string-concatenated counters                             | FIXED  | review batch/2026-11-30    | TS-27   |
 | B-128 | S3  | etl            | `profile-sync` rewrote a failed profile's export (code, workflow comment and D-070 say it is kept), exported a failed first sync as a fresh empty profile, and a sync resumed over several runs stored the oldest chunk's game time as its cursor                      | FIXED  | review batch/2026-11-30    | TS-25   |
@@ -136,6 +137,15 @@ Review notes that predate the bug log live in [Review history](#review-history) 
 - Fix (commit/ticket): not fixed in the 2026-11-30 review batch (the files are the batch's instructions and are not edited). The owner removes `fable-instructions/` (or formats it) before pushing. Until then the batch gate is "no new failure compared with the baseline": typecheck, lint and tests green, and Prettier warns on these three files only.
 
 ## Fixed
+
+### B-131 — `item_state_scale` counted every purchase event — FIXED
+
+- Severity / Area: S3 / etl (`aggregate-items.ts` pass 1; engine `config.ts` `minStateMatches` doc; D-085)
+- Steps to reproduce: one stored match with 40 purchases in the `0-5` bucket; run `pnpm etl aggregate`.
+- Expected / Actual: expected no scale row (one match); actual a row built from 40 correlated samples, used for z-scores and published in `state-scale.json`. The header claimed one sample per team per match; the de-duplication variables were declared and voided. All values were held in arrays.
+- Environment: reproduced by unit tests (macOS, Node 26).
+- Suspected cause: unfinished de-duplication.
+- Fix (commit/ticket): pass 1 reads purchases ordered by match, keeps the first per (match, team, time bucket), accumulates running sums (no arrays), and compares the distinct-match count with `minStateMatches`; `sample_count` stores that count. Value 30 unchanged. Header, `minStateMatches` JSDoc, DATA_MODEL and a PROPOSED clarification under D-085 updated. Regression tests in `aggregate-items.test.ts`: "does not build a state scale from one match" and "builds the scale from one sample per team per match" (hand-computed sd). Owner follow-up: re-run `pnpm etl aggregate` and `export` (after the TS-14 refetch).
 
 ### B-130 — `--refresh` with a time budget always started from the same players — FIXED
 

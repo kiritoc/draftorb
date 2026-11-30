@@ -649,6 +649,63 @@ describe('aggregateItemBuilds undone purchases', () => {
   });
 });
 
+describe('item_state_scale samples (B-131)', () => {
+  const scaleRows = (db: ReturnType<typeof openDb>) =>
+    db.prepare('SELECT time_bucket, sample_count, gold_sd FROM item_state_scale').all() as Array<{
+      time_bucket: string;
+      sample_count: number;
+      gold_sd: number;
+    }>;
+
+  it('does not build a state scale from one match', async () => {
+    await withDbAsync(async (db, tagsPath) => {
+      seedGame(db, 'm1', {
+        events: Array.from({ length: 40 }, (_, i) => ({
+          ts: 1_000 + i * 1_000,
+          itemId: 2003,
+          teamGoldDiff: i * 10,
+        })),
+      });
+      await aggregateItemBuilds(db, {
+        tagsPath,
+        fetchFn: mockFetch(),
+        itemClasses: TEST_CLASSES,
+        config: AGG_CONFIG,
+      });
+      expect(scaleRows(db)).toEqual([]);
+    });
+  });
+
+  it('builds the scale from one sample per team per match', async () => {
+    await withDbAsync(async (db, tagsPath) => {
+      const diffs = Array.from({ length: 30 }, (_, i) => 100 * (i + 1));
+      diffs.forEach((d, i) => {
+        seedGame(db, `m${String(i).padStart(2, '0')}`, {
+          createdAt: i + 1,
+          events: [
+            { ts: 10_000, itemId: 2003, teamGoldDiff: d },
+            { ts: 20_000, itemId: 2003, teamGoldDiff: 99_999 }, // not the first: ignored
+            { ts: 15_000, puuid: 'p-enemy-0', itemId: 2003, teamGoldDiff: -d },
+          ],
+        });
+      });
+      await aggregateItemBuilds(db, {
+        tagsPath,
+        fetchFn: mockFetch(),
+        itemClasses: TEST_CLASSES,
+        config: AGG_CONFIG,
+      });
+      const samples = diffs.flatMap((d) => [d, -d]);
+      const mean = samples.reduce((a, b) => a + b, 0) / samples.length;
+      const sd = Math.sqrt(samples.reduce((a, b) => a + (b - mean) ** 2, 0) / samples.length);
+      const rows = scaleRows(db);
+      expect(rows).toHaveLength(1);
+      expect(rows[0]?.sample_count).toBe(30);
+      expect(rows[0]?.gold_sd).toBeCloseTo(sd, 6);
+    });
+  });
+});
+
 describe('aggregateItemBuilds sale undo', () => {
   it('restores the slot after a sale undo', async () => {
     await withDbAsync(async (db, tagsPath) => {

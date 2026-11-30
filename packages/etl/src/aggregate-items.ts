@@ -31,7 +31,8 @@
  *  - `state_bucket`: engine `stateBucket`; mode from ItemContextConfig
  *    (`stateBucketMode`), `timeNormalized` divides gold diff by the per-
  *    (patch,time_bucket) sd stored in `item_state_scale` (recomputed each
- *    run from the first purchase's team_gold_diff per team per match).
+ *    run from the first purchase's team_gold_diff per team per match per
+ *    time bucket; `sample_count` = distinct matches, B-131).
  *  - `profile_key`: enemy threat profile evaluated AT PURCHASE TIME —
  *    enemy KDA reconstructed from `kill_events` up to ts and enemy items
  *    from `ownedItemsAt`. Matches without kill_events yield 'unknown'.
@@ -310,40 +311,70 @@ export async function aggregateItemBuilds(
   const unclassified = new Set<number>();
 
   // --- Pass 1: item_state_scale (per patch, per time_bucket gold sd) ---
-  const scaleRows = new Map<string, Map<string, number[]>>();
+  // One sample per (match, team, time bucket): the team gold diff at that
+  // team's first purchase in the bucket. `sample_count` is the number of
+  // distinct matches, compared with `minStateMatches` (B-131, D-085).
+  interface ScaleAccum {
+    n: number;
+    sum: number;
+    sumSq: number;
+    matches: number;
+    lastMatch: string;
+  }
+  const scaleAccums = new Map<string, Map<string, ScaleAccum>>();
   const firstGold = db
     .prepare(
-      `SELECT m.patch AS patch, e.team_gold_diff AS gold, e.ts_ms AS ts
-       FROM item_events e JOIN matches m ON m.match_id = e.match_id
-       WHERE e.event_type = 'purchase'`,
+      `SELECT m.patch AS patch, e.match_id AS matchId, p.team_id AS teamId,
+              e.team_gold_diff AS gold, e.ts_ms AS ts
+       FROM item_events e
+       JOIN matches m ON m.match_id = e.match_id
+       JOIN participants p ON p.match_id = e.match_id AND p.puuid = e.puuid
+       WHERE e.event_type = 'purchase'
+       ORDER BY e.match_id, e.ts_ms, e.participant_id, e.seq`,
     )
-    .iterate() as IterableIterator<{ patch: string; gold: number; ts: number }>;
+    .iterate() as IterableIterator<{
+    patch: string;
+    matchId: string;
+    teamId: number;
+    gold: number;
+    ts: number;
+  }>;
   const seenTeamBucket = new Set<string>();
+  let currentMatch = '';
   for (const row of firstGold) {
+    if (row.matchId !== currentMatch) {
+      currentMatch = row.matchId;
+      seenTeamBucket.clear();
+    }
     const bucket = itemTimeBucket(row.ts / 1000, itemConfig);
-    const key = `${row.patch}|${bucket}`;
-    // One sample per (match implied by row order) — approximate with per-row;
-    // dedupe identical (patch,bucket) consecutive rows is unnecessary for sd.
-    const patchMap = scaleRows.get(row.patch) ?? new Map<string, number[]>();
-    const list = patchMap.get(bucket) ?? [];
-    list.push(row.gold);
-    patchMap.set(bucket, list);
-    scaleRows.set(row.patch, patchMap);
-    void key;
-    void seenTeamBucket;
+    const teamKey = `${row.teamId}|${bucket}`;
+    if (seenTeamBucket.has(teamKey)) continue;
+    seenTeamBucket.add(teamKey);
+    const patchMap = scaleAccums.get(row.patch) ?? new Map<string, ScaleAccum>();
+    scaleAccums.set(row.patch, patchMap);
+    const acc = patchMap.get(bucket) ?? { n: 0, sum: 0, sumSq: 0, matches: 0, lastMatch: '' };
+    patchMap.set(bucket, acc);
+    acc.n += 1;
+    acc.sum += row.gold;
+    acc.sumSq += row.gold * row.gold;
+    if (acc.lastMatch !== row.matchId) {
+      acc.matches += 1;
+      acc.lastMatch = row.matchId;
+    }
   }
   const scaleTable = new Map<string, Map<string, ScaleEntry>>();
   const scaleOut: Array<{ patch: string; timeBucket: string; count: number; sd: number }> = [];
-  for (const [patch, buckets] of scaleRows) {
+  for (const [patch, buckets] of scaleAccums) {
     const patchScale = new Map<string, ScaleEntry>();
-    for (const [bucket, values] of buckets) {
-      if (values.length < itemConfig.minStateMatches) continue;
-      const mean = values.reduce((a, b) => a + b, 0) / values.length;
-      const variance = values.reduce((a, b) => a + (b - mean) * (b - mean), 0) / values.length;
+    for (const [bucket, acc] of buckets) {
+      if (acc.matches < itemConfig.minStateMatches) continue;
+      const mean = acc.sum / acc.n;
+      // Population variance from running sums; clamp float noise below 0.
+      const variance = Math.max(0, acc.sumSq / acc.n - mean * mean);
       const sd = Math.sqrt(variance);
       if (sd <= 0) continue;
-      patchScale.set(bucket, { count: values.length, sd });
-      scaleOut.push({ patch, timeBucket: bucket, count: values.length, sd });
+      patchScale.set(bucket, { count: acc.matches, sd });
+      scaleOut.push({ patch, timeBucket: bucket, count: acc.matches, sd });
     }
     scaleTable.set(patch, patchScale);
   }

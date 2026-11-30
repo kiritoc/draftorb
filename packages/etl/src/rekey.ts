@@ -10,7 +10,9 @@
  * pairs each stored participant row with the same participant in the fresh
  * payload via a stat fingerprint (team, champion, kills, deaths, assists),
  * producing an old-puuid -> new-puuid map. The map is then applied to
- * `participants`, `players` and the `match-ingest:` cursors in `ingest_state`.
+ * `participants`, `item_events`, `match_participant_ids`,
+ * `participant_starters`, `participant_challenges`, `players` and the
+ * `match-ingest:` cursors in `ingest_state`.
  */
 
 import type Database from 'better-sqlite3';
@@ -227,6 +229,13 @@ export async function rekeyPuuids(
     const updateItemEvent = db.prepare(
       'UPDATE item_events SET puuid = ? WHERE match_id = ? AND puuid = ?',
     );
+    // Timeline-era tables keyed by puuid (B-105): aggregation joins
+    // participants to match_participant_ids by puuid.
+    const updateTimelineTables = [
+      'match_participant_ids',
+      'participant_starters',
+      'participant_challenges',
+    ].map((table) => db.prepare(`UPDATE ${table} SET puuid = ? WHERE match_id = ? AND puuid = ?`));
     for (const [matchId, pairs] of matchPairs) {
       for (const pair of pairs) {
         if (pair.oldPuuid === pair.newPuuid) continue;
@@ -234,6 +243,9 @@ export async function rekeyPuuids(
           stats.participantsRekeyed += 1;
         }
         updateItemEvent.run(pair.newPuuid, matchId, pair.oldPuuid);
+        for (const update of updateTimelineTables) {
+          update.run(pair.newPuuid, matchId, pair.oldPuuid);
+        }
       }
     }
 

@@ -6,6 +6,7 @@ Severity: S1 blocker, S2 major, S3 minor, S4 cosmetic. Status: OPEN, INVESTIGATI
 
 | ID    | Sev | Area           | Title                                                                                                                                                                                                                                                                  | Status | Found by/date              | Ticket  |
 | ----- | --- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | -------------------------- | ------- |
+| B-105 | S2  | etl            | `rekey` did not remap `match_participant_ids`, `participant_starters` and `participant_challenges`, so after a key change item builds and starter bundles silently shrank to matches timelined after the rekey                                                         | FIXED  | review batch/2026-11-30    | TS-07   |
 | B-104 | S2  | etl            | Item-build aggregation counted undone purchases (a purchase reverted by `ITEM_UNDO` kept its `item_build` row) and a re-bought item counted one game twice                                                                                                             | OPEN   | review batch/2026-11-30    | TS-12   |
 | B-103 | S2  | etl+engine     | Sale-undo timeline events (`ITEM_UNDO` with `beforeId = 0`) were dropped at extraction, and both undo replays removed `item_id` first, under-counting a restored item when two copies were owned                                                                       | FIXED  | review batch/2026-11-30    | TS-13   |
 | B-102 | S2  | etl            | `loadItemClasses()` swallowed every read/parse failure of the item classes files, so a broken `data/item-classes.generated.json` silently classified every purchase as `component` and emptied the item builds                                                         | FIXED  | review batch/2026-11-30    | TS-15   |
@@ -109,6 +110,15 @@ Review notes that predate the bug log live in [Review history](#review-history) 
 - Fix (commit/ticket): not fixed in the 2026-11-30 review batch (the files are the batch's instructions and are not edited). The owner removes `fable-instructions/` (or formats it) before pushing. Until then the batch gate is "no new failure compared with the baseline": typecheck, lint and tests green, and Prettier warns on these three files only.
 
 ## Fixed
+
+### B-105 — `rekey` did not remap the timeline-era puuid tables — FIXED
+
+- Severity / Area: S2 / etl (`rekey.ts` `rekeyPuuids` apply transaction; D-060)
+- Steps to reproduce: change `RIOT_API_KEY`, run `pnpm etl rekey`, then `pnpm etl aggregate`.
+- Expected / Actual: expected item builds and starter bundles from every timelined match; actual `aggregateItemBuilds` joins `participants` to `match_participant_ids` by puuid, the join missed for every match timelined before the rekey, and those participants were skipped without a message (`extractor_runs` still marks the matches done, so nothing is refetched).
+- Environment: code path; reproduced by the new unit test (macOS, Node 26).
+- Suspected cause: the three tables were added after D-060 and never added to the rekey.
+- Fix (commit/ticket): the apply transaction updates `match_participant_ids`, `participant_starters` and `participant_challenges` with the same per-match old->new pairs as `participants`/`item_events` (plain `UPDATE`, no `OR REPLACE`). D-060 has an Update line; the module header lists the tables. Regression test: `rekey.test.ts` "remaps match_participant_ids, participant_starters and participant_challenges". The optional reader-side fallback is its own work item.
 
 ### B-103 — Sale-undo events were dropped at extraction — FIXED
 

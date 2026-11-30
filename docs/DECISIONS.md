@@ -635,6 +635,8 @@ Note: back up the DB (or run on a copy) and use --dry-run first. After an API ke
 
 Update (2026-11-30, B-093): stale `players` rows and `match-ingest:` cursors are deleted only after a complete scan (no `--limit`, no failed match fetch); otherwise they are kept and counted in the log. A rejected API key (`RiotAuthError`) aborts the run before any write.
 
+Update (2026-11-30, B-105): the mapping is also applied to the timeline-era tables `match_participant_ids`, `participant_starters` and `participant_challenges`, in the same transaction.
+
 Owner decision 2026-11-07.
 
 Owner decision 2026-11-08.

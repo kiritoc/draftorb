@@ -332,6 +332,44 @@ describe('rekeyPuuids', () => {
     db.close();
   });
 
+  it('remaps match_participant_ids, participant_starters and participant_challenges', async () => {
+    const db = openDb(':memory:');
+    migrate(db);
+    const match = makeMatch('EUW1_1');
+    const newIds = newPuuidsFor(match, 'new');
+    const fresh = makeMatch('EUW1_1', {
+      participants: match.info.participants.map((_, i) => ({ puuid: newIds[i] })),
+    });
+    const stored = storedRowsFor(match, []);
+    insertStoredMatch(db, 'EUW1_1', stored, rolesFor(match));
+    const oldPuuid = first(stored).puuid;
+    db.prepare(
+      'INSERT INTO match_participant_ids (match_id, participant_id, puuid) VALUES (?, 1, ?)',
+    ).run('EUW1_1', oldPuuid);
+    db.prepare(
+      `INSERT INTO participant_starters (match_id, participant_id, puuid, bundle_json)
+       VALUES (?, 1, ?, '["1055:1"]')`,
+    ).run('EUW1_1', oldPuuid);
+    db.prepare(
+      `INSERT INTO participant_challenges (match_id, puuid, participant_id, challenges_json)
+       VALUES (?, ?, 1, '{}')`,
+    ).run('EUW1_1', oldPuuid);
+
+    await rekeyPuuids(db, mockClient({ EUW1_1: fresh }), { log: () => undefined });
+
+    for (const table of [
+      'match_participant_ids',
+      'participant_starters',
+      'participant_challenges',
+    ]) {
+      const row = db.prepare(`SELECT puuid FROM ${table} WHERE match_id = ?`).get('EUW1_1') as {
+        puuid: string;
+      };
+      expect(row.puuid, table).toBe(first(newIds));
+    }
+    db.close();
+  });
+
   it('is idempotent: a second run maps puuids onto themselves', async () => {
     const db = openDb(':memory:');
     migrate(db);

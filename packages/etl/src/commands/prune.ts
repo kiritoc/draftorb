@@ -58,6 +58,14 @@ async function runPrune(args: string[]): Promise<void> {
           `${result.keepPatches} of ${result.latestPatchIndex} patches).`,
       );
     }
+    const orphans = (result.orphanChallenges ?? 0) + (result.orphanSnapshots ?? 0);
+    if (orphans > 0) {
+      log.info(
+        `${dryRun ? 'Would remove' : 'Removed'} ${result.orphanChallenges ?? 0} orphan ` +
+          `participant_challenges row(s) and ${result.orphanSnapshots ?? 0} orphan ` +
+          'lane_snapshots row(s) (no matches row).',
+      );
+    }
     if (result.skippedUnknownPatch > 0) {
       log.info(
         `${result.skippedUnknownPatch} match(es) skipped: patch label missing from the patches table.`,

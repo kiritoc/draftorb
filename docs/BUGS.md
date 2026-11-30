@@ -6,6 +6,7 @@ Severity: S1 blocker, S2 major, S3 minor, S4 cosmetic. Status: OPEN, INVESTIGATI
 
 | ID    | Sev | Area           | Title                                                                                                                                                                                                                                                                  | Status | Found by/date              | Ticket  |
 | ----- | --- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | -------------------------- | ------- |
+| B-107 | S3  | etl            | `prune` (and the `matches` reject paths) left orphan rows with puuids in `participant_challenges` and `lane_snapshots`, which have no FK cascade to `matches`                                                                                                          | FIXED  | review batch/2026-11-30    | TS-06   |
 | B-106 | S3  | etl            | Item-build aggregation resolved timeline participant ids only through `match_participant_ids`, so a database rekeyed before B-105 kept losing item builds and starter bundles without a message                                                                        | FIXED  | review batch/2026-11-30    | TS-07   |
 | B-105 | S2  | etl            | `rekey` did not remap `match_participant_ids`, `participant_starters` and `participant_challenges`, so after a key change item builds and starter bundles silently shrank to matches timelined after the rekey                                                         | FIXED  | review batch/2026-11-30    | TS-07   |
 | B-104 | S2  | etl            | Item-build aggregation counted undone purchases (a purchase reverted by `ITEM_UNDO` kept its `item_build` row) and a re-bought item counted one game twice                                                                                                             | OPEN   | review batch/2026-11-30    | TS-12   |
@@ -111,6 +112,15 @@ Review notes that predate the bug log live in [Review history](#review-history) 
 - Fix (commit/ticket): not fixed in the 2026-11-30 review batch (the files are the batch's instructions and are not edited). The owner removes `fable-instructions/` (or formats it) before pushing. Until then the batch gate is "no new failure compared with the baseline": typecheck, lint and tests green, and Prettier warns on these three files only.
 
 ## Fixed
+
+### B-107 — `prune` left orphan rows in `participant_challenges` and `lane_snapshots` — FIXED
+
+- Severity / Area: S3 / etl (`prune.ts` `pruneMatches`, `matches-process.ts` reject paths, `matches-persist.ts`; D-122)
+- Steps to reproduce: store matches with challenges and lane snapshots, run `pnpm etl prune` past their patch.
+- Expected / Actual: expected every raw row of a pruned match gone (D-122 bounds the puuid surface with the retention window); actual only tables with `ON DELETE CASCADE` were cleaned, so challenges JSON (10 puuid rows per match) and snapshots stayed forever. The same happened when `matches` rejected a repaired incomplete match.
+- Environment: code path; reproduced by the new unit tests (macOS, Node 26).
+- Suspected cause: migrations 019/020 created the two tables without a foreign key.
+- Fix (commit/ticket): `pruneMatches` deletes both tables' rows for each pruned match inside the prune transaction and sweeps orphan rows (no `matches` row) on every run, even when nothing is prunable (`--dry-run` only counts them); new optional `PruneResult` fields `orphanChallenges`/`orphanSnapshots`, logged by `commands/prune.ts`. The two reject paths of `processMatch` delete both tables' rows with the match (new `deleteLaneSnapshots` statement). No migration. D-122 Update (class B approval) and `docs/DATA_MODEL.md` updated. Regression tests: `prune.test.ts` (extended cutoff test, new "sweeps pre-existing orphan rows even when nothing is prunable"), `matches.test.ts` "rejecting a repaired incomplete match removes its challenges and snapshot rows". Owner follow-up: the next `prune` removes existing orphans.
 
 ### B-106 — Item-build aggregation had no participant-id fallback for stale `match_participant_ids` — FIXED
 

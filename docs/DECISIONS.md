@@ -1399,6 +1399,8 @@ Retention/prune plan for the raw timeline tables (`item_events`, `kill_events`, 
 - VACUUM needs up to 2× free space on the runner; schedule compaction inside the existing time budgets.
 - Follow-up (not in this PR): wire `pnpm etl check-state-private` into a scheduled workflow using the state-repo token already present in `etl.yml`, so the private-repo guarantee is enforced automatically.
 
+Update (2026-11-30, B-107) — ACCEPTED (owner, 2026-11-30): `pnpm etl prune` (already scheduled, and already cascading into `item_events`, `kill_events`, `participant_starters` and the other FK tables) also deletes the `participant_challenges` and `lane_snapshots` rows of each pruned match, and sweeps orphan rows of those two tables (no `matches` row) on every non-dry run; `--dry-run` only counts them. The reject paths of `matches` delete them with the match. No schema migration: the two tables keep no foreign key. Owner answer (translated from French): "Entire scope." Approved as part of the full review scope on 2026-11-30; the text of this entry was not individually reviewed by the owner.
+
 ### D-123 — Public aggregates host: rolling `data-latest` release on the main repo — ACCEPTED (owner, 2026-11-25, BL-004)
 
 D-111 delegated the host choice to this ticket. Accepted contents (confirmed at PR #140 review):

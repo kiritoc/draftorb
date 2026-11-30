@@ -46,6 +46,7 @@ CREATE TABLE kill_events (    -- CHAMPION_KILL facts (D-084)
   PRIMARY KEY (match_id, seq)
 );
 CREATE TABLE match_participant_ids (match_id TEXT NOT NULL, participant_id INTEGER NOT NULL, puuid TEXT NOT NULL, PRIMARY KEY (match_id, participant_id));
+-- lane_snapshots and participant_challenges have no FK to matches: `prune` and the `matches` reject paths delete their rows explicitly, and `prune` sweeps orphans (B-107, D-122 Update)
 CREATE TABLE lane_snapshots (   -- per-participant stats at minutes 5/10/15/20/25 (T-122)
   match_id TEXT NOT NULL, participant_id INTEGER NOT NULL, minute INTEGER NOT NULL,
   ts_ms INTEGER NOT NULL, position TEXT, level INTEGER, gold INTEGER, xp INTEGER, cs INTEGER,

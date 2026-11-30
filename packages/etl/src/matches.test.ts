@@ -733,6 +733,42 @@ describe('match ingestion', () => {
     db.close();
   });
 
+  it('rejecting a repaired incomplete match removes its challenges and snapshot rows', async () => {
+    const db = openDb(':memory:');
+    migrate(db);
+    seedMatchPatches(db);
+    seedPlayer(db, 'p-alpha', 8);
+    db.prepare(
+      `INSERT INTO matches (match_id, platform, patch, queue_id, duration, created_at,
+        avg_rank_score, rank_known_count)
+       VALUES ('EUW1_PART', 'euw1', '16.21', 420, 1800, 1, 6.5, 1)`,
+    ).run();
+    db.prepare(
+      `INSERT INTO participant_challenges (match_id, puuid, participant_id, challenges_json)
+       VALUES ('EUW1_PART', 'x', 1, '{}')`,
+    ).run();
+    db.prepare(
+      `INSERT INTO lane_snapshots (match_id, participant_id, minute, ts_ms, gold)
+       VALUES ('EUW1_PART', 1, 10, 600000, 3000)`,
+    ).run();
+    const client = mockClient({ 'p-alpha': ['EUW1_PART'] }, {});
+    client.getMatch.mockImplementation(async () => {
+      throw new RiotApiError('Not found', 404, 'url');
+    });
+
+    await ingestMatches({ platform: PLATFORM, sincePatch: '16.19', db, client });
+
+    for (const table of ['matches', 'participant_challenges', 'lane_snapshots']) {
+      const n = (
+        db.prepare(`SELECT COUNT(*) AS n FROM ${table} WHERE match_id = 'EUW1_PART'`).get() as {
+          n: number;
+        }
+      ).n;
+      expect(n, table).toBe(0);
+    }
+    db.close();
+  });
+
   it('awaits the unenriched-match reprocess pass before returning (B-044)', async () => {
     const db = openDb(':memory:');
     migrate(db);

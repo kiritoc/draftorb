@@ -35,6 +35,28 @@ export interface PruneResult {
   matchesPruned: number;
   /** Tombstones actually written (0 on dry-run). */
   tombstonesWritten: number;
+  /**
+   * `participant_challenges` / `lane_snapshots` rows whose match no longer
+   * exists (no FK cascade on these tables, B-107): deleted by the sweep, or
+   * only counted on dry-run.
+   */
+  orphanChallenges?: number;
+  orphanSnapshots?: number;
+}
+
+/** Raw tables without `ON DELETE CASCADE` to `matches`; prune deletes them explicitly. */
+const NO_CASCADE_TABLES = ['participant_challenges', 'lane_snapshots'] as const;
+
+/** Counts (dry-run) or deletes orphan rows of the tables without a FK. */
+function sweepOrphans(db: Database.Database, dryRun: boolean): [number, number] {
+  const counts = NO_CASCADE_TABLES.map((table) => {
+    const where = `WHERE match_id NOT IN (SELECT match_id FROM matches)`;
+    if (dryRun) {
+      return (db.prepare(`SELECT COUNT(*) AS n FROM ${table} ${where}`).get() as { n: number }).n;
+    }
+    return db.prepare(`DELETE FROM ${table} ${where}`).run().changes;
+  });
+  return [counts[0] ?? 0, counts[1] ?? 0];
 }
 
 interface PrunableMatch {
@@ -85,11 +107,14 @@ export function pruneMatches(db: Database.Database, options: PruneOptions = {}):
     )
     .get() as { n: number };
 
+  const [orphanChallenges, orphanSnapshots] = sweepOrphans(db, dryRun);
   const result: PruneResult = {
     ...empty,
     cutoffPatchIndex: cutoff,
     candidates: rows.length,
     skippedUnknownPatch: unresolvable.n,
+    orphanChallenges,
+    orphanSnapshots,
   };
   if (dryRun || rows.length === 0) return result;
 
@@ -102,11 +127,15 @@ export function pruneMatches(db: Database.Database, options: PruneOptions = {}):
        checked_at = excluded.checked_at`,
   );
   const deleteMatch = db.prepare('DELETE FROM matches WHERE match_id = ?');
+  const deleteNoCascade = NO_CASCADE_TABLES.map((table) =>
+    db.prepare(`DELETE FROM ${table} WHERE match_id = ?`),
+  );
   const checkedAt = Date.now();
 
   const write = db.transaction(() => {
     for (const row of rows) {
       upsertTombstone.run(row.match_id, row.patch, checkedAt);
+      for (const stmt of deleteNoCascade) stmt.run(row.match_id);
       deleteMatch.run(row.match_id);
     }
   });

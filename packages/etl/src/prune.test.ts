@@ -35,6 +35,28 @@ function insertItemEvent(db: ReturnType<typeof openDb>, matchId: string): void {
   ).run(matchId);
 }
 
+function insertSideRows(db: ReturnType<typeof openDb>, matchId: string): void {
+  db.prepare(
+    `INSERT INTO participant_challenges (match_id, puuid, participant_id, challenges_json)
+     VALUES (?, 'p-1', 1, '{}')`,
+  ).run(matchId);
+  db.prepare(
+    `INSERT INTO lane_snapshots (match_id, participant_id, minute, ts_ms, gold)
+     VALUES (?, 1, 10, 600000, 3000)`,
+  ).run(matchId);
+}
+
+function sideRows(db: ReturnType<typeof openDb>, matchId: string): number[] {
+  return ['participant_challenges', 'lane_snapshots'].map(
+    (table) =>
+      (
+        db.prepare(`SELECT COUNT(*) AS n FROM ${table} WHERE match_id = ?`).get(matchId) as {
+          n: number;
+        }
+      ).n,
+  );
+}
+
 function matchIds(db: ReturnType<typeof openDb>): string[] {
   return (
     db.prepare('SELECT match_id FROM matches ORDER BY match_id').all() as {
@@ -54,9 +76,15 @@ describe('pruneMatches', () => {
     insertMatch(db, 'EUW1_PRUNED', '16.10');
     insertParticipant(db, 'EUW1_PRUNED');
     insertItemEvent(db, 'EUW1_PRUNED');
+    insertSideRows(db, 'EUW1_PRUNED');
+    insertSideRows(db, 'EUW1_KEPT');
     insertMatch(db, 'EUW1_UNKNOWN', '15.1'); // label absent from patches: kept
 
     const result = pruneMatches(db);
+
+    // No FK on these two tables: prune deletes them explicitly (B-107).
+    expect(sideRows(db, 'EUW1_PRUNED')).toEqual([0, 0]);
+    expect(sideRows(db, 'EUW1_KEPT')).toEqual([1, 1]);
 
     expect(result).toMatchObject({
       dryRun: false,
@@ -79,6 +107,25 @@ describe('pruneMatches', () => {
       .prepare('SELECT reason, patch FROM match_rejects WHERE match_id = ?')
       .get('EUW1_PRUNED') as { reason: string; patch: string };
     expect(tombstone).toEqual({ reason: 'pruned', patch: '16.10' });
+    db.close();
+  });
+
+  it('sweeps pre-existing orphan rows even when nothing is prunable', () => {
+    const db = openDb(':memory:');
+    migrate(db);
+    seedPatches(db, PATCH_LABELS);
+    insertMatch(db, 'EUW1_KEPT', '16.30');
+    insertSideRows(db, 'EUW1_KEPT');
+    insertSideRows(db, 'EUW1_GONE'); // no matches row
+
+    const dry = pruneMatches(db, { dryRun: true });
+    expect(dry).toMatchObject({ orphanChallenges: 1, orphanSnapshots: 1 });
+    expect(sideRows(db, 'EUW1_GONE')).toEqual([1, 1]);
+
+    const result = pruneMatches(db);
+    expect(result).toMatchObject({ candidates: 0, orphanChallenges: 1, orphanSnapshots: 1 });
+    expect(sideRows(db, 'EUW1_GONE')).toEqual([0, 0]);
+    expect(sideRows(db, 'EUW1_KEPT')).toEqual([1, 1]);
     db.close();
   });
 

@@ -6,6 +6,7 @@ Severity: S1 blocker, S2 major, S3 minor, S4 cosmetic. Status: OPEN, INVESTIGATI
 
 | ID    | Sev | Area           | Title                                                                                                                                                                                                                                                                  | Status | Found by/date              | Ticket  |
 | ----- | --- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | -------------------------- | ------- |
+| B-104 | S2  | etl            | Item-build aggregation counted undone purchases (a purchase reverted by `ITEM_UNDO` kept its `item_build` row) and a re-bought item counted one game twice                                                                                                             | FIXED  | review batch/2026-11-30    | TS-12   |
 | B-119 | S2  | etl            | `CONTROL_WARD_ITEM_IDS` held the Stealth Ward trinket (3340) instead of Control Ward (2055), so the SUPPORT role-quest slot aggregated trinket pickups and ignored real Control Ward purchases                                                                         | FIXED  | review batch/2026-11-30    | TS-11   |
 | B-118 | S2  | engine         | Runes, summoner spells and starter bundles judged evidence only at a pick's narrowest sighting, so picks thin in a narrow context but well evidenced one level broader were labelled insufficient and ranked below rare broad picks                                    | FIXED  | review batch/2026-11-30    | TS-17   |
 | B-117 | S2  | desktop        | LCU auto-fill never reset between champ-select sessions: after a dodge or between games the previous lobby's picks and bans stayed and the new lobby's bans were dropped at the 10-ban cap                                                                             | FIXED  | review batch/2026-11-30    | TS-22   |
@@ -21,7 +22,6 @@ Severity: S1 blocker, S2 major, S3 minor, S4 cosmetic. Status: OPEN, INVESTIGATI
 | B-107 | S3  | etl            | `prune` (and the `matches` reject paths) left orphan rows with puuids in `participant_challenges` and `lane_snapshots`, which have no FK cascade to `matches`                                                                                                          | FIXED  | review batch/2026-11-30    | TS-06   |
 | B-106 | S3  | etl            | Item-build aggregation resolved timeline participant ids only through `match_participant_ids`, so a database rekeyed before B-105 kept losing item builds and starter bundles without a message                                                                        | FIXED  | review batch/2026-11-30    | TS-07   |
 | B-105 | S2  | etl            | `rekey` did not remap `match_participant_ids`, `participant_starters` and `participant_challenges`, so after a key change item builds and starter bundles silently shrank to matches timelined after the rekey                                                         | FIXED  | review batch/2026-11-30    | TS-07   |
-| B-104 | S2  | etl            | Item-build aggregation counted undone purchases (a purchase reverted by `ITEM_UNDO` kept its `item_build` row) and a re-bought item counted one game twice                                                                                                             | OPEN   | review batch/2026-11-30    | TS-12   |
 | B-103 | S2  | etl+engine     | Sale-undo timeline events (`ITEM_UNDO` with `beforeId = 0`) were dropped at extraction, and both undo replays removed `item_id` first, under-counting a restored item when two copies were owned                                                                       | FIXED  | review batch/2026-11-30    | TS-13   |
 | B-102 | S2  | etl            | `loadItemClasses()` swallowed every read/parse failure of the item classes files, so a broken `data/item-classes.generated.json` silently classified every purchase as `component` and emptied the item builds                                                         | FIXED  | review batch/2026-11-30    | TS-15   |
 | B-101 | S2  | etl            | The unenriched-match retry pass of `matches` ignored `--time-budget`, `--call-budget` and an early stop, had no failure limit, and counted `RiotAuthError` as an ordinary enrichment failure                                                                           | FIXED  | review batch/2026-11-30    | TS-04   |
@@ -85,15 +85,6 @@ Review notes that predate the bug log live in [Review history](#review-history) 
 
 ## Open (details)
 
-### B-104 — Undone purchases still counted, and a re-buy counted one game twice — OPEN
-
-- Severity / Area: S2 / etl (`aggregate-items.ts` replay in `processMatch`; review finding TS-12, undo half)
-- Steps to reproduce: events purchase 9002 at 30 s, `undo` (beforeId 9002) at 31 s, purchase 9001 at 40 s; run `pnpm etl aggregate`.
-- Expected / Actual: expected only 9001 at slot 1 (the file header says undo nets out via replay); actual both 9002 and 9001 got slot-1 rows, so misclicks inflated pick shares and win-rate samples of items the player did not keep.
-- Environment: code path; reproduced by the new unit test (macOS, Node 26).
-- Suspected cause: rows were accumulated at each purchase and never retracted; an undo only decremented the `owned` counter.
-- Fix, undo half (commit `fix(etl): retract item-build rows of undone purchases`): rows are buffered per participant during the replay (live purchase count per row key plus the row key of every purchase per item id); an undo with a `before_id` retracts the latest purchase of that item, and an undone `path` purchase is removed from `seenPath` so a re-buy is counted. After the replay every live purchase is accumulated once (per-purchase semantics of D-145 unchanged in this commit). Slot arithmetic, key format and the D-102 cap are unchanged. File header and `docs/DATA_MODEL.md` updated. Regression tests in `aggregate-items.test.ts`: "does not count a purchase that was undone" and the guard "counts a re-bought jungle path item after its purchase was undone". Re-buy half (one game counted twice per context key): pending, separate commit under this id (approved by the owner on 2026-11-30, amends D-145). Owner follow-up: re-aggregation and re-export.
-
 ### B-098 — Lockfile process probe may mis-decode a non-ASCII install path — OPEN
 
 - Severity / Area: S3 / desktop (`apps/desktop/src-tauri/src/lcu.rs` `lockfile_from_process` / `lockfile_next_to_exe`; review finding F-02, defect 3)
@@ -124,6 +115,16 @@ Review notes that predate the bug log live in [Review history](#review-history) 
 - Fix (commit/ticket): not fixed in the 2026-11-30 review batch (the files are the batch's instructions and are not edited). The owner removes `fable-instructions/` (or formats it) before pushing. Until then the batch gate is "no new failure compared with the baseline": typecheck, lint and tests green, and Prettier warns on these three files only.
 
 ## Fixed
+
+### B-104 — Undone purchases still counted, and a re-buy counted one game twice — FIXED
+
+- Severity / Area: S2 / etl (`aggregate-items.ts` replay in `processMatch`; review finding TS-12)
+- Steps to reproduce: (undo) events purchase 9002 at 30 s, `undo` (beforeId 9002) at 31 s, purchase 9001 at 40 s; (re-buy) purchase, sell and re-buy 9001 in one time bucket; run `pnpm etl aggregate`.
+- Expected / Actual: expected only 9001 at slot 1 and one game counted once; actual the undone 9002 kept a slot-1 row (misclicks inflated pick shares and win-rate samples), and the re-buy gave `gamesW = 2w`, `gamesW2 = 2w²` (`n_eff = 2` from one game).
+- Environment: code path; reproduced by unit tests (macOS, Node 26).
+- Suspected cause: rows were accumulated at each purchase and never retracted; per-purchase counting (D-145 items 2 and 3).
+- Fix, undo half (commit `fix(etl): retract item-build rows of undone purchases`): rows are buffered per participant during the replay; an undo with a `before_id` retracts the latest purchase of that item (an undone path item can be counted again). Regression tests: "does not count a purchase that was undone", guard "counts a re-bought jungle path item after its purchase was undone".
+- Fix, re-buy half (commit `fix(etl): count a re-bought item once per game in item builds`; approved by the owner on 2026-11-30, new D-149 amends D-145 items 2 and 3): each row key is accumulated at most once per participant per game; SUPPORT control wards in the quest slot keep per-purchase counting. Regression tests: the extended "nets undo/sold/destroyed and ignores non-item classes" (re-buy weight equals a single purchase) and the guard "counts every SUPPORT control-ward purchase in the quest slot (D-149 exemption)". `docs/DATA_MODEL.md` and the file header updated. Owner follow-up: re-run `pnpm etl aggregate` and `export`.
 
 ### B-119 — `CONTROL_WARD_ITEM_IDS` held the trinket (3340), not Control Ward (2055) — FIXED
 

@@ -302,6 +302,11 @@ describe('aggregateItemBuilds', () => {
       // slot0 starter + one completed (9001) at slot1; 9002 undo never counts.
       expect(itemRows.map((r) => r.itemId).sort()).toEqual([3865, 9001]);
       expect(findRow(rows, (r) => r.itemId === 9002)).toBeUndefined();
+      // B-104 re-buy: the sold-then-rebought 9001 counts this game once, with
+      // the same weight as the single starter purchase.
+      const starter = findRow(rows, (r) => r.itemId === 3865);
+      const rebuy = findRow(rows, (r) => r.itemId === 9001);
+      expect(rebuy?.gamesW).toBeCloseTo(starter?.gamesW ?? -1, 12);
     });
   });
 
@@ -549,6 +554,27 @@ describe('aggregateItemBuilds', () => {
       });
       // The ally ADC purchase of the same ward item produced no row at all.
       expect(rows.filter((r) => r.itemId === 2055)).toHaveLength(1);
+    });
+  });
+
+  it('counts every SUPPORT control-ward purchase in the quest slot (D-149 exemption)', async () => {
+    await withDbAsync(async (db, tagsPath) => {
+      seedGame(db, 'm1', {
+        events: [
+          { ts: 10_000, itemId: 3865 },
+          { ts: 20_000, itemId: 2055 },
+          { ts: 30_000, itemId: 2055 },
+        ],
+      });
+      const rows = await aggregateItemBuilds(db, {
+        tagsPath,
+        fetchFn: mockFetch(),
+        itemClasses: TEST_CLASSES,
+        config: AGG_CONFIG,
+      });
+      const starter = findRow(rows, (r) => r.itemId === 3865);
+      const ward = findRow(rows, (r) => r.itemId === 2055);
+      expect(ward?.gamesW).toBeCloseTo(2 * (starter?.gamesW ?? -1), 12);
     });
   });
 

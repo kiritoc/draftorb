@@ -1736,3 +1736,10 @@ Open point (PROPOSED, gap no decision covers; assumption used): after "Confirm d
 - Caveat: the BL-043a audit measured item 3340 only. The SUPPORT purchase volume of item 2055 in `item_events` has not been measured (the local database is empty, B-090); the slot should not be called "best-covered" until it is.
 - Consequences: no migration; `pnpm etl aggregate` and `pnpm etl export` must be re-run, and exported `roles/SUPPORT/builds/*.json` quest-slot contexts change. `participant_starters` bundles are unaffected (`3340:1` is a true raw fact). A dated correction note was added to `docs/reports/role-quest-data-audit.md`.
 - Owner answer to "yes or no on TS-11, ..." (translated from French): "EVERYTHING."
+
+### D-149 — Item builds count a row key at most once per game (SUPPORT quest slot excepted) — ACCEPTED (owner, 2026-11-30)
+
+- Context: D-145 items 2 and 3 describe per-purchase semantics ("every purchase event is a proven fact"). In `aggregate-items` a player who buys, sells and re-buys the same item in one context contributed the game twice to that `item_build` row (`gamesW = 2w`, `gamesW2 = 2w²`, so `n_eff = 2` from one game). Review finding TS-12 (re-buy half), bug B-104.
+- Decision: amends D-145 items 2 and 3: within one participant's game, each `item_build` row key (champion, role, slot, time bucket, state bucket, profile, lane key, decision kind, item) is accumulated at most once, however many live purchases map to it. Exception kept as the finding recommends: SUPPORT control wards in the role-quest slot (slot 7, D-145 item 3, D-148) keep per-purchase counting (up to 2 charges in game). Undone purchases contribute nothing (B-104 undo half). Slot arithmetic, key format and the D-102 cap are unchanged.
+- Consequences: no migration; `pnpm etl aggregate` and `pnpm etl export` must be re-run.
+- Owner answer to "yes or no on ... the re-buy half of TS-12 ..." (translated from French): "EVERYTHING."

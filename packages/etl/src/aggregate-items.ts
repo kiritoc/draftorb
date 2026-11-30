@@ -23,7 +23,8 @@
  *  - `undo`/`sold`/`destroyed` net out via replay and never appear directly.
  *    Rows are buffered per participant until the replay ends: an `undo`
  *    retracts the row of the purchase it reverts (B-104), so a misclick that
- *    was undone contributes nothing.
+ *    was undone contributes nothing, and a row key counts at most once per
+ *    game (D-149; SUPPORT control wards in the quest slot excepted).
  *
  * Context columns:
  *  - `time_bucket`: engine `itemTimeBucket` over ts_ms/1000.
@@ -581,7 +582,10 @@ export async function aggregateItemBuilds(
       // Rows of this participant, buffered so an undo can retract them
       // (B-104): live purchase count per row key, plus the row key (or null
       // for a purchase that emitted nothing) of each purchase per item id.
-      const live = new Map<string, { n: number; create: () => ItemBuildAccum }>();
+      const live = new Map<
+        string,
+        { n: number; supportQuest: boolean; create: () => ItemBuildAccum }
+      >();
       const purchaseKeys = new Map<number, Array<string | null>>();
       const pathKeys = new Set<string>();
 
@@ -640,6 +644,8 @@ export async function aggregateItemBuilds(
           }
           live.set(key, {
             n: 1,
+            supportQuest:
+              me.role === 'SUPPORT' && kind === 'item' && slotIdx === ITEM_QUEST_SLOT_IDX,
             create: () => ({
               championId: me.championId,
               myRole: me.role,
@@ -690,12 +696,17 @@ export async function aggregateItemBuilds(
         keysOfItem.push(emittedKey);
       }
 
-      // Per-purchase semantics (D-145 items 2 and 3) for purchases still live.
+      // One game counts a row key at most once (D-149, B-104 re-buy half):
+      // a sold-then-rebought item in the same context is one observation.
+      // Exemption: SUPPORT control wards in the quest slot keep per-purchase
+      // counting (up to 2 charges in game, D-145 item 3).
       for (const [key, entry] of live) {
-        for (let i = 0; i < entry.n; i += 1) {
+        if (entry.n <= 0) continue;
+        const times = entry.supportQuest ? entry.n : 1;
+        for (let i = 0; i < times; i += 1) {
           accumulatePlayerWeighted(accum, key, me.puuid, baseW, me.win, entry.create);
-          sawContribution = true;
         }
+        sawContribution = true;
       }
     }
   };

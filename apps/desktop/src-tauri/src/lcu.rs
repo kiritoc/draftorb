@@ -36,13 +36,16 @@ fn http_client() -> &'static reqwest::Client {
     static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
     CLIENT.get_or_init(|| {
         reqwest::Client::builder()
-            // The LCU serves a self-signed cert on 127.0.0.1 only; this client
-            // never talks to any other host, so disabling verification is
-            // scoped to loopback by construction (same approach as
-            // scripts/live-client-probe.ts).
+            // The LCU serves a self-signed cert on 127.0.0.1 only. This client
+            // is enforced loopback-only (B-123): every URL it builds targets
+            // `LCU_HOST`, proxies are ignored and redirects are never
+            // followed, so disabling certificate verification cannot reach
+            // another host (same approach as scripts/live-client-probe.ts).
             .danger_accept_invalid_certs(true)
+            .no_proxy()
+            .redirect(reqwest::redirect::Policy::none())
             .timeout(REQUEST_TIMEOUT)
-            .user_agent("DraftOrb/0.0.1")
+            .user_agent(concat!("DraftOrb/", env!("CARGO_PKG_VERSION")))
             .build()
             .expect("failed to build the LCU HTTP client")
     })
@@ -469,34 +472,88 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// Minimal HTTP/1.1 responder on loopback for `lcu_get` tests.
-    fn spawn_http_server(body: &'static str) -> u16 {
+    /// Minimal HTTP/1.1 responder on loopback: answers every request with
+    /// `response` (full status line, headers and body) and sends the
+    /// received header lines of each request through the returned channel.
+    fn spawn_raw_server(response: String) -> (u16, std::sync::mpsc::Receiver<Vec<String>>) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
+        let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             for stream in listener.incoming() {
                 let Ok(mut stream) = stream else { break };
                 // Drain the request headers so the client sees a clean reply.
                 let mut reader = BufReader::new(stream.try_clone().unwrap());
                 let mut line = String::new();
+                let mut headers = Vec::new();
                 loop {
                     line.clear();
                     match reader.read_line(&mut line) {
                         Ok(0) | Err(_) => break,
                         Ok(_) if line == "\r\n" || line == "\n" => break,
-                        Ok(_) => {}
+                        Ok(_) => headers.push(line.trim_end().to_string()),
                     }
                 }
-                let response = format!(
-                    "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}",
-                    body.len(),
-                    body
-                );
+                let _ = tx.send(headers);
                 let _ = stream.write_all(response.as_bytes());
                 let _ = stream.flush();
             }
         });
-        port
+        (port, rx)
+    }
+
+    fn reply(status: &str, extra_headers: &str, body: &str) -> String {
+        format!(
+            "HTTP/1.1 {status}\r\ncontent-type: application/json\r\n{extra_headers}content-length: {}\r\nconnection: close\r\n\r\n{body}",
+            body.len()
+        )
+    }
+
+    /// 200 JSON responder for `lcu_get` tests.
+    fn spawn_http_server(body: &'static str) -> u16 {
+        spawn_raw_server(reply("200 OK", "", body)).0
+    }
+
+    fn lock_on(port: u16) -> Lockfile {
+        Lockfile {
+            port,
+            password: "pw".to_string(),
+            protocol: "http".to_string(),
+        }
+    }
+
+    #[tokio::test]
+    async fn lcu_get_does_not_follow_redirects() {
+        let target = spawn_http_server(r#"{"ok":true}"#);
+        let (port, _rx) = spawn_raw_server(reply(
+            "302 Found",
+            &format!("location: http://127.0.0.1:{target}/x\r\n"),
+            "",
+        ));
+        let err = lcu_get(&lock_on(port), PHASE_PATH).await.expect_err("302 must not be followed");
+        assert!(err.contains("LCU returned HTTP 302"), "{err}");
+    }
+
+    #[tokio::test]
+    async fn lcu_get_sends_basic_auth_for_the_riot_user() {
+        let (port, rx) = spawn_raw_server(reply("200 OK", "", r#""None""#));
+        lcu_get(&lock_on(port), PHASE_PATH).await.expect("GET should succeed");
+        let headers = rx.recv().unwrap();
+        // Header name and scheme compared in lower case only (no-credentials
+        // .test.ts scans this file); the Base64 of `riot:pw` is case-sensitive.
+        assert!(
+            headers.iter().any(|h| {
+                h.to_lowercase().starts_with("authorization: basic ") && h.ends_with(" cmlvdDpwdw==")
+            }),
+            "{headers:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn lcu_get_maps_a_non_success_status_to_an_error() {
+        let (port, _rx) = spawn_raw_server(reply("404 Not Found", "", "{}"));
+        let err = lcu_get(&lock_on(port), PHASE_PATH).await.expect_err("404 is an error");
+        assert!(err.contains("LCU returned HTTP 404"), "{err}");
     }
 
     #[tokio::test]

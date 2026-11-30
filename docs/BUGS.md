@@ -6,6 +6,7 @@ Severity: S1 blocker, S2 major, S3 minor, S4 cosmetic. Status: OPEN, INVESTIGATI
 
 | ID    | Sev | Area           | Title                                                                                                                                                                                                                                                                  | Status | Found by/date              | Ticket  |
 | ----- | --- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | -------------------------- | ------- |
+| B-123 | S3  | desktop        | The "loopback-only" LCU and Live Client Data HTTP clients honored proxy settings and followed redirects (the LCU one with certificate checks disabled); Basic auth, non-2xx handling and bad playerlist JSON had no test                                               | FIXED  | review batch/2026-11-30    | F-05    |
 | B-122 | S3  | desktop        | LCU lockfile discovery blocked an async-runtime worker and held the cache mutex across the PowerShell process probe (no timeout); the throttle and cache rules had no unit test                                                                                        | FIXED  | review batch/2026-11-30    | F-04    |
 | B-121 | S2  | etl            | `publish` pruned old state releases without looking at their assets (plain string sort, no `--cleanup-tag`), so exports-only publishes could delete every database backup; and an exports-only release broke the scheduled restore                                     | FIXED  | review batch/2026-11-30    | TS-10   |
 | B-120 | S2  | etl            | `team_gold_diff` and lane snapshots used `currentGold` (unspent gold) instead of `totalGold`; snapshots also stored a NULL position (coordinate object read as a string) and a CS without jungle monsters                                                              | FIXED  | review batch/2026-11-30    | TS-14   |
@@ -118,6 +119,15 @@ Review notes that predate the bug log live in [Review history](#review-history) 
 - Fix (commit/ticket): not fixed in the 2026-11-30 review batch (the files are the batch's instructions and are not edited). The owner removes `fable-instructions/` (or formats it) before pushing. Until then the batch gate is "no new failure compared with the baseline": typecheck, lint and tests green, and Prettier warns on these three files only.
 
 ## Fixed
+
+### B-123 — Loopback-only HTTP clients honored proxies and followed redirects — FIXED
+
+- Severity / Area: S3 / desktop (`apps/desktop/src-tauri/src/lcu.rs` and `live_client.rs` `http_client`; review findings F-05, F-09 and the user-agent part of F-10)
+- Steps to reproduce: set `HTTP_PROXY`/`ALL_PROXY` without a loopback `NO_PROXY`, or have the local port answer `302` to another host.
+- Expected / Actual: expected requests to stay on 127.0.0.1 (D-144 item 2 justifies disabling certificate checks by that); actual both `reqwest` clients used the system proxy (LCU/LCD reading then failed with `request-failed`) and followed up to 10 redirects.
+- Environment: redirect behaviour reproduced by unit tests on macOS 26 arm64 (rustc 1.100.0). No proxy test (process-wide env and a global client would make it order-dependent).
+- Suspected cause: builder defaults.
+- Fix (commit/ticket): both builders add `.no_proxy()` and `.redirect(reqwest::redirect::Policy::none())`; the LCU comment now describes what is enforced; the user agent is `concat!("DraftOrb/", env!("CARGO_PKG_VERSION"))` (F-10). Builders stay separate; no endpoint or timeout change; `Cargo.toml`/`Cargo.lock` unchanged. D-144 Update line. Regression tests: `lcu_get_does_not_follow_redirects`, `fetch_game_snapshot_does_not_follow_redirects`; F-09 tests `lcu_get_sends_basic_auth_for_the_riot_user`, `lcu_get_maps_a_non_success_status_to_an_error`, `fetch_game_snapshot_rejects_bad_playerlist_json` (the test helpers now send raw responses).
 
 ### B-122 — Lockfile discovery blocked inside an async command and held the cache mutex across a process spawn — FIXED
 

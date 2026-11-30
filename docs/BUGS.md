@@ -6,6 +6,7 @@ Severity: S1 blocker, S2 major, S3 minor, S4 cosmetic. Status: OPEN, INVESTIGATI
 
 | ID    | Sev | Area           | Title                                                                                                                                                                                                                                                                  | Status | Found by/date              | Ticket  |
 | ----- | --- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | -------------------------- | ------- |
+| B-130 | S3  | etl            | `matches --refresh` with a time budget always started from the same players, so the lowest-ranked completed players were skipped on every run and their cursors aged                                                                                                   | FIXED  | review batch/2026-11-30    | TS-26   |
 | B-129 | S3  | etl            | Stored and external JSON (bootstrap champion catalog, player and profile cursors, GitHub releases response) was consumed through `as` casts instead of zod: damaged input crashed with raw errors or produced string-concatenated counters                             | FIXED  | review batch/2026-11-30    | TS-27   |
 | B-128 | S3  | etl            | `profile-sync` rewrote a failed profile's export (code, workflow comment and D-070 say it is kept), exported a failed first sync as a fresh empty profile, and a sync resumed over several runs stored the oldest chunk's game time as its cursor                      | FIXED  | review batch/2026-11-30    | TS-25   |
 | B-127 | S3  | etl            | `profile-sync` had no skip path for a permanently failing match: one 404 or schema-invalid id froze the profile's cursor, so new games were never discovered                                                                                                           | FIXED  | review batch/2026-11-30    | TS-24   |
@@ -135,6 +136,15 @@ Review notes that predate the bug log live in [Review history](#review-history) 
 - Fix (commit/ticket): not fixed in the 2026-11-30 review batch (the files are the batch's instructions and are not edited). The owner removes `fable-instructions/` (or formats it) before pushing. Until then the batch gate is "no new failure compared with the baseline": typecheck, lint and tests green, and Prettier warns on these three files only.
 
 ## Fixed
+
+### B-130 — `--refresh` with a time budget always started from the same players — FIXED
+
+- Severity / Area: S3 / etl (`matches-select.ts` `selectPlayers`, `matches.ts` budget checks; D-151)
+- Steps to reproduce: the scheduled `matches euw1 --refresh --time-budget 240` when one refresh pass does not fit the budget.
+- Expected / Actual: expected every completed player to be refreshed over successive runs; actual the fixed pool/rank order made the same bottom of the list starve, with no log signal beyond "Time budget reached".
+- Environment: ordering reproduced by a unit test (macOS, Node 26); starvation depends on real run times (LIKELY).
+- Suspected cause: deterministic order not designed for budgeted runs.
+- Fix (commit/ticket): in refresh mode completed players are ordered by cursor `updatedAt` ascending before the pool and rank keys (new D-151, class B approval); non-refresh order unchanged; budget stops log the number of selected players not reached; module header updated. Regression test: `matches-select.test.ts` "refresh mode orders done players by oldest cursor first (B-130)" (asserts the old order without `refresh`); existing ordering tests unchanged.
 
 ### B-129 — Stored JSON consumed through `as` casts instead of zod — FIXED
 

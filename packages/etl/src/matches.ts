@@ -219,13 +219,18 @@ export async function ingestMatches(
         const made = client.getRateLimiter().getRequestsMade();
         if (made >= options.callBudget) {
           budgetExhausted = true;
-          log(`Call budget ${options.callBudget} reached (${made} calls); stopping.`);
+          log(
+            `Call budget ${options.callBudget} reached (${made} calls); stopping ` +
+              `(${players.length - index} selected player(s) not reached).`,
+          );
           break;
         }
       }
       if (deadline !== undefined && Date.now() >= deadline) {
         budgetExhausted = true;
-        log('Time budget reached; stopping.');
+        log(
+          `Time budget reached; stopping (${players.length - index} selected player(s) not reached).`,
+        );
         break;
       }
       const priorityTag = showPriority ? (player.poolMatch ? ' [pool]' : ' [rank]') : '';

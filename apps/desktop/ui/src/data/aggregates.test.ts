@@ -13,6 +13,11 @@ vi.mock('../tauri', () => ({
   isTauri: vi.fn(() => false),
   invokeCommand: vi.fn(),
 }));
+// In Tauri mode the download goes through the HTTP plugin; delegate it to the
+// stubbed global fetch so both modes share the test fixtures.
+vi.mock('@tauri-apps/plugin-http', () => ({
+  fetch: (input: RequestInfo | URL, init?: RequestInit) => globalThis.fetch(input, init),
+}));
 
 import { invokeCommand, isTauri } from '../tauri';
 import {
@@ -224,13 +229,71 @@ describe('ensureData', () => {
     await cacheWrite('latest.json', latestJson('17.3'));
     offline();
     const load = await ensureData('https://example.test/x.tar.gz');
-    expect(load).toEqual({ kind: 'none' });
+    expect(load).toEqual({ kind: 'none', failure: 'network' });
   });
 
   it('returns none when download fails and cache is empty', async () => {
     offline();
     const load = await ensureData('https://example.test/x.tar.gz');
-    expect(load).toEqual({ kind: 'none' });
+    expect(load).toEqual({ kind: 'none', failure: 'network' });
+  });
+
+  it('classifies an HTTP error status', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('nope', { status: 404 })));
+    expect(await ensureData('https://example.test/x.tar.gz')).toEqual({
+      kind: 'none',
+      failure: 'http',
+    });
+  });
+
+  it('classifies a tampered archive', async () => {
+    const files = fixture();
+    files['16.22/champions.json'] = '[1]';
+    mockFetch(makeTarball(files));
+    expect(await ensureData('https://example.test/x.tar.gz')).toEqual({
+      kind: 'none',
+      failure: 'invalid-archive',
+    });
+  });
+
+  it('classifies a manifest version this build does not accept, keeping the warm cache', async () => {
+    mockFetch(makeTarball(fixture()));
+    await downloadAggregates('https://example.test/x.tar.gz');
+    const files = fixture();
+    const manifest = JSON.parse(files['16.22/manifest.json'] ?? '{}') as Record<string, unknown>;
+    files['16.22/manifest.json'] = JSON.stringify({
+      ...manifest,
+      schemaVersion: MANIFEST_SCHEMA_VERSION + 1,
+    });
+    mockFetch(makeTarball(files));
+    expect(await ensureData('https://example.test/x.tar.gz')).toMatchObject({
+      kind: 'loaded',
+      stale: true,
+      failure: 'incompatible',
+    });
+  });
+
+  it('classifies a cache write failure', async () => {
+    vi.mocked(isTauri).mockReturnValue(true);
+    vi.mocked(invokeCommand).mockImplementation(async (cmd: string) => {
+      if (cmd === 'data_cache_write') throw new Error('disk full');
+      return null;
+    });
+    mockFetch(makeTarball(fixture()));
+    expect(await ensureData('https://example.test/x.tar.gz')).toEqual({
+      kind: 'none',
+      failure: 'cache-write',
+    });
+  });
+
+  it('keeps the failure on a stale fallback', async () => {
+    mockFetch(makeTarball(fixture()));
+    await downloadAggregates('https://example.test/x.tar.gz');
+    offline();
+    expect(await ensureData('https://example.test/x.tar.gz')).toMatchObject({
+      stale: true,
+      failure: 'network',
+    });
   });
 });
 

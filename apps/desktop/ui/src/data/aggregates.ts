@@ -15,7 +15,12 @@
 import { fetch as tauriFetch } from '@tauri-apps/plugin-http';
 import { z } from 'zod';
 
-import { latestSchema, manifestSchema, type Manifest } from '@draftorb/shared';
+import {
+  MANIFEST_SCHEMA_VERSION,
+  latestSchema,
+  manifestSchema,
+  type Manifest,
+} from '@draftorb/shared';
 
 import { invokeCommand, isTauri } from '../tauri';
 import { PUBLIC_DATA_URL } from '../config';
@@ -28,9 +33,30 @@ const cacheMetaSchema = z.object({
 });
 export type CacheMeta = z.infer<typeof cacheMetaSchema>;
 
+/** Why the launch download failed (B-110); shown instead of a guessed cause. */
+export type DataFailure = 'network' | 'http' | 'invalid-archive' | 'incompatible' | 'cache-write';
+
+/** A download failure with its class; the message never carries URLs or bodies. */
+export class AggregateDownloadError extends Error {
+  constructor(
+    readonly failure: DataFailure,
+    message: string,
+  ) {
+    super(message);
+    this.name = 'AggregateDownloadError';
+  }
+}
+
 export type DataLoad =
-  | { kind: 'none' }
-  | { kind: 'loaded'; patch: string; generatedAt: string; stale?: boolean };
+  | { kind: 'none'; failure?: DataFailure }
+  | {
+      kind: 'loaded';
+      patch: string;
+      generatedAt: string;
+      stale?: boolean;
+      /** Set on a stale fallback: why the fresh download failed. */
+      failure?: DataFailure;
+    };
 
 const META_NAME = 'cache-meta.json';
 const FETCH_TIMEOUT_MS = 15_000;
@@ -225,10 +251,33 @@ async function verifyArchive(
   }
 }
 
-/** Downloads, verifies and caches the aggregates. Throws on any failure. */
+/** Runs one download phase, tagging any error it throws with `failure`. */
+async function phase<T>(failure: DataFailure, run: () => Promise<T>): Promise<T> {
+  try {
+    return await run();
+  } catch (error) {
+    if (error instanceof AggregateDownloadError) throw error;
+    const message = error instanceof Error ? error.message : String(error);
+    throw new AggregateDownloadError(failure, message);
+  }
+}
+
+/**
+ * Downloads, verifies and caches the aggregates. Throws an
+ * `AggregateDownloadError` classifying the failure (B-110).
+ */
 export async function downloadAggregates(url = PUBLIC_DATA_URL): Promise<CacheMeta> {
-  const response = await fetchWithTimeout(url);
-  if (!response.ok) throw new Error(`download failed: HTTP ${response.status}`);
+  const response = await phase('network', () => fetchWithTimeout(url));
+  if (!response.ok) {
+    throw new AggregateDownloadError('http', `download failed: HTTP ${response.status}`);
+  }
+  const { tar, latest } = await phase('invalid-archive', () => readArchive(response));
+  return phase('cache-write', () => cacheArchive(tar, latest));
+}
+
+async function readArchive(
+  response: Response,
+): Promise<{ tar: TarEntry[]; latest: { patch: string; generatedAt: string } }> {
   const tar = parseTar(await gunzip(await response.arrayBuffer()));
   if (tar.length === 0) throw new Error('empty aggregates archive');
 
@@ -243,14 +292,30 @@ export async function downloadAggregates(url = PUBLIC_DATA_URL): Promise<CacheMe
   if (manifestEntry === undefined) {
     throw new Error(`archive is missing ${manifestName}`);
   }
-  const manifest = manifestSchema.safeParse(
-    JSON.parse(new TextDecoder().decode(manifestEntry)),
-  );
+  const rawManifest: unknown = JSON.parse(new TextDecoder().decode(manifestEntry));
+  const version =
+    rawManifest !== null && typeof rawManifest === 'object'
+      ? (rawManifest as { schemaVersion?: unknown }).schemaVersion
+      : undefined;
+  if (typeof version === 'number' && version !== MANIFEST_SCHEMA_VERSION) {
+    // D-124: program and data ship together; this build cannot read it.
+    throw new AggregateDownloadError(
+      'incompatible',
+      `manifest schema ${version} is not supported (expected ${MANIFEST_SCHEMA_VERSION})`,
+    );
+  }
+  const manifest = manifestSchema.safeParse(rawManifest);
   if (!manifest.success || manifest.data.patch !== latest.data.patch) {
     throw new Error(`invalid manifest ${manifestName}`);
   }
   await verifyArchive(byName, manifestName, manifest.data);
+  return { tar, latest: latest.data };
+}
 
+async function cacheArchive(
+  tar: TarEntry[],
+  latest: { patch: string; generatedAt: string },
+): Promise<CacheMeta> {
   const decoder = new TextDecoder();
   const ordered = [...tar].sort(
     (a, b) => Number(ROOT_FILES.has(a.name)) - Number(ROOT_FILES.has(b.name)),
@@ -260,35 +325,44 @@ export async function downloadAggregates(url = PUBLIC_DATA_URL): Promise<CacheMe
   }
   const meta: CacheMeta = {
     schemaVersion: 1,
-    patch: latest.data.patch,
-    generatedAt: latest.data.generatedAt,
+    patch: latest.patch,
+    generatedAt: latest.generatedAt,
     downloadedAt: new Date().toISOString(),
   };
   await cacheWrite(META_NAME, JSON.stringify(meta));
   // Best-effort: stale patch dirs are dropped after the consistent state is
   // already durable; a prune failure must not fail the download.
-  await cachePrune(latest.data.patch).catch(() => {});
+  await cachePrune(latest.patch).catch(() => {});
   return meta;
 }
 
 /**
  * Launch flow: try the network first; on any failure fall back to the cache.
- * `stale` is true when the cached copy is served because the download failed.
+ * `stale` is true when the cached copy is served because the download failed;
+ * `failure` says why (B-110), on both fallback results and never on success.
  */
 export async function ensureData(url = PUBLIC_DATA_URL): Promise<DataLoad> {
   try {
     const meta = await downloadAggregates(url);
     return { kind: 'loaded', patch: meta.patch, generatedAt: meta.generatedAt, stale: false };
-  } catch {
+  } catch (error) {
+    const failure: DataFailure =
+      error instanceof AggregateDownloadError ? error.failure : 'invalid-archive';
     try {
       const meta = await readConsistentMeta();
       if (meta !== null) {
-        return { kind: 'loaded', patch: meta.patch, generatedAt: meta.generatedAt, stale: true };
+        return {
+          kind: 'loaded',
+          patch: meta.patch,
+          generatedAt: meta.generatedAt,
+          stale: true,
+          failure,
+        };
       }
     } catch {
       // Cache unreadable: report no data rather than reject the launch flow.
     }
-    return { kind: 'none' };
+    return { kind: 'none', failure };
   }
 }
 

@@ -7,7 +7,17 @@ export const strings = {
   patchInternalOnly: (internal: string) => `Patch ${internal} (data label; public name unknown)`,
   dataNone: 'No data loaded yet',
   dataLoaded: (generatedAt: string) => `Data generated ${generatedAt}`,
-  dataStale: (generatedAt: string) => `Cached data generated ${generatedAt} (offline)`,
+  /** Why the launch download failed (B-110), keyed by `DataFailure`. */
+  dataFailureReason: {
+    network: 'offline',
+    http: 'download failed',
+    'invalid-archive': 'download failed verification',
+    incompatible: 'newer data format: update DraftOrb',
+    'cache-write': 'download could not be saved',
+  },
+  dataStale: (generatedAt: string, reason: string) =>
+    `Cached data generated ${generatedAt} (${reason})`,
+  dataNoneFailed: (reason: string) => `No data loaded (${reason})`,
   baselineLabel: 'Baseline ranking',
   baselineHint:
     'Scores are champion win rates only - matchup advice is disabled (not validated by the backtest).',
@@ -46,7 +56,7 @@ export const strings = {
   noEligibleRole: 'No role has enough champion data in the current export',
   pickMinimalNote: 'Champion-level stats only for this role — no synergy or matchup data yet.',
   pickPlaceholder: 'Setup and game screens coming in v2/v3',
-  pickNoData: 'No aggregate data cached yet — check the connection and restart.',
+  pickNoData: 'No aggregate data cached yet — the header shows why; restart DraftOrb to retry.',
   loading: 'Loading…',
   loadFailed: (detail: string) => `Failed to load data: ${detail}`,
   championSearch: 'Search champion…',

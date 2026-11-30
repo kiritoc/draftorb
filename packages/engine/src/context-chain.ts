@@ -8,9 +8,12 @@
  * broader context, toward that context's pooled estimate; the broadest level
  * shrinks toward 0.5 (D-021 style, D-059 item 3).
  *
- * A pick is scored exactly once, at its first sighting in the chain. The
- * three recommenders keep their own aggregation types, final comparator,
- * slice and output mapping.
+ * A pick is scored exactly once (D-059 item 4, amended 2026-11-30): at the
+ * most specific matched context in which it passes the D-102 evidence gate;
+ * when it passes in none, at its first (most specific) sighting. Every
+ * reported number (win rate, n_eff, players, pick share, context) comes from
+ * that one context. The three recommenders keep their own aggregation
+ * types, final comparator, slice and output mapping.
  *
  * Pure and deterministic. Not re-exported from the package index.
  */
@@ -93,20 +96,19 @@ export function scoreContextChain<A extends ChainPickAgg, C extends ChainContext
     return value;
   };
 
-  // First sighting wins (contexts are ordered specific -> broad).
+  // Contexts are ordered specific -> broad: the first sighting is kept
+  // unless it is thin and a broader context passes the evidence gate (B-118).
+  // `Map.set` on an existing key keeps its position: the array stays in
+  // first-sighting order.
   const scored = new Map<string, ScoredChainPick<A, C>>();
   for (let j = 0; j < m; j++) {
     const ctx = matched[j];
     if (ctx === undefined) continue;
     for (const [key, agg] of ctx.picks) {
-      if (scored.has(key)) continue;
-      scored.set(key, {
-        key,
-        ctx,
-        agg,
-        score: estimate(key, j),
-        sufficient: meetsEvidenceGate(agg.gamesE, agg.players, config),
-      });
+      const sufficient = meetsEvidenceGate(agg.gamesE, agg.players, config);
+      const existing = scored.get(key);
+      if (existing !== undefined && (existing.sufficient || !sufficient)) continue;
+      scored.set(key, { key, ctx, agg, score: estimate(key, j), sufficient });
     }
   }
   return [...scored.values()];

@@ -6,7 +6,7 @@ Severity: S1 blocker, S2 major, S3 minor, S4 cosmetic. Status: OPEN, INVESTIGATI
 
 | ID    | Sev | Area           | Title                                                                                                                                                                                                                                                                  | Status | Found by/date              | Ticket  |
 | ----- | --- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | -------------------------- | ------- |
-| B-118 | S2  | engine         | Runes, summoner spells and starter bundles judged evidence only at a pick's narrowest sighting, so picks thin in a narrow context but well evidenced one level broader were labelled insufficient and ranked below rare broad picks                                    | OPEN   | review batch/2026-11-30    | TS-17   |
+| B-118 | S2  | engine         | Runes, summoner spells and starter bundles judged evidence only at a pick's narrowest sighting, so picks thin in a narrow context but well evidenced one level broader were labelled insufficient and ranked below rare broad picks                                    | FIXED  | review batch/2026-11-30    | TS-17   |
 | B-117 | S2  | desktop        | LCU auto-fill never reset between champ-select sessions: after a dodge or between games the previous lobby's picks and bans stayed and the new lobby's bans were dropped at the 10-ban cap                                                                             | FIXED  | review batch/2026-11-30    | TS-22   |
 | B-116 | S4  | desktop        | LCU auto-fill badged a manual ban "auto" when the client also reported it, and counted ids blocked by the 10-ban cap as auto                                                                                                                                           | FIXED  | review batch/2026-11-30    | TS-58   |
 | B-115 | S2  | desktop        | The LCU session schema did not match the champ-select payload seen in public captures (nested `actions`, `theirTeam`, position letter case), so a real session was expected to fail validation and auto-fill nothing                                                   | FIXED  | review batch/2026-11-30    | TS-18   |
@@ -84,16 +84,6 @@ Review notes that predate the bug log live in [Review history](#review-history) 
 
 ## Open (details)
 
-### B-118 — Evidence judged only at the narrowest sighting — OPEN
-
-- Severity / Area: S2 / engine (`runes.ts`, `summoners.ts`, `starters.ts`; D-059 item 4; refactor R2)
-- Steps to reproduce: a narrow context with picks A, B, C at nEff 12 (5 players) and a broader context with the same picks at nEff 300 (60 players) plus a weaker D (nEff 200); call any of the three recommenders.
-- Expected / Actual: expected A, B, C reported from the broader context as sufficient; actual each pick was scored and reported at its first (narrowest) sighting, so A, B, C were thin and, with the evidence-first ordering (B-086/B-114), the rare D ranked first.
-- Environment: engine code path (macOS, Node 26).
-- Suspected cause: the export keeps rows with n_eff >= 10 while the gate needs 25; first sighting wins regardless of evidence.
-- Part 1 (commit `refactor(engine): share the context-chain scoring of runes, spells and starters`): new `packages/engine/src/context-chain.ts` `scoreContextChain` replaces the three copies of the pooled estimate, the memoised shrink chain and the first-sighting loop; the three maps are renamed `picks`; behaviour unchanged (all existing engine tests unchanged and green); new `packages/engine/test/context-chain.test.ts`.
-- Part 2 (the rule change, approved by the owner on 2026-11-30, amends D-059 item 4): pending, separate commit under this id.
-
 ### B-104 — Undone purchases still counted, and a re-buy counted one game twice — OPEN
 
 - Severity / Area: S2 / etl (`aggregate-items.ts` replay in `processMatch`; review finding TS-12, undo half)
@@ -133,6 +123,16 @@ Review notes that predate the bug log live in [Review history](#review-history) 
 - Fix (commit/ticket): not fixed in the 2026-11-30 review batch (the files are the batch's instructions and are not edited). The owner removes `fable-instructions/` (or formats it) before pushing. Until then the batch gate is "no new failure compared with the baseline": typecheck, lint and tests green, and Prettier warns on these three files only.
 
 ## Fixed
+
+### B-118 — Evidence judged only at the narrowest sighting — FIXED
+
+- Severity / Area: S2 / engine (`runes.ts`, `summoners.ts`, `starters.ts`, new `context-chain.ts`; D-059 item 4; refactor R2)
+- Steps to reproduce: a narrow context with picks A, B, C at nEff 12 (5 players) and a broader context with the same picks at nEff 300 (60 players) plus a weaker D (nEff 200); call any of the three recommenders.
+- Expected / Actual: expected A, B, C reported from the broader context as sufficient; actual each pick was scored and reported at its first (narrowest) sighting, so A, B, C were thin and, with the evidence-first ordering (B-086/B-114), the rare D ranked first and the standard picks showed no percentage.
+- Environment: reproduced by the engine tests (macOS, Node 26).
+- Suspected cause: the export keeps rows with n_eff >= 10 while the gate needs 25; first sighting won regardless of evidence.
+- Part 1 (commit `refactor(engine): share the context-chain scoring of runes, spells and starters`): `scoreContextChain` replaces the three copies of the scoring chain; behaviour unchanged.
+- Part 2 (commit `fix(engine): score each pick where it first passes the evidence gate`): `scoreContextChain` keeps the first sighting unless it is thin and a broader context passes `meetsEvidenceGate`; every reported field comes from that one context; first-sighting order is kept; rows without `players` never pass, so legacy exports behave as before. Each recommender keeps its comparator (starters still order by level before score, B-087) and the rune adaptation hint. D-059 item 4 amended (Update, ACCEPTED owner 2026-11-30); SPECS §8.1, §8.3, §18.5, the shared schema comments and the three file comments updated. No schema shape, export, migration or parameter change; goldens unchanged. Regression tests: "a pick that passes the evidence gate in a broader matched context is not returned as lowData (B-118)" and "a pick thin in every matched context keeps its most specific sighting (B-118)" in `runes.test.ts`, `summoners.test.ts` and `starters.test.ts`; the B-114 `setup.test.ts` case now asserts the broader `source`; `context-chain.test.ts` covers order, estimates and the rule.
 
 ### B-117 — LCU auto-fill never reset between champ-select sessions — FIXED
 

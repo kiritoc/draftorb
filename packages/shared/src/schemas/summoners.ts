@@ -74,8 +74,9 @@ export type SummonerRecommendData = z.infer<typeof summonerRecommendDataSchema>;
 /**
  * One recommended spell pair. `winRate` is the shrunk estimate and
  * `nEff`/`players` are the effective sample size and distinct expert count
- * of the most specific context the pair was scored in — a win rate is never
- * reported without its sample size (SPECS §8.1 evidence rules).
+ * of the context the pair was scored in: the most specific matched context
+ * where it passes the D-102 evidence gate, else its most specific sighting
+ * (B-118). A win rate is never reported without its sample size (SPECS §8.1).
  */
 export const summonerPairPickSchema = z
   .object({

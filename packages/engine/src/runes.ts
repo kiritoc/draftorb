@@ -109,7 +109,8 @@ export function recommendRunes(
     return { ...base, pages: [], adaptationHints: [], dataAvailable: false };
   }
 
-  // Every page scored once, at its first sighting in the chain (B-118).
+  // Every page scored once, at the most specific context where it passes
+  // the evidence gate, else at its first sighting (B-118, D-059 item 4).
   const scored = scoreContextChain<PageAgg, ScoredContext>(matched, runeConfig.kRune, config);
 
   // Evidence first (B-086 rule applied to runes, B-114): a page below the

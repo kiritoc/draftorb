@@ -188,7 +188,8 @@ export function recommendSummoners(
     return { ...base, pairs: [], dataAvailable: false };
   }
 
-  // Every pair scored once, at its first sighting in the chain (B-118).
+  // Every pair scored once, at the most specific context where it passes
+  // the evidence gate, else at its first sighting (B-118, D-059 item 4).
   const scored = scoreContextChain<PairAgg, ScoredContext>(
     matched,
     summonerConfig.kSummoner,

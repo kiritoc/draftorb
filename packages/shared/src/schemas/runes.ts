@@ -126,8 +126,9 @@ export type EnemyDamageMix = z.infer<typeof enemyDamageMixSchema>;
 /**
  * One recommended rune page. `winRate` is the shrunk estimate (SPECS §8.1) and
  * `nEff`/`players` are the effective sample size and distinct expert count of
- * the most specific context the page was scored in — a win rate is never
- * reported without its sample size.
+ * the context the page was scored in: the most specific matched context where
+ * it passes the D-102 evidence gate, else its most specific sighting (B-118).
+ * A win rate is never reported without its sample size.
  */
 export const runePagePickSchema = z
   .object({

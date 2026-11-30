@@ -111,6 +111,46 @@ const SERRATED = items([2053, 1]);
 const BOOTS_PAIR = items([2052, 1], [3340, 1]);
 
 describe('recommendStarters', () => {
+  it('a pick that passes the evidence gate in a broader matched context is not returned as lowData (B-118)', () => {
+    const A = items([1055, 1]);
+    const B = items([1056, 1]);
+    const C = items([1054, 1]);
+    const D = items([1083, 1]);
+    const thin = (bundle: StarterBundleItem[]) => mkBundle(bundle, 7, 12, 12, { players: 5 });
+    const result = recommendStarters(
+      draft(),
+      CHAMP,
+      champExp([ctx('champion', 2, [thin(A), thin(B), thin(C)])]),
+      roleExp([
+        ctx('role', 3, [
+          mkBundle(A, 160, 300, 300, { players: 60 }),
+          mkBundle(B, 156, 300, 300, { players: 60 }),
+          mkBundle(C, 153, 300, 300, { players: 60 }),
+          mkBundle(D, 100, 200, 200, { players: 40 }),
+        ]),
+      ]),
+      starterData(),
+    );
+    const top = result.bundles[0];
+    expect(top?.items).toEqual(A);
+    expect(top?.contextKey).toBe('role');
+    expect(top?.nEff).toBeCloseTo(300, 6);
+    expect(top?.lowData).toBe(false);
+    expect(result.bundles.map((b) => b.items)).toEqual([A, B, C]);
+  });
+
+  it('a pick thin in every matched context keeps its most specific sighting (B-118)', () => {
+    const result = recommendStarters(
+      draft(),
+      CHAMP,
+      champExp([ctx('champion', 2, [mkBundle(BLADE, 7, 12, 12, { players: 5 })])]),
+      roleExp([ctx('role', 3, [mkBundle(BLADE, 9, 15, 15, { players: 2 })])]),
+      starterData(),
+    );
+    expect(result.bundles[0]?.contextKey).toBe('champion');
+    expect(result.bundles[0]?.lowData).toBe(true);
+  });
+
   it('scores bundles from the champion context with evidence fields', () => {
     const strong = mkBundle(BLADE, 30, 40, 40, { pickShare: 0.6, players: 12 });
     const weak = mkBundle(SERRATED, 20, 40, 40, { pickShare: 0.4 });

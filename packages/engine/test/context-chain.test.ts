@@ -63,4 +63,19 @@ describe('scoreContextChain (B-118)', () => {
     const pooled = shrink(30, 50, k, 0.5);
     expect(scored.find((s) => s.key === 'y')?.score).toBeCloseTo(shrink(6, 10, k, pooled), 12);
   });
+
+  it('scores a pick at the most specific context where it passes the evidence gate', () => {
+    const scored = scoreContextChain(
+      [
+        ctx('lane', 3, { a: { winsE: 7, gamesE: 12, players: 5, pickShare: 0.3 } }),
+        ctx('mix', 4, { a: { winsE: 60, gamesE: 100, players: 30, pickShare: 0.4 } }),
+        ctx('global', 5, { a: { winsE: 160, gamesE: 300, players: 60, pickShare: 0.5 } }),
+      ],
+      40,
+      DEFAULT_CONFIG,
+    );
+    expect(scored).toHaveLength(1);
+    expect(scored[0]?.ctx.contextKey).toBe('mix');
+    expect(scored[0]?.sufficient).toBe(true);
+  });
 });

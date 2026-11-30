@@ -622,6 +622,8 @@ Owner confirmation (2026-11-15, owner review of the DECISIONS_AMENDMENTS status 
 
 Update (2026-11-30, B-114) — ACCEPTED (owner, 2026-11-30): item 4 ranking is amended to apply the B-086 evidence-first rule to rune pages: pages that pass the D-102 evidence gate (`meetsEvidenceGate`: `n_eff` and distinct players) rank before thin pages; within each class the order stays shrunk win rate, then `pickShare`, then page key. Scoring context, `lowData`, `nEff` and the adaptation hint are unchanged. Owner answer to "yes or no on TS-11, TS-16, ..." (translated from French): "EVERYTHING."
 
+Update (2026-11-30, B-118) — ACCEPTED (owner, 2026-11-30): item 4 scoring context is amended, for rune pages, summoner pairs and starter bundles alike: a pick is still scored exactly once, but at the most specific matched context in which it passes the D-102 evidence gate; when it passes in none, at its most specific sighting as before. `winRate`, `nEff`, `players`, `pickShare`, `lowData`, `contextKey` and `contextLevel` all come from that one context, so a shown number and its sample always match. Shrinkage toward the next broader context is unchanged. Rejected alternative: keep the narrow score but label it with the broader sample (the number and its sample would come from different contexts). Implemented once in `packages/engine/src/context-chain.ts`. Owner answer to "yes or no on ... TS-17 ..." (translated from French): "EVERYTHING."
+
 Owner decision 2026-11-07.
 
 Owner decision 2026-11-08.

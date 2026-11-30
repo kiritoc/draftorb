@@ -262,6 +262,11 @@ describe('recommendSetupRunes — topPlayers mode', () => {
     });
     expect(result.dataAvailable).toBe(true);
     expect(result.broaderStatistic).toBeNull();
+    // B-118: the well-evidenced page is reported from the broader context.
+    expect(result.pages[0]?.keystoneId).toBe(9001);
+    expect(result.pages[0]?.insufficientData).toBe(false);
+    expect(result.pages[0]?.sourceLevel).toBe(5);
+    expect(result.pages[0]?.source).toBe('global');
   });
 
   it('flags lowData pages as insufficient and keeps sufficient pages usable', () => {

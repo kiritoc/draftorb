@@ -233,7 +233,8 @@ export function recommendStarters(
     return { ...base, bundles: [], dataAvailable: false };
   }
 
-  // Every bundle scored once, at its first sighting in the chain (B-118).
+  // Every bundle scored once, at the most specific context where it passes
+  // the evidence gate, else at its first sighting (B-118, D-059 item 4).
   const scored = scoreContextChain<BundleAgg, ScoredContext>(
     matched,
     starterConfig.kStarter,

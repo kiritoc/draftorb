@@ -6,6 +6,7 @@ Severity: S1 blocker, S2 major, S3 minor, S4 cosmetic. Status: OPEN, INVESTIGATI
 
 | ID    | Sev | Area           | Title                                                                                                                                                                                                                                                                  | Status | Found by/date              | Ticket  |
 | ----- | --- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | -------------------------- | ------- |
+| B-101 | S2  | etl            | The unenriched-match retry pass of `matches` ignored `--time-budget`, `--call-budget` and an early stop, had no failure limit, and counted `RiotAuthError` as an ordinary enrichment failure                                                                           | FIXED  | review batch/2026-11-30    | TS-04   |
 | B-100 | S2  | etl            | One non-transient timeline error (404, schema) aborted every timeline run at the same match, so all older pending matches were never processed                                                                                                                         | FIXED  | review batch/2026-11-30    | TS-05   |
 | B-099 | S2  | etl            | Riot client read the response body outside its retry block: a connection reset or timeout after the headers escaped as a raw `TypeError: terminated` (aborting `matches`, or marking backfill matches permanently without data)                                        | FIXED  | review batch/2026-11-30    | TS-03   |
 | B-097 | S3  | desktop        | Lockfile process probe spawned PowerShell without `CREATE_NO_WINDOW` from the GUI-subsystem release build (visible console flashes every 30 s while the client is closed) and also spawned `pwsh` after `powershell` had answered                                      | FIXED  | review batch/2026-11-30    | F-02    |
@@ -96,6 +97,15 @@ Review notes that predate the bug log live in [Review history](#review-history) 
 - Fix (commit/ticket): not fixed in the 2026-11-30 review batch (the files are the batch's instructions and are not edited). The owner removes `fable-instructions/` (or formats it) before pushing. Until then the batch gate is "no new failure compared with the baseline": typecheck, lint and tests green, and Prettier warns on these three files only.
 
 ## Fixed
+
+### B-101 — Unenriched-match retry pass ignored the run budgets — FIXED
+
+- Severity / Area: S2 / etl (`matches.ts` `ingestMatches`, `matches-reprocess.ts`, `matches-store.ts` `listUnenrichedMatches`, `enrichment.ts`)
+- Steps to reproduce: league-v4 or champion-mastery endpoints fail while match-v5 works; run `matches --refresh --time-budget 240` (as `etl.yml` does).
+- Expected / Actual: expected the step to exit near its budget (B-071); actual after the player loop the pass retried up to 1000 unenriched matches with no deadline, call budget or failure limit (each failing call costs 5 attempts), so the step could exceed the job timeout and lose the run's snapshot (B-070/B-071 failure mode). It also ran after an early stop, and a rejected key was counted as a failure instead of aborting.
+- Environment: code path; reproduced by the new unit tests (macOS, Node 26).
+- Suspected cause: budgets were checked at player boundaries only; the pass took no limits.
+- Fix (commit/ticket): `reprocessUnenrichedMatches` takes `{ deadline, callBudget }` and checks them before each match, stops after 3 consecutive matches with failures, and rethrows `RiotAuthError`; `ingestMatches` passes the run's limits and skips the pass after an early stop (still awaited, B-044); `enrichment.ts` and `tryEnrich` rethrow `RiotAuthError` so the CLI exits with code 3; `listUnenrichedMatches` orders by `created_at DESC, match_id`. Regression tests in `matches.test.ts`: "does not reprocess unenriched matches beyond the call budget", "skips the reprocess pass after an early stop", "stops at the time budget before starting another player", "stops the reprocess pass after 3 consecutive matches with failures", "aborts when enrichment hits RiotAuthError in the reprocess pass"; the B-044 test still passes.
 
 ### B-100 — One permanent timeline error blocked timeline ingestion — FIXED
 

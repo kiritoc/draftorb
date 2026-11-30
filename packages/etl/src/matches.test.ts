@@ -15,8 +15,43 @@ import {
   seedParticipant,
   seedPlayer,
 } from './matches.test-helpers';
-import { RiotApiError, RiotRateLimitError, RiotSchemaError } from './riot';
+import { RiotApiError, RiotAuthError, RiotRateLimitError, RiotSchemaError } from './riot';
 import type { Platform, RiotClient } from './riot';
+
+function seedUnenrichedMatch(db: ReturnType<typeof openDb>, matchId: string, createdAt = 1): void {
+  db.prepare(
+    `INSERT INTO matches (match_id, platform, patch, queue_id, duration, created_at,
+      avg_rank_score, rank_known_count)
+     VALUES (?, 'euw1', '16.21', 420, 1800, ?, 6.5, 1)`,
+  ).run(matchId, createdAt);
+  const insert = db.prepare(
+    `INSERT INTO participants (
+      match_id, puuid, team_id, champion_id, role, win, rank_score,
+      champion_games, keystone, primary_style, sub_style, perks_json,
+      items_json, kills, deaths, assists
+    ) VALUES (?, ?, ?, ?, ?, 1, ?, 100, 8000, 8000, 8000, '{}', '[]', 0, 0, 0)`,
+  );
+  const roles = ['SUPPORT', 'ADC', 'TOP', 'JUNGLE', 'MID'] as const;
+  for (let i = 0; i < 10; i += 1) {
+    // p-0 is a ranked bot-lane seed; the unranked ADC forces a rank call.
+    insert.run(
+      matchId,
+      `${matchId}-p-${i}`,
+      i < 5 ? 100 : 200,
+      100 + i,
+      roles[i % 5],
+      i === 0 ? 6.5 : null,
+    );
+  }
+}
+
+function enriched(db: ReturnType<typeof openDb>, matchId: string): number {
+  return (
+    db.prepare('SELECT enriched FROM matches WHERE match_id = ?').get(matchId) as {
+      enriched: number;
+    }
+  ).enriched;
+}
 
 describe('match ingestion', () => {
   it('extracts the patch from a game version', () => {
@@ -601,6 +636,100 @@ describe('match ingestion', () => {
 
     expect(lines.some((l) => l.includes('[1/1]'))).toBe(true);
     expect(lines.some((l) => l.includes('Ingestion complete'))).toBe(true);
+    db.close();
+  });
+
+  it('does not reprocess unenriched matches beyond the call budget', async () => {
+    const db = openDb(':memory:');
+    migrate(db);
+    seedMatchPatches(db);
+    seedUnenrichedMatch(db, 'EUW1_A');
+    seedUnenrichedMatch(db, 'EUW1_B');
+    const client = Object.assign(mockClient({}, {}), {
+      getRateLimiter: () => ({ getRequestsMade: () => 1 }),
+    });
+
+    await ingestMatches({ platform: PLATFORM, db, client, callBudget: 1 });
+
+    expect(client.getLeagueEntriesByPuuid).not.toHaveBeenCalled();
+    expect(client.getChampionMastery).not.toHaveBeenCalled();
+    expect(enriched(db, 'EUW1_A')).toBe(0);
+    db.close();
+  });
+
+  it('skips the reprocess pass after an early stop', async () => {
+    const db = openDb(':memory:');
+    migrate(db);
+    seedMatchPatches(db);
+    seedUnenrichedMatch(db, 'EUW1_A');
+    for (const [puuid, score] of [
+      ['p-alpha', 8],
+      ['p-beta', 7],
+      ['p-gamma', 6],
+    ] as const) {
+      seedPlayer(db, puuid, score);
+    }
+    const client = mockClient({}, {});
+    client.getMatchIdsByPuuid.mockImplementation(async () => {
+      throw new RiotApiError('Network unavailable', 0, 'url');
+    });
+
+    const result = await ingestMatches({ platform: PLATFORM, sincePatch: '16.19', db, client });
+
+    expect(result.stoppedEarly).toBe(true);
+    expect(client.getLeagueEntriesByPuuid).not.toHaveBeenCalled();
+    db.close();
+  });
+
+  it('stops at the time budget before starting another player', async () => {
+    const db = openDb(':memory:');
+    migrate(db);
+    seedMatchPatches(db);
+    seedPlayer(db, 'p-alpha', 8);
+    seedUnenrichedMatch(db, 'EUW1_A');
+    const client = mockClient({ 'p-alpha': [] }, {});
+
+    const result = await ingestMatches({ platform: PLATFORM, db, client, timeBudgetMs: 0 });
+
+    expect(result.budgetExhausted).toBe(true);
+    expect(client.getMatchIdsByPuuid).not.toHaveBeenCalled();
+    expect(client.getLeagueEntriesByPuuid).not.toHaveBeenCalled();
+    db.close();
+  });
+
+  it('stops the reprocess pass after 3 consecutive matches with failures', async () => {
+    const db = openDb(':memory:');
+    migrate(db);
+    seedMatchPatches(db);
+    for (const [i, id] of ['EUW1_A', 'EUW1_B', 'EUW1_C', 'EUW1_D'].entries()) {
+      seedUnenrichedMatch(db, id, 10 - i);
+    }
+    const client = mockClient({}, {});
+    client.getLeagueEntriesByPuuid.mockImplementation(async () => {
+      throw new RiotApiError('Service unavailable', 503, 'url');
+    });
+    const lines: string[] = [];
+
+    await ingestMatches({ platform: PLATFORM, db, client, onProgress: (m) => lines.push(m) });
+
+    expect(lines.some((l) => l.includes('[3/4]'))).toBe(true);
+    expect(lines.some((l) => l.includes('[4/4]'))).toBe(false);
+    db.close();
+  });
+
+  it('aborts when enrichment hits RiotAuthError in the reprocess pass', async () => {
+    const db = openDb(':memory:');
+    migrate(db);
+    seedMatchPatches(db);
+    seedUnenrichedMatch(db, 'EUW1_A');
+    const client = mockClient({}, {});
+    client.getLeagueEntriesByPuuid.mockImplementation(async () => {
+      throw new RiotAuthError('Riot API key rejected', 401, 'url');
+    });
+
+    await expect(ingestMatches({ platform: PLATFORM, db, client })).rejects.toBeInstanceOf(
+      RiotAuthError,
+    );
     db.close();
   });
 

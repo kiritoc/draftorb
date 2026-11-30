@@ -210,7 +210,9 @@ export function listUnenrichedMatches(
   limit = 1000,
 ): { matchId: string; platform: Platform }[] {
   const rows = db
-    .prepare('SELECT match_id, platform FROM matches WHERE enriched = 0 LIMIT ?')
+    .prepare(
+      'SELECT match_id, platform FROM matches WHERE enriched = 0 ORDER BY created_at DESC, match_id LIMIT ?',
+    )
     .all(limit) as { match_id: string; platform: string }[];
   return rows.map((row) => ({ matchId: row.match_id, platform: row.platform as Platform }));
 }

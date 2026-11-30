@@ -356,16 +356,20 @@ export async function ingestMatches(
     }
 
     // Awaited (B-044): a floating retry pass would outlive `ingestMatches` and
-    // hit a closed connection when this call owns the database.
-    await reprocessUnenrichedMatches(
-      db,
-      client,
-      {
-        myRole: options.myRole ?? 'SUPPORT',
-        minChampGames: options.minChampGames ?? DEFAULT_CONFIG.minChampGames,
-      },
-      log,
-    );
+    // hit a closed connection when this call owns the database. Skipped after
+    // an early stop and bound by the same budgets as the player loop (B-101).
+    if (!stoppedEarly) {
+      await reprocessUnenrichedMatches(
+        db,
+        client,
+        {
+          myRole: options.myRole ?? 'SUPPORT',
+          minChampGames: options.minChampGames ?? DEFAULT_CONFIG.minChampGames,
+        },
+        log,
+        { deadline, callBudget: options.callBudget },
+      );
+    }
 
     const totals = playerResults.reduce(
       (acc, r) => ({

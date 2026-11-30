@@ -5,7 +5,7 @@ import { DEFAULT_CONFIG } from '@draftorb/engine';
 import { playerRankScore } from './players';
 import { rankSummary, createRankLoader, updateMatchRankStats } from './matches-store';
 import type { ParticipantRow } from './participants';
-import type { Platform, RiotChampionMastery, RiotClient } from './riot';
+import { RiotAuthError, type Platform, type RiotChampionMastery, type RiotClient } from './riot';
 
 const BOT_LANE_ROLES: ReadonlySet<Role> = new Set(['ADC', 'SUPPORT']);
 
@@ -144,6 +144,8 @@ async function enrichBotLaneRanks(
         result.ranksFetched += 1;
       }
     } catch (err) {
+      // A rejected key fails every later call: abort instead of counting.
+      if (err instanceof RiotAuthError) throw err;
       result.failures += 1;
       onProgress?.(
         `rank fetch failed (role ${participant.role}, champion ${participant.champion_id}): ${String(err)}`,
@@ -204,6 +206,7 @@ async function enrichMasteryForParticipants(
           }
           setMastery = 1;
         } catch (err) {
+          if (err instanceof RiotAuthError) throw err;
           result.failures += 1;
           onProgress?.(
             `mastery fetch failed for champion ${participant.champion_id}: ${String(err)}`,

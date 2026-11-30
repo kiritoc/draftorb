@@ -104,6 +104,7 @@ async function tryEnrich(
         (summary.failures > 0 ? ` failures=${summary.failures}` : ''),
     );
   } catch (err) {
+    if (err instanceof RiotAuthError) throw err;
     ctx.onProgress?.(`enrichment failed: ${String(err)}`);
   }
 }

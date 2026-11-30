@@ -274,6 +274,9 @@ jobs:
       # (implicit success()): a failed run keeps the previous exports.
       - name: Scan exports for leaked secrets
         run: node scripts/check-secrets.mjs --dist off
+        env:
+          # Also scan for the literal key value (B-109).
+          RIOT_API_KEY: ${{ secrets.RIOT_API_KEY }}
 
       - name: Pack public exports
         run: tar -czf "$RUNNER_TEMP/$EXPORTS_FILE" -C data public

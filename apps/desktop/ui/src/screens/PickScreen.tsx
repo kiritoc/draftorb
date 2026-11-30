@@ -24,12 +24,7 @@ import type { ProfileLoad } from '../profile/profile-export';
 import type { DraftHandoff } from '../draft-handoff';
 import { emptyPool, loadPool, savePool } from '../pool/pool-store';
 import { dropUnknownChampions, serializePoolConfig } from '../pool/pool-model';
-import {
-  loadChampionCatalog,
-  loadPickData,
-  type ChampionCatalog,
-  type PickData,
-} from '../data/export-data';
+import { loadChampionCatalog, loadPickData, type ChampionCatalog } from '../data/export-data';
 import { loadMatchupConfig, type MatchupConfig } from '../data/backtest-report';
 import { championName } from '../champion-name';
 import { loadChampionIconVersion } from '../data/champion-icons';
@@ -42,6 +37,7 @@ import {
   PICK_TARGETS,
   removeBan,
 } from '../pick/draft-entry';
+import { pickDataForRole, type LoadedPickData } from '../pick/pick-data-role';
 import { DraftSlot, type DraftSlotEditAspect, type DraftSlotState } from '../components/DraftSlot';
 import { DraftEntryBar, type EntryTargetInfo } from '../components/DraftEntryBar';
 import { LcuStatusBar } from '../components/LcuStatusBar';
@@ -121,7 +117,10 @@ export function PickScreen({
   lcuEnabled = true,
   onRoleChange,
 }: PickScreenProps) {
-  const [pickData, setPickData] = useState<PickData | null>(null);
+  // Tagged with the role it was loaded for (B-113): after a role switch the
+  // previous role's tables read as "loading" until the new load resolves.
+  const [loadedPickData, setLoadedPickData] = useState<LoadedPickData | null>(null);
+  const pickData = pickDataForRole(loadedPickData, role);
   // D-133: matchup layers run only when the archived backtest report
   // validates them for this role on the loaded patch; null keeps the
   // champion-baseline ranking (fail-safe).
@@ -214,7 +213,7 @@ export function PickScreen({
 
   useEffect(() => {
     if (noEligibleRole) {
-      setPickData(null);
+      setLoadedPickData(null);
       setMatchupConfig(null);
       setLoadError(null);
       return;
@@ -232,7 +231,7 @@ export function PickScreen({
           return;
         }
         setLoadError(null);
-        setPickData(loaded);
+        setLoadedPickData({ role, data: loaded });
         void loadMatchupConfig(role)
           .then((config) => {
             if (!cancelled) setMatchupConfig(config);
@@ -370,7 +369,16 @@ export function PickScreen({
   }, [draftInput, userChampionId, onDraftHandoffChange]);
 
   useEffect(() => {
-    if (pickData === null) return;
+    if (pickData === null) {
+      // No stale lists from another role's data on the first render after
+      // the new data arrives (B-113).
+      setRecommendations([]);
+      setPoolRecommendations([]);
+      setPoolUnavailable([]);
+      setInsufficientData([]);
+      setRecommendError(null);
+      return;
+    }
     try {
       // D-133: the matchup layers run only when the archived backtest
       // report validates them for this role on the loaded patch; anything

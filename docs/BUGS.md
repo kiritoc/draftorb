@@ -6,6 +6,7 @@ Severity: S1 blocker, S2 major, S3 minor, S4 cosmetic. Status: OPEN, INVESTIGATI
 
 | ID    | Sev | Area           | Title                                                                                                                                                                                                                                                                  | Status | Found by/date              | Ticket  |
 | ----- | --- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | -------------------------- | ------- |
+| B-113 | S2  | desktop        | After a role switch the pick screen ranked the new role with the previous role's dataset until the new load finished, with no loading indicator                                                                                                                        | FIXED  | review batch/2026-11-30    | TS-19   |
 | B-112 | S2  | desktop        | A same-patch aggregate refresh was not atomic: an interrupted write left a cache mixing two releases that passed every consistency check                                                                                                                               | FIXED  | review batch/2026-11-30    | TS-20   |
 | B-111 | S3  | desktop        | The aggregate download timeout covered only the response headers: a transfer that stalled after the headers left `ensureData` pending for the whole session                                                                                                            | FIXED  | review batch/2026-11-30    | TS-39   |
 | B-110 | S2  | desktop        | Every aggregate download failure (HTTP error, corrupt archive, incompatible manifest version, cache write error) was swallowed and shown as "(offline)", so an online user was never told to update the program                                                        | FIXED  | review batch/2026-11-30    | TS-21   |
@@ -117,6 +118,15 @@ Review notes that predate the bug log live in [Review history](#review-history) 
 - Fix (commit/ticket): not fixed in the 2026-11-30 review batch (the files are the batch's instructions and are not edited). The owner removes `fable-instructions/` (or formats it) before pushing. Until then the batch gate is "no new failure compared with the baseline": typecheck, lint and tests green, and Prettier warns on these three files only.
 
 ## Fixed
+
+### B-113 — Role switch showed recommendations from the previous role's dataset — FIXED
+
+- Severity / Area: S2 / desktop (`apps/desktop/ui/src/screens/PickScreen.tsx` pick-data load and recommend effects)
+- Steps to reproduce: on the pick screen, switch the role (role selector or LCU "Use <role>").
+- Expected / Actual: expected a loading state until the new role's data is loaded; actual `pickData` was neither cleared nor tagged, so the recommend effect ran with `userRole = newRole` on the old role's baselines and pair/lane tables and rendered both lists, the bucket badge row and the minimal note as a normal ranking for the new role.
+- Environment: code path; the pure helper is unit-tested (macOS, Node 26). How long the wrong lists stayed visible needs runtime.
+- Suspected cause: `PickData` carries no role; the load effect reset only `matchupConfig`.
+- Fix (commit/ticket): new `pick/pick-data-role.ts` (`LoadedPickData`, `pickDataForRole`); `PickScreen` stores the dataset with the role it was loaded for and derives `pickData` for the current role (a mismatch reads as loading; a same-role `dataReadyNonce` reload keeps the current lists); the recommend effect clears the four lists and the error when no data matches. Side effect: during a switch the screen takes the "Loading…" branch, so `PickRecommendations` unmounts (its "Hide my pool" toggle resets) and `DraftEntryBar` remounts; the draft state lives in `PickScreen` and survives. Regression test: `apps/desktop/ui/src/pick/pick-data-role.test.ts`. Owner to verify in the desktop program: switch roles on the pick screen and confirm the lists show "Loading…" then the new role's ranking.
 
 ### B-112 — Same-patch refresh was not atomic — FIXED
 

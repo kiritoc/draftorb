@@ -264,6 +264,40 @@ describe('runTimelinePipeline', () => {
     });
   });
 
+  it('uses totalGold for team_gold_diff (B-120)', async () => {
+    await withDb(async (db) => {
+      seedMatch(db, 'm1');
+      const tl = makeTimeline([
+        { timestamp: 10_000, type: 'ITEM_PURCHASED', participantId: 1, itemId: 3078 },
+      ]);
+      const frame = tl.info.frames[0];
+      if (frame === undefined) throw new Error('fixture frame missing');
+      frame.participantFrames = {
+        '1': { participantId: 1, currentGold: 0, totalGold: 9000 },
+        '2': { participantId: 2, currentGold: 3000, totalGold: 6000 },
+      };
+      await runTimelinePipeline({ db, client: mockClient(tl) });
+      expect(itemEventRows(db, 'm1')[0]).toMatchObject({ team_gold_diff: 3000 });
+    });
+  });
+
+  it('falls back to currentGold when totalGold is absent', async () => {
+    await withDb(async (db) => {
+      seedMatch(db, 'm1');
+      const tl = makeTimeline([
+        { timestamp: 10_000, type: 'ITEM_PURCHASED', participantId: 1, itemId: 3078 },
+      ]);
+      const frame = tl.info.frames[0];
+      if (frame === undefined) throw new Error('fixture frame missing');
+      frame.participantFrames = {
+        '1': { participantId: 1, currentGold: 700 },
+        '2': { participantId: 2, currentGold: 200 },
+      };
+      await runTimelinePipeline({ db, client: mockClient(tl) });
+      expect(itemEventRows(db, 'm1')[0]).toMatchObject({ team_gold_diff: 500 });
+    });
+  });
+
   it('keeps an ITEM_UNDO that reverts a sale', async () => {
     await withDb(async (db) => {
       seedMatch(db, 'm1');

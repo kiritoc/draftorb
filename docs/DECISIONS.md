@@ -1020,6 +1020,8 @@ Mode flag `stateBucketMode` on aggregation options; default
 Update: `stateBucket`/`item_state_scale` in engine `item-context.ts` and
 `aggregate-items.ts`.
 
+Update (2026-11-30, B-120) — ACCEPTED (owner, 2026-11-30): the team gold difference behind `item_events.team_gold_diff`, `item_state_scale.gold_sd`, `state-scale.json` and the `ahead|even|behind` bucket is computed from each participant's `totalGold` (gold earned), not `currentGold` (unspent gold); `currentGold` is used only when `totalGold` is absent. `lane_snapshots` store `gold` from `totalGold`, `cs` as lane minions plus jungle monsters, and `position` as `"x,y"`. `stateAheadGoldDiff` and `stateZAhead` are unchanged (a change would need a D-023 backtest). Stored rows keep the old values until the owner resets the `item-events` and `lane-snapshots` extractor runs, refetches the timelines and re-aggregates. Owner answer to "yes or no on ... TS-14" (translated from French): "EVERYTHING."
+
 ### D-086 — Starter bundles and lane archetype backoff — ACCEPTED (owner, 2026-11-29), starter-bundle clause only (lane-archetype clause superseded by D-095)
 
 `participant_starters` stores the net purchased bundle per

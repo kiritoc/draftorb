@@ -38,6 +38,28 @@ describe('extractLaneSnapshots', () => {
     expect(rows.some((r) => r.minute === 20 || r.minute === 25)).toBe(false);
   });
 
+  it('reads total gold, total cs and the coordinate position of real frames (B-120)', () => {
+    const tl = timeline([
+      {
+        timestamp: 305_000,
+        participantFrames: {
+          '1': pf(1, {
+            position: { x: 554, y: 581 },
+            currentGold: 120,
+            totalGold: 2400,
+            minionsKilled: 30,
+            jungleMinionsKilled: 4,
+          }),
+        },
+      },
+    ]);
+    expect(extractLaneSnapshots(tl)[0]).toMatchObject({
+      position: '554,581',
+      gold: 2400,
+      cs: 34,
+    });
+  });
+
   it('returns no rows for matches without participantFrames', () => {
     expect(extractLaneSnapshots(timeline([{ timestamp: 1000, events: [] }]))).toEqual([]);
     expect(extractLaneSnapshots(timeline([]))).toEqual([]);

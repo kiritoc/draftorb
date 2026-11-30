@@ -104,7 +104,11 @@ function compareEvents(a: FlatEvent, b: FlatEvent): number {
   return a.ts - b.ts || a.seq - b.seq;
 }
 
-/** Folds `participantFrames.currentGold` into per-team gold totals per frame. */
+/**
+ * Folds `participantFrames.totalGold` (gold earned; `currentGold`, the
+ * unspent gold, only when it is absent) into per-team totals per frame
+ * (B-120): a team that has just shopped must not read as behind.
+ */
 function frameGoldTimeline(
   timeline: RiotMatchTimeline,
   teamByParticipantId: ReadonlyMap<number, number>,
@@ -118,7 +122,7 @@ function frameGoldTimeline(
     for (const [key, value] of Object.entries(participantFrames)) {
       const participantId = Number(key);
       const teamId = teamByParticipantId.get(participantId);
-      const gold = value?.currentGold;
+      const gold = value?.totalGold ?? value?.currentGold;
       if (teamId === undefined || gold === undefined) continue;
       teamGold.set(teamId, (teamGold.get(teamId) ?? 0) + gold);
     }

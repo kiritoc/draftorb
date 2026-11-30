@@ -36,7 +36,7 @@ CREATE TABLE item_events (    -- RAW timeline item events (T-051 Phase B, D-084)
   ts_ms INTEGER NOT NULL, seq INTEGER NOT NULL DEFAULT 0,  -- per-participant order; same-ms duplicates preserved
   event_type TEXT NOT NULL,   -- 'purchase' | 'undo' | 'sold' | 'destroyed'
   item_id INTEGER NOT NULL, before_id INTEGER, after_id INTEGER,  -- ITEM_UNDO payload; a sale undo (beforeId 0) has before_id NULL, item_id = after_id = the restored item (B-103)
-  team_gold_diff INTEGER NOT NULL, kills_diff INTEGER NOT NULL,   -- purchaser team minus enemy team at ts_ms
+  team_gold_diff INTEGER NOT NULL, kills_diff INTEGER NOT NULL,   -- purchaser team minus enemy team at ts_ms (gold = summed participant `totalGold`, `currentGold` only when absent; B-120)
   PRIMARY KEY (match_id, participant_id, ts_ms, seq)
 );
 CREATE TABLE kill_events (    -- CHAMPION_KILL facts (D-084)
@@ -47,7 +47,7 @@ CREATE TABLE kill_events (    -- CHAMPION_KILL facts (D-084)
 );
 CREATE TABLE match_participant_ids (match_id TEXT NOT NULL, participant_id INTEGER NOT NULL, puuid TEXT NOT NULL, PRIMARY KEY (match_id, participant_id));
 -- lane_snapshots and participant_challenges have no FK to matches: `prune` and the `matches` reject paths delete their rows explicitly, and `prune` sweeps orphans (B-107, D-122 Update)
-CREATE TABLE lane_snapshots (   -- per-participant stats at minutes 5/10/15/20/25 (T-122)
+CREATE TABLE lane_snapshots (   -- per-participant stats at minutes 5/10/15/20/25 (T-122); gold = totalGold, cs = minions + jungle monsters, position = "x,y" (B-120)
   match_id TEXT NOT NULL, participant_id INTEGER NOT NULL, minute INTEGER NOT NULL,
   ts_ms INTEGER NOT NULL, position TEXT, level INTEGER, gold INTEGER, xp INTEGER, cs INTEGER,
   PRIMARY KEY (match_id, participant_id, minute)

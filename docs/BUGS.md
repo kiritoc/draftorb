@@ -6,6 +6,7 @@ Severity: S1 blocker, S2 major, S3 minor, S4 cosmetic. Status: OPEN, INVESTIGATI
 
 | ID    | Sev | Area           | Title                                                                                                                                                                                                                                                                  | Status | Found by/date              | Ticket  |
 | ----- | --- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | -------------------------- | ------- |
+| B-120 | S2  | etl            | `team_gold_diff` and lane snapshots used `currentGold` (unspent gold) instead of `totalGold`; snapshots also stored a NULL position (coordinate object read as a string) and a CS without jungle monsters                                                              | FIXED  | review batch/2026-11-30    | TS-14   |
 | B-104 | S2  | etl            | Item-build aggregation counted undone purchases (a purchase reverted by `ITEM_UNDO` kept its `item_build` row) and a re-bought item counted one game twice                                                                                                             | FIXED  | review batch/2026-11-30    | TS-12   |
 | B-119 | S2  | etl            | `CONTROL_WARD_ITEM_IDS` held the Stealth Ward trinket (3340) instead of Control Ward (2055), so the SUPPORT role-quest slot aggregated trinket pickups and ignored real Control Ward purchases                                                                         | FIXED  | review batch/2026-11-30    | TS-11   |
 | B-118 | S2  | engine         | Runes, summoner spells and starter bundles judged evidence only at a pick's narrowest sighting, so picks thin in a narrow context but well evidenced one level broader were labelled insufficient and ranked below rare broad picks                                    | FIXED  | review batch/2026-11-30    | TS-17   |
@@ -115,6 +116,15 @@ Review notes that predate the bug log live in [Review history](#review-history) 
 - Fix (commit/ticket): not fixed in the 2026-11-30 review batch (the files are the batch's instructions and are not edited). The owner removes `fable-instructions/` (or formats it) before pushing. Until then the batch gate is "no new failure compared with the baseline": typecheck, lint and tests green, and Prettier warns on these three files only.
 
 ## Fixed
+
+### B-120 — `team_gold_diff` and lane snapshots used `currentGold` (unspent gold) — FIXED
+
+- Severity / Area: S2 / etl (`timeline-events.ts` `frameGoldTimeline`, `timeline-snapshots.ts` `extractLaneSnapshots`, `riot/schemas.ts`; D-085)
+- Steps to reproduce: a timeline frame where one team has just shopped (`currentGold` near 0, `totalGold` high).
+- Expected / Actual: expected the gold lead from gold earned; actual the difference of unspent gold, so a team that had just shopped read as behind. This feeds `item_state_scale.gold_sd`, `state-scale.json` and every `item_build` state bucket. `lane_snapshots.position` was always NULL (the payload holds `{ x, y }`) and `cs` omitted jungle monsters.
+- Environment: reproduced by unit tests (macOS, Node 26); field meanings from Riot's public sample timeline (LIKELY, not from a payload fetched by this project).
+- Suspected cause: field choice at implementation.
+- Fix (commit/ticket): the frame schema declares `totalGold`; team gold uses `totalGold ?? currentGold`; snapshots store `gold` from `totalGold` (fallback `currentGold`), `cs` = `minionsKilled + jungleMinionsKilled` when both exist, `position` = `"x,y"` for a coordinate object. No migration (the column is TEXT). D-085 Update (ACCEPTED, owner 2026-11-30); DATA_MODEL updated. Regression tests: `timeline.test.ts` "uses totalGold for team_gold_diff (B-120)" and "falls back to currentGold when totalGold is absent", `timeline-snapshots.test.ts` "reads total gold, total cs and the coordinate position of real frames (B-120)". Owner follow-up: reset the `item-events` and `lane-snapshots` extractor runs, refetch timelines (batched with B-103), then `pnpm etl aggregate` and `export`; expect changed `state-scale.json` values.
 
 ### B-104 — Undone purchases still counted, and a re-buy counted one game twice — FIXED
 

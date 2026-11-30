@@ -3,7 +3,8 @@
  *
  * Picks, for each target minute, the first timeline frame at-or-after that
  * minute (frame timestamps are not exactly on the minute — Phase 0 payload
- * check) and records each participant's level/gold/XP/CS/position. Matches
+ * check) and records each participant's level, total gold, XP, CS (lane
+ * minions plus jungle monsters) and `"x,y"` position (B-120). Matches
  * without participantFrames (early surrender, remake) yield no rows.
  */
 
@@ -30,6 +31,24 @@ function str(value: unknown): string | null {
   return typeof value === 'string' && value.length > 0 ? value : null;
 }
 
+/** Real frames carry `{ x, y }` map coordinates; stored as `"x,y"` (B-120). */
+function position(value: unknown): string | null {
+  if (value !== null && typeof value === 'object') {
+    const { x, y } = value as { x?: unknown; y?: unknown };
+    const px = num(x);
+    const py = num(y);
+    return px === null || py === null ? null : `${px},${py}`;
+  }
+  return str(value);
+}
+
+/** Lane minions plus jungle monsters when both are reported (B-120). */
+function creepScore(minions: unknown, jungle: unknown): number | null {
+  const m = num(minions);
+  const j = num(jungle);
+  return m !== null && j !== null ? m + j : m;
+}
+
 /**
  * Extracts lane snapshots from a match-v5 timeline. Pure: no I/O.
  */
@@ -52,11 +71,12 @@ export function extractLaneSnapshots(timeline: RiotMatchTimeline): LaneSnapshotR
         participant_id: participantId,
         minute,
         ts_ms: ts,
-        position: str(value?.position),
+        position: position(value?.position),
         level: num(value?.level),
-        gold: num(value?.currentGold),
+        // Gold earned; unspent `currentGold` only when `totalGold` is absent.
+        gold: num(value?.totalGold) ?? num(value?.currentGold),
         xp: num(value?.xp),
-        cs: num(value?.minionsKilled),
+        cs: creepScore(value?.minionsKilled, value?.jungleMinionsKilled),
       });
     }
   }

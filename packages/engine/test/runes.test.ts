@@ -145,6 +145,27 @@ describe('computeEnemyDamageMix', () => {
 });
 
 describe('recommendRunes', () => {
+  it('never lets thin pages push a sufficient page out of topPages', () => {
+    // Narrow context: three thin pages (nEff 12). Global: the same three
+    // pages, well evidenced, plus a sufficient fourth page D (B-114).
+    const exp = runeExp([
+      ctx(
+        LANE1_KEY,
+        3,
+        [9001, 9002, 9003].map((id) => mkPage(id, 7, 12, 12, { players: 5 })),
+      ),
+      ctx('global', 5, [
+        mkPage(9001, 160, 300, 300, { players: 60 }),
+        mkPage(9002, 156, 300, 300, { players: 60 }),
+        mkPage(9003, 153, 300, 300, { players: 60 }),
+        mkPage(9004, 100, 200, 200, { players: 40 }),
+      ]),
+    ]);
+    const result = recommendRunes(draft(), CHAMP, exp, runeData());
+    expect(result.pages.length).toBeGreaterThan(0);
+    expect(result.pages.some((p) => !p.lowData && (p.players ?? 0) >= 3)).toBe(true);
+  });
+
   it('scores pages from the most specific lane context', () => {
     // n_eff = gamesW^2 / gamesW2 = 1600/40 = 40 for both pages.
     const strong = mkPage(8001, 30, 40, 40, { pickShare: 0.6, players: 12 });

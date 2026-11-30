@@ -620,6 +620,8 @@ Note: kRune = 40 and topPages = 3 are priors; calibrated in T-027.b through the 
 
 Owner confirmation (2026-11-15, owner review of the DECISIONS_AMENDMENTS status table): the assumptions marked PROPOSED in this entry are confirmed by the owner.
 
+Update (2026-11-30, B-114) — ACCEPTED (owner, 2026-11-30): item 4 ranking is amended to apply the B-086 evidence-first rule to rune pages: pages that pass the D-102 evidence gate (`meetsEvidenceGate`: `n_eff` and distinct players) rank before thin pages; within each class the order stays shrunk win rate, then `pickShare`, then page key. Scoring context, `lowData`, `nEff` and the adaptation hint are unchanged. Owner answer to "yes or no on TS-11, TS-16, ..." (translated from French): "EVERYTHING."
+
 Owner decision 2026-11-07.
 
 Owner decision 2026-11-08.

@@ -13,6 +13,10 @@
  * is shrunk toward the same page's estimate in the next broader context
  * (recursive, terminating at 0.5), mirroring the D-021 layered model.
  *
+ * Ranking (D-059 item 4, amended 2026-11-30): pages that pass the D-102
+ * evidence gate rank before thin pages; then shrunk win rate, pick share
+ * and page key.
+ *
  * No DOM, no Node APIs, no network, no file I/O, no randomness.
  */
 
@@ -29,7 +33,7 @@ import type {
 } from '@draftorb/shared';
 import { DEFAULT_CONFIG, DEFAULT_RUNE_CONFIG, rankToBucket } from './config.js';
 import type { RankWeightingConfig, RuneConfig } from './config.js';
-import { isLowData } from './levels.js';
+import { isLowData, meetsEvidenceGate } from './levels.js';
 import { shrink } from './weighting.js';
 import { aggregateContextPages, computeEnemyDamageMix, contextKeys } from './runes-context.js';
 import type { PageAgg, ScoredContext } from './runes-context.js';
@@ -162,11 +166,19 @@ export function recommendRunes(
     }
   }
 
+  // Evidence first (B-086 rule applied to runes, B-114): a page below the
+  // D-102 evidence gate never outranks one that meets it, so thin pages of a
+  // narrow context cannot push a usable page out of `topPages`. Within each
+  // class the shrunk score ranks, pick share breaks ties, then the key.
   const ranked = [...scored.entries()]
     .map(([key, s]) => ({ key, ...s }))
     .sort(
       (a, b) =>
-        b.score - a.score || b.agg.pickShare - a.agg.pickShare || a.key.localeCompare(b.key),
+        Number(meetsEvidenceGate(b.agg.gamesE, b.agg.players, config)) -
+          Number(meetsEvidenceGate(a.agg.gamesE, a.agg.players, config)) ||
+        b.score - a.score ||
+        b.agg.pickShare - a.agg.pickShare ||
+        a.key.localeCompare(b.key),
     )
     .slice(0, Math.max(0, runeConfig.topPages));
 

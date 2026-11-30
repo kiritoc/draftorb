@@ -6,6 +6,7 @@ Severity: S1 blocker, S2 major, S3 minor, S4 cosmetic. Status: OPEN, INVESTIGATI
 
 | ID    | Sev | Area           | Title                                                                                                                                                                                                                                                                  | Status | Found by/date              | Ticket  |
 | ----- | --- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | -------------------------- | ------- |
+| B-114 | S2  | engine         | `recommendRunes` ranked pages by shrunk score before the D-102 evidence gate (B-086 was fixed for spells and starters only), so thin pages could push a sufficient page out of the top pages and the setup screen reported insufficient data                           | FIXED  | review batch/2026-11-30    | TS-16   |
 | B-113 | S2  | desktop        | After a role switch the pick screen ranked the new role with the previous role's dataset until the new load finished, with no loading indicator                                                                                                                        | FIXED  | review batch/2026-11-30    | TS-19   |
 | B-112 | S2  | desktop        | A same-patch aggregate refresh was not atomic: an interrupted write left a cache mixing two releases that passed every consistency check                                                                                                                               | FIXED  | review batch/2026-11-30    | TS-20   |
 | B-111 | S3  | desktop        | The aggregate download timeout covered only the response headers: a transfer that stalled after the headers left `ensureData` pending for the whole session                                                                                                            | FIXED  | review batch/2026-11-30    | TS-39   |
@@ -118,6 +119,15 @@ Review notes that predate the bug log live in [Review history](#review-history) 
 - Fix (commit/ticket): not fixed in the 2026-11-30 review batch (the files are the batch's instructions and are not edited). The owner removes `fable-instructions/` (or formats it) before pushing. Until then the batch gate is "no new failure compared with the baseline": typecheck, lint and tests green, and Prettier warns on these three files only.
 
 ## Fixed
+
+### B-114 — `recommendRunes` lacked the B-086 evidence-first ordering — FIXED
+
+- Severity / Area: S2 / engine (`packages/engine/src/runes.ts` `recommendRunes`; D-059 item 4, SPECS §8.1)
+- Steps to reproduce: a rune export whose narrow lane context holds three thin pages (nEff 12, 5 players) and whose global context holds the same pages plus a sufficient fourth page; call `recommendSetupRunes` in `topPlayers` mode.
+- Expected / Actual: expected the sufficient page among the returned pages and `dataAvailable: true`; actual the three thin pages filled `topPages`, the sufficient one was cut and the setup screen showed the D-103 broader-statistic fallback.
+- Environment: reproduced by the new engine tests (macOS, Node 26).
+- Suspected cause: B-086 applied the evidence-first comparator to `recommendSummoners`/`recommendStarters` only.
+- Fix (commit/ticket): the rune sort puts pages passing `meetsEvidenceGate` first, then shrunk score, pick share and key; nothing else changes (scoring context, `lowData`, `nEff`, adaptation hint stay; no schema or export change; no golden file changed). D-059 item 4 amended by an Update line (ACCEPTED, owner 2026-11-30); SPECS §8.1 and the `runes.ts` header updated. Regression tests: `runes.test.ts` "never lets thin pages push a sufficient page out of topPages", `setup.test.ts` "reports data available when thin narrow pages shadow a sufficient broader page (B-114)". The residual (evidence judged at the narrowest sighting) is TS-17.
 
 ### B-113 — Role switch showed recommendations from the previous role's dataset — FIXED
 

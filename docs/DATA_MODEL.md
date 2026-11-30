@@ -35,7 +35,7 @@ CREATE TABLE item_events (    -- RAW timeline item events (T-051 Phase B, D-084)
   participant_id INTEGER NOT NULL, puuid TEXT NOT NULL,
   ts_ms INTEGER NOT NULL, seq INTEGER NOT NULL DEFAULT 0,  -- per-participant order; same-ms duplicates preserved
   event_type TEXT NOT NULL,   -- 'purchase' | 'undo' | 'sold' | 'destroyed'
-  item_id INTEGER NOT NULL, before_id INTEGER, after_id INTEGER,  -- ITEM_UNDO payload
+  item_id INTEGER NOT NULL, before_id INTEGER, after_id INTEGER,  -- ITEM_UNDO payload; a sale undo (beforeId 0) has before_id NULL, item_id = after_id = the restored item (B-103)
   team_gold_diff INTEGER NOT NULL, kills_diff INTEGER NOT NULL,   -- purchaser team minus enemy team at ts_ms
   PRIMARY KEY (match_id, participant_id, ts_ms, seq)
 );

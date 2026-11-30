@@ -576,7 +576,10 @@ export async function aggregateItemBuilds(
           continue;
         }
         if (ev.event_type === 'undo') {
-          applyDelta(ev.before_id ?? ev.item_id, -1);
+          // Same rule as engine netPurchasedItems: a sale undo (no before_id)
+          // only restores after_id (B-103).
+          if (ev.before_id !== null) applyDelta(ev.before_id, -1);
+          else if (ev.after_id === null) applyDelta(ev.item_id, -1);
           if (ev.after_id !== null && ev.after_id > 0) applyDelta(ev.after_id, 1);
           continue;
         }

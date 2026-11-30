@@ -532,6 +532,31 @@ describe('aggregateItemBuilds', () => {
   });
 });
 
+describe('aggregateItemBuilds sale undo', () => {
+  it('restores the slot after a sale undo', async () => {
+    await withDbAsync(async (db, tagsPath) => {
+      seedGame(db, 'm1', {
+        events: [
+          { ts: 10_000, itemId: 9001 },
+          { ts: 20_000, itemId: 9001 },
+          { ts: 30_000, itemId: 9001, eventType: 'sold' },
+          { ts: 31_000, itemId: 9001, eventType: 'undo', beforeId: null, afterId: 9001 },
+          { ts: 40_000, itemId: 9002 },
+        ],
+      });
+      const rows = await aggregateItemBuilds(db, {
+        tagsPath,
+        fetchFn: mockFetch(),
+        itemClasses: TEST_CLASSES,
+        config: AGG_CONFIG,
+      });
+      // Two copies of 9001 are owned again after the undo, so 9002 is the
+      // third completed item.
+      expect(findRow(rows, (r) => r.itemId === 9002 && r.decisionKind === 'item')?.slotIdx).toBe(3);
+    });
+  });
+});
+
 describe('aggregateItemBuilds unknown items', () => {
   it('warns about purchased items without a class', async () => {
     await withDbAsync(async (db, tagsPath) => {

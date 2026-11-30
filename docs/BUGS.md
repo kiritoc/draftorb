@@ -6,6 +6,7 @@ Severity: S1 blocker, S2 major, S3 minor, S4 cosmetic. Status: OPEN, INVESTIGATI
 
 | ID    | Sev | Area           | Title                                                                                                                                                                                                                                                                  | Status | Found by/date              | Ticket  |
 | ----- | --- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | -------------------------- | ------- |
+| B-103 | S2  | etl+engine     | Sale-undo timeline events (`ITEM_UNDO` with `beforeId = 0`) were dropped at extraction, and both undo replays removed `item_id` first, under-counting a restored item when two copies were owned                                                                       | FIXED  | review batch/2026-11-30    | TS-13   |
 | B-102 | S2  | etl            | `loadItemClasses()` swallowed every read/parse failure of the item classes files, so a broken `data/item-classes.generated.json` silently classified every purchase as `component` and emptied the item builds                                                         | FIXED  | review batch/2026-11-30    | TS-15   |
 | B-101 | S2  | etl            | The unenriched-match retry pass of `matches` ignored `--time-budget`, `--call-budget` and an early stop, had no failure limit, and counted `RiotAuthError` as an ordinary enrichment failure                                                                           | FIXED  | review batch/2026-11-30    | TS-04   |
 | B-100 | S2  | etl            | One non-transient timeline error (404, schema) aborted every timeline run at the same match, so all older pending matches were never processed                                                                                                                         | FIXED  | review batch/2026-11-30    | TS-05   |
@@ -98,6 +99,15 @@ Review notes that predate the bug log live in [Review history](#review-history) 
 - Fix (commit/ticket): not fixed in the 2026-11-30 review batch (the files are the batch's instructions and are not edited). The owner removes `fable-instructions/` (or formats it) before pushing. Until then the batch gate is "no new failure compared with the baseline": typecheck, lint and tests green, and Prettier warns on these three files only.
 
 ## Fixed
+
+### B-103 — Sale-undo events were dropped at extraction — FIXED
+
+- Severity / Area: S2 / etl + engine (`timeline-events.ts` `extractTimelineEvents`, `aggregate-items.ts` replay, engine `item-context.ts` `netPurchasedItems`)
+- Steps to reproduce: a timeline with `ITEM_PURCHASED 3078`, `ITEM_SOLD 3078`, `ITEM_UNDO {beforeId: 0, afterId: 3078}` (the sale-undo shape recorded in `docs/reports/d082-audit.md`).
+- Expected / Actual: expected three `item_events` rows, the item owned again; actual `event.itemId ?? event.beforeId ?? event.afterId` stopped at `0` and the event was discarded, so the item stayed sold: later completed items were written one slot too low, enemy threat profiles under-counted items and starter bundles could miss an item. The replays also removed `item_id` for a sale undo, which is only harmless while a single copy is owned.
+- Environment: code path; reproduced by the new unit tests (macOS, Node 26).
+- Suspected cause: `??` does not skip `0`; replay fallback order.
+- Fix (commit/ticket): extraction picks the first positive id; both replays (aggregator and engine) remove `before_id` when present, remove `item_id` only when both ids are absent, then add `after_id`. The `beforeId 0 / afterId > 0` shape stays a sale undo (the trinket purchase-undo ambiguity, audit open question 4, is not resolved here). Header comment of `timeline-events.ts` and `docs/DATA_MODEL.md` updated. Regression tests: `timeline.test.ts` "keeps an ITEM_UNDO that reverts a sale", `packages/engine/test/item-context.test.ts` "netPurchasedItems restores a sold copy on a sale undo (before_id null)", `aggregate-items.test.ts` "restores the slot after a sale undo". Stored matches recover only after the owner resets their `item-events` extractor runs, refetches the timelines and re-aggregates (batch it with the TS-14 refetch).
 
 ### B-102 — `loadItemClasses()` swallowed every failure — FIXED
 

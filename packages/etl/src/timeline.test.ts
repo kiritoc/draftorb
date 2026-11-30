@@ -264,6 +264,28 @@ describe('runTimelinePipeline', () => {
     });
   });
 
+  it('keeps an ITEM_UNDO that reverts a sale', async () => {
+    await withDb(async (db) => {
+      seedMatch(db, 'm1');
+      const client = mockClient(
+        makeTimeline([
+          { timestamp: 10_000, type: 'ITEM_PURCHASED', participantId: 1, itemId: 3078 },
+          { timestamp: 20_000, type: 'ITEM_SOLD', participantId: 1, itemId: 3078 },
+          { timestamp: 21_000, type: 'ITEM_UNDO', participantId: 1, beforeId: 0, afterId: 3078 },
+        ]),
+      );
+      await runTimelinePipeline({ db, client });
+      const rows = itemEventRows(db, 'm1');
+      expect(rows).toHaveLength(3);
+      expect(rows[2]).toMatchObject({
+        event_type: 'undo',
+        item_id: 3078,
+        before_id: null,
+        after_id: 3078,
+      });
+    });
+  });
+
   it('attributes pseudo participantId 0 purchases to a support', async () => {
     await withDb(async (db) => {
       seedMatch(db, 'm1');

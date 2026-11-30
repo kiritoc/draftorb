@@ -6,6 +6,7 @@ Severity: S1 blocker, S2 major, S3 minor, S4 cosmetic. Status: OPEN, INVESTIGATI
 
 | ID    | Sev | Area           | Title                                                                                                                                                                                                                                                                  | Status | Found by/date              | Ticket  |
 | ----- | --- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | -------------------------- | ------- |
+| B-111 | S3  | desktop        | The aggregate download timeout covered only the response headers: a transfer that stalled after the headers left `ensureData` pending for the whole session                                                                                                            | FIXED  | review batch/2026-11-30    | TS-39   |
 | B-110 | S2  | desktop        | Every aggregate download failure (HTTP error, corrupt archive, incompatible manifest version, cache write error) was swallowed and shown as "(offline)", so an online user was never told to update the program                                                        | FIXED  | review batch/2026-11-30    | TS-21   |
 | B-109 | S2  | scripts        | `check-secrets` could not detect a key in the documented `RGAPI-` + dashed-UUID format, silently skipped text files above 4 MiB, and CI never gives it the `RIOT_API_KEY` value                                                                                        | FIXED  | review batch/2026-11-30    | TS-08   |
 | B-108 | S2  | scripts        | `live-client-probe` dumps kept other players' identifiers (`riotId`, `riotIdTagLine`, event names such as `KillerName`) and its output directory was not gitignored, while the script told the user to attach the dumps to a public issue                              | FIXED  | review batch/2026-11-30    | TS-09   |
@@ -115,6 +116,15 @@ Review notes that predate the bug log live in [Review history](#review-history) 
 - Fix (commit/ticket): not fixed in the 2026-11-30 review batch (the files are the batch's instructions and are not edited). The owner removes `fable-instructions/` (or formats it) before pushing. Until then the batch gate is "no new failure compared with the baseline": typecheck, lint and tests green, and Prettier warns on these three files only.
 
 ## Fixed
+
+### B-111 — Download timeout covered only the response headers — FIXED
+
+- Severity / Area: S3 / desktop (`apps/desktop/ui/src/data/aggregates.ts` `withTimeout`, `fetchWithTimeout`, `downloadAggregates`)
+- Steps to reproduce: the release host sends headers, then the body stalls.
+- Expected / Actual: expected a timeout and the cache fallback; actual the 15 s limit was raced against `fetch` only (the browser branch even cleared its abort timer when `fetch` resolved), `response.arrayBuffer()` never settled, the header showed "No data loaded yet" for the whole session and no stale notice appeared.
+- Environment: code path; reproduced by the new unit test with fake timers (macOS, Node 26). That the Tauri HTTP plugin resolves at headers and has no body timeout was not verified at runtime.
+- Suspected cause: deadline scoped to the headers.
+- Fix (commit/ticket): new `fetchArchive(url)` runs the fetch, the HTTP status check and the body read under one deadline in both branches (the browser branch also aborts its request on timeout); the deadline is the new UI constant `DOWNLOAD_TIMEOUT_MS = 60_000` (was `FETCH_TIMEOUT_MS = 15_000` for the headers only; not a tuned engine parameter). The message stays `download timed out` and is classified `network` (B-110). Regression test: `aggregates.test.ts` "falls back when the body never arrives" (cold cache gives `none`, warm cache gives `stale: true`).
 
 ### B-110 — Every download failure was reported as "(offline)" — FIXED
 

@@ -59,7 +59,11 @@ export type DataLoad =
     };
 
 const META_NAME = 'cache-meta.json';
-const FETCH_TIMEOUT_MS = 15_000;
+/**
+ * One deadline for the whole transfer, headers and body (B-111). UI constant,
+ * not a tuned engine parameter; the archive is about 1.5 MiB (D-124).
+ */
+export const DOWNLOAD_TIMEOUT_MS = 60_000;
 /** Archive-root files written last so a mid-download crash leaves either the
  * old consistent cache or a detectable latest/meta mismatch. `backtest-draft.json`
  * is optional in the archive (B-080): when a republish drops it, the loader
@@ -184,10 +188,13 @@ async function readConsistentMeta(): Promise<CacheMeta | null> {
 
 // ---------- download ----------
 
-async function withTimeout<T>(promise: Promise<T>): Promise<T> {
+async function withTimeout<T>(promise: Promise<T>, onTimeout?: () => void): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error('download timed out')), FETCH_TIMEOUT_MS);
+    timer = setTimeout(() => {
+      onTimeout?.();
+      reject(new Error('download timed out'));
+    }, DOWNLOAD_TIMEOUT_MS);
   });
   try {
     return await Promise.race([promise, timeout]);
@@ -196,20 +203,26 @@ async function withTimeout<T>(promise: Promise<T>): Promise<T> {
   }
 }
 
-async function fetchWithTimeout(url: string): Promise<Response> {
+async function readBody(response: Response): Promise<ArrayBuffer> {
+  if (!response.ok) {
+    throw new AggregateDownloadError('http', `download failed: HTTP ${response.status}`);
+  }
+  return response.arrayBuffer();
+}
+
+/** Fetches the archive bytes; the deadline covers the headers and the body. */
+async function fetchArchive(url: string): Promise<ArrayBuffer> {
   // GitHub release assets do not send CORS headers, so inside the Tauri
   // webview the request must go through the http plugin (Rust-side fetch,
   // which the webview cannot abort — the timeout is a race there).
   if (isTauri()) {
-    return withTimeout(tauriFetch(url) as Promise<Response>);
+    return withTimeout((async () => readBody((await tauriFetch(url)) as Response))());
   }
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
-  try {
-    return await fetch(url, { signal: controller.signal });
-  } finally {
-    clearTimeout(timer);
-  }
+  return withTimeout(
+    (async () => readBody(await fetch(url, { signal: controller.signal })))(),
+    () => controller.abort(),
+  );
 }
 
 /**
@@ -267,18 +280,15 @@ async function phase<T>(failure: DataFailure, run: () => Promise<T>): Promise<T>
  * `AggregateDownloadError` classifying the failure (B-110).
  */
 export async function downloadAggregates(url = PUBLIC_DATA_URL): Promise<CacheMeta> {
-  const response = await phase('network', () => fetchWithTimeout(url));
-  if (!response.ok) {
-    throw new AggregateDownloadError('http', `download failed: HTTP ${response.status}`);
-  }
-  const { tar, latest } = await phase('invalid-archive', () => readArchive(response));
+  const body = await phase('network', () => fetchArchive(url));
+  const { tar, latest } = await phase('invalid-archive', () => readArchive(body));
   return phase('cache-write', () => cacheArchive(tar, latest));
 }
 
 async function readArchive(
-  response: Response,
+  body: ArrayBuffer,
 ): Promise<{ tar: TarEntry[]; latest: { patch: string; generatedAt: string } }> {
-  const tar = parseTar(await gunzip(await response.arrayBuffer()));
+  const tar = parseTar(await gunzip(body));
   if (tar.length === 0) throw new Error('empty aggregates archive');
 
   const byName = new Map(tar.map((e) => [e.name, e.data]));

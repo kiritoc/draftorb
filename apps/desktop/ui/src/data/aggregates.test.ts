@@ -21,6 +21,7 @@ vi.mock('@tauri-apps/plugin-http', () => ({
 
 import { invokeCommand, isTauri } from '../tauri';
 import {
+  DOWNLOAD_TIMEOUT_MS,
   cacheRead,
   cacheWrite,
   clearDataCache,
@@ -284,6 +285,42 @@ describe('ensureData', () => {
       kind: 'none',
       failure: 'cache-write',
     });
+  });
+
+  it('falls back when the body never arrives', async () => {
+    const stalled = () =>
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(
+          async () =>
+            ({
+              ok: true,
+              status: 200,
+              arrayBuffer: () => new Promise<ArrayBuffer>(() => {}),
+            }) as unknown as Response,
+        ),
+      );
+    vi.useFakeTimers();
+    try {
+      stalled();
+      const cold = ensureData('https://example.test/x.tar.gz');
+      await vi.advanceTimersByTimeAsync(DOWNLOAD_TIMEOUT_MS + 1);
+      expect(await cold).toEqual({ kind: 'none', failure: 'network' });
+    } finally {
+      vi.useRealTimers();
+    }
+
+    mockFetch(makeTarball(fixture()));
+    await downloadAggregates('https://example.test/x.tar.gz');
+    vi.useFakeTimers();
+    try {
+      stalled();
+      const warm = ensureData('https://example.test/x.tar.gz');
+      await vi.advanceTimersByTimeAsync(DOWNLOAD_TIMEOUT_MS + 1);
+      expect(await warm).toMatchObject({ kind: 'loaded', stale: true, failure: 'network' });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('keeps the failure on a stale fallback', async () => {

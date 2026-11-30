@@ -6,6 +6,7 @@ Severity: S1 blocker, S2 major, S3 minor, S4 cosmetic. Status: OPEN, INVESTIGATI
 
 | ID    | Sev | Area           | Title                                                                                                                                                                                                                                                                  | Status | Found by/date              | Ticket  |
 | ----- | --- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | -------------------------- | ------- |
+| B-128 | S3  | etl            | `profile-sync` rewrote a failed profile's export (code, workflow comment and D-070 say it is kept), exported a failed first sync as a fresh empty profile, and a sync resumed over several runs stored the oldest chunk's game time as its cursor                      | FIXED  | review batch/2026-11-30    | TS-25   |
 | B-127 | S3  | etl            | `profile-sync` had no skip path for a permanently failing match: one 404 or schema-invalid id froze the profile's cursor, so new games were never discovered                                                                                                           | FIXED  | review batch/2026-11-30    | TS-24   |
 | B-126 | S3  | etl            | `backfill-challenges` and `backfill-profile-starters` stamped any non-transient error (including bugs and `TypeError: terminated`) as permanent "no data"; `backfill-summoners` aborted on the same 404 match forever                                                  | FIXED  | review batch/2026-11-30    | TS-23   |
 | B-125 | S3  | desktop        | The Live Client Data reader speaks plain HTTP while Riot documents that API as HTTPS with a self-signed certificate; if the game accepts only TLS, every request fails and looks like "not in a game" (latent: reader off by default, no screen uses it)               | OPEN   | review batch/2026-11-30    | F-12    |
@@ -133,6 +134,15 @@ Review notes that predate the bug log live in [Review history](#review-history) 
 - Fix (commit/ticket): not fixed in the 2026-11-30 review batch (the files are the batch's instructions and are not edited). The owner removes `fable-instructions/` (or formats it) before pushing. Until then the batch gate is "no new failure compared with the baseline": typecheck, lint and tests green, and Prettier warns on these three files only.
 
 ## Fixed
+
+### B-128 — `profile-sync` rewrote exports on failure — FIXED
+
+- Severity / Area: S3 / etl (`profile-sync.ts` `syncProfile`/`syncProfiles`, `profile-export.ts` `writeProfileExports`; D-070)
+- Steps to reproduce: (1) a profile whose sync fails mid-run; (2) a first sync that fails; (3) a sync limited by `maxGames` resumed over three runs.
+- Expected / Actual: expected the previous export kept, no export before a completed sync, and `last_game_creation` = newest game; actual (1) `writeProfileExports` regenerated every profile's file from the database, (2) the first insert stamped `synced_at = now()` so a failed first sync exported `gameCount: 0` as fresh, (3) `maxCreatedSeen` lived only in memory, so the last (oldest) chunk set the cursor.
+- Environment: reproduced by unit tests (macOS, Node 26).
+- Suspected cause: the export ran for all profiles; first-insert timestamp; in-memory maximum.
+- Fix (commit/ticket): `writeProfileExports` takes `skipIds` (failed this run) and also skips profiles with `synced_at = 0`; both keep their existing file and stay in `index.json`; the first insert stores `synced_at = 0` (no migration; the success path stamps it); `ProfileCursor.maxCreatedSeen` is persisted with every cursor write and seeds the next run. Restores D-070 and the existing comments. Regression tests: `profile-sync.test.ts` (the failing-sync test now runs a day later and checks the bytes, "a failed first sync writes no profile file (B-128)", "a sync resumed over three runs ends with lastGameCreation of the newest game (B-128)") and `profile-export.test.ts` "skipIds keeps the existing file and its index entry (B-128)".
 
 ### B-127 — `profile-sync` had no skip path for a permanently failing match — FIXED
 

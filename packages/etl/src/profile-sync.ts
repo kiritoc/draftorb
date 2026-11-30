@@ -39,6 +39,8 @@ export interface ProfileCursor {
   snapshot: string[];
   processed: number;
   lastGameCreation: number;
+  /** Newest game creation seen by a sync still in progress (B-128). */
+  maxCreatedSeen?: number;
   updatedAt: number;
 }
 
@@ -95,6 +97,9 @@ function readCursor(db: Database.Database, key: string): ProfileCursor | null {
       snapshot: parsed.snapshot.filter((id): id is string => typeof id === 'string'),
       processed: Math.max(0, Math.min(parsed.processed, parsed.snapshot.length)),
       lastGameCreation: typeof parsed.lastGameCreation === 'number' ? parsed.lastGameCreation : 0,
+      ...(typeof parsed.maxCreatedSeen === 'number'
+        ? { maxCreatedSeen: parsed.maxCreatedSeen }
+        : {}),
       updatedAt: typeof parsed.updatedAt === 'number' ? parsed.updatedAt : 0,
     };
   } catch {
@@ -206,7 +211,9 @@ export async function syncProfile(
     entry.riotId.tagLine,
     entry.platform,
     region,
-    now(),
+    // 0 until the first successful sync stamps it below: a failed first sync
+    // must not publish an empty profile as fresh (B-128).
+    0,
     previousCursor,
   );
 
@@ -256,7 +263,9 @@ export async function syncProfile(
   const insertGame = db.prepare(INSERT_GAME);
   const cutoffMs = now() - PROFILE_RETENTION_MS;
   let fetched = 0;
-  let maxCreatedSeen = cursor.lastGameCreation;
+  // Persisted in the cursor: a sync resumed over several runs must end with
+  // the newest game seen, not the last (oldest) chunk's (B-128).
+  let maxCreatedSeen = Math.max(cursor.lastGameCreation, cursor.maxCreatedSeen ?? 0);
   let truncated = false;
 
   for (let i = cursor.processed; i < cursor.snapshot.length; i += 1) {
@@ -358,6 +367,7 @@ export async function syncProfile(
         extraction.row.summoner2_id,
       );
       cursor.processed = i + 1;
+      cursor.maxCreatedSeen = maxCreatedSeen;
       cursor.updatedAt = now();
       writeCursor(db, key, cursor);
     });
@@ -375,6 +385,7 @@ export async function syncProfile(
       entry.id,
     );
   } else {
+    cursor.maxCreatedSeen = maxCreatedSeen;
     writeCursor(db, key, cursor);
   }
 
@@ -470,7 +481,13 @@ export async function syncProfiles(options: ProfileSyncOptions = {}): Promise<Pr
       (options.publish === true
         ? join(defaultPublicDataDir(), 'profiles')
         : LOCAL_PROFILE_EXPORT_DIR);
-    const { written, warnings } = writeProfileExports(db, config, { dir: exportDir, nowMs: now() });
+    // A profile that failed this run keeps its previously published file (D-070).
+    const skipIds = new Set(results.filter((r) => r.status === 'failed').map((r) => r.id));
+    const { written, warnings } = writeProfileExports(db, config, {
+      dir: exportDir,
+      nowMs: now(),
+      skipIds,
+    });
     for (const warning of warnings) log(`Warning: ${warning}`);
     for (const path of written) log(`wrote ${path}`);
 

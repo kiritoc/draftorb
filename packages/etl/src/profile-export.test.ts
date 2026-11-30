@@ -310,4 +310,30 @@ describe('writeProfileExports', () => {
     });
     db.close();
   });
+
+  it('skipIds keeps the existing file and its index entry (B-128)', () => {
+    const db = openDb(':memory:');
+    migrate(db);
+    seedProfile(db);
+    seedGame(db, { matchId: 'M1', createdAt: NOW_MS - DAY_MS });
+    const dir = tempDir();
+    const config = { schemaVersion: 1 as const, profiles: [ENTRY] };
+    writeProfileExports(db, config, { dir, nowMs: NOW_MS });
+    const before = readFileSync(join(dir, 'test-profile.json'), 'utf-8');
+    seedGame(db, { matchId: 'M2', createdAt: NOW_MS - DAY_MS / 2 });
+
+    const { written } = writeProfileExports(db, config, {
+      dir,
+      nowMs: NOW_MS + DAY_MS,
+      skipIds: new Set([ENTRY.id]),
+    });
+
+    expect(written.some((path) => path.endsWith('test-profile.json'))).toBe(false);
+    expect(readFileSync(join(dir, 'test-profile.json'), 'utf-8')).toBe(before);
+    const index = profileIndexSchema.parse(
+      JSON.parse(readFileSync(join(dir, 'index.json'), 'utf-8')),
+    );
+    expect(index.profiles[0]).toMatchObject({ id: 'test-profile', gameCount: 1 });
+    db.close();
+  });
 });

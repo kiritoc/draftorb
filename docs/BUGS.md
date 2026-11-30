@@ -6,6 +6,7 @@ Severity: S1 blocker, S2 major, S3 minor, S4 cosmetic. Status: OPEN, INVESTIGATI
 
 | ID    | Sev | Area           | Title                                                                                                                                                                                                                                                                  | Status | Found by/date              | Ticket  |
 | ----- | --- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | -------------------------- | ------- |
+| B-096 | S2  | desktop        | `load_app_file` reported every read failure (permission, directory, non-UTF-8) as a missing file, so an unreadable `pool.json`/`settings.json` loaded as empty with no notice and the next save overwrote it                                                           | FIXED  | review batch/2026-11-30    | F-01    |
 | B-095 | S3  | desktop        | No CI job runs the 30 Rust unit tests of the desktop shell (`cargo test` never runs on Windows); not fixed in the 2026-11-30 batch because this checkout's `.github/` predates the `windows` CI job                                                                    | OPEN   | review batch/2026-11-30    | F-03    |
 | B-094 | S2  | etl            | `pull --db` replaced only the main database file; stale `-wal`/`-shm` sidecars from a killed writer were replayed by SQLite over the restored snapshot                                                                                                                 | FIXED  | review batch/2026-11-30    | TS-02   |
 | B-093 | S2  | etl            | `rekey` deleted `players` rows and `match-ingest:` cursors of every match it did not scan (failed fetch, rejected key, `--limit`) and exited 0                                                                                                                         | FIXED  | review batch/2026-11-30    | TS-01   |
@@ -81,6 +82,15 @@ Review notes that predate the bug log live in [Review history](#review-history) 
 - Fix (commit/ticket): not fixed in the 2026-11-30 review batch (the files are the batch's instructions and are not edited). The owner removes `fable-instructions/` (or formats it) before pushing. Until then the batch gate is "no new failure compared with the baseline": typecheck, lint and tests green, and Prettier warns on these three files only.
 
 ## Fixed
+
+### B-096 — `load_app_file` reported every read failure as a missing file — FIXED
+
+- Severity / Area: S2 / desktop (`apps/desktop/src-tauri/src/app_files.rs` `load_from`, review finding F-01)
+- Steps to reproduce: make `pool.json` in the program's config directory unreadable (a directory at that path, non-UTF-8 bytes, a permission error) and open the pool editor.
+- Expected / Actual: expected the existing "Your pool was reset: the file was unreadable" notice (SPECS §2.1: corrupted storage gives an empty pool plus a visible notice); actual `load_from` returned `""` (the first-launch value), so the pool loaded empty with no notice and the next edit overwrote the real file. Same for `settings.json`.
+- Environment: code path; reproduced by the Rust unit tests on macOS 26 arm64.
+- Suspected cause: `fs::read_to_string(..).unwrap_or_default()`.
+- Fix (commit/ticket): `load_from` returns `""` only for `ErrorKind::NotFound` and `Err("cannot read <name>: ...")` for every other error, so the frontend `catch` branches of `loadPool`/`loadSettings` show their existing notices. No TypeScript change. Regression tests: `load_fails_when_the_path_is_not_a_file` (replaces `load_returns_empty_when_the_path_is_not_a_file`, which pinned the defect: a deliberate behaviour change, not a loosened test) and `load_fails_for_non_utf8_content`; `load_returns_empty_for_a_missing_file` keeps the first-launch path. Not verified on Windows (no CI in this batch).
 
 ### B-094 — `pull --db` left stale `-wal`/`-shm` sidecars next to the restored database — FIXED
 

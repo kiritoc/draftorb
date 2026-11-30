@@ -24,7 +24,8 @@ fn process_uptime_ms() -> f64 {
         .unwrap_or(-1.0)
 }
 
-/// Allowlisted file from the app config dir; `""` when missing or unreadable.
+/// Allowlisted file from the app config dir; `""` when the file does not
+/// exist; `Err` when it exists but cannot be read.
 #[tauri::command]
 fn load_app_file(app: tauri::AppHandle, name: String) -> Result<String, String> {
     let dir = app.path().app_config_dir().map_err(|e| e.to_string())?;

@@ -2,6 +2,7 @@
 //! the frontend can never read or write anywhere else (no path traversal).
 
 use std::fs;
+use std::io::ErrorKind;
 use std::path::Path;
 
 const ALLOWED: [&str; 2] = ["settings.json", "pool.json"];
@@ -14,10 +15,15 @@ fn check_name(name: &str) -> Result<(), String> {
     }
 }
 
-/// Returns the file content, or `""` when it is missing or unreadable.
+/// Returns the file content; `""` when the file does not exist; `Err` when it
+/// exists but cannot be read (the frontend then shows its "reset" notice).
 pub fn load_from(dir: &Path, name: &str) -> Result<String, String> {
     check_name(name)?;
-    Ok(fs::read_to_string(dir.join(name)).unwrap_or_default())
+    match fs::read_to_string(dir.join(name)) {
+        Ok(text) => Ok(text),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(String::new()),
+        Err(e) => Err(format!("cannot read {name}: {e}")),
+    }
 }
 
 /// Writes `<name>.tmp` then renames it over `<name>`, creating `dir` if needed.
@@ -61,10 +67,19 @@ mod tests {
     }
 
     #[test]
-    fn load_returns_empty_when_the_path_is_not_a_file() {
+    fn load_fails_when_the_path_is_not_a_file() {
         let dir = temp_dir("unreadable");
         fs::create_dir_all(dir.join("settings.json")).unwrap();
-        assert_eq!(load_from(&dir, "settings.json").unwrap(), "");
+        assert!(load_from(&dir, "settings.json").is_err());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn load_fails_for_non_utf8_content() {
+        let dir = temp_dir("non-utf8");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("settings.json"), [0xff, 0xfe]).unwrap();
+        assert!(load_from(&dir, "settings.json").is_err());
         let _ = fs::remove_dir_all(&dir);
     }
 

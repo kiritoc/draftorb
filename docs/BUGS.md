@@ -6,6 +6,7 @@ Severity: S1 blocker, S2 major, S3 minor, S4 cosmetic. Status: OPEN, INVESTIGATI
 
 | ID    | Sev | Area           | Title                                                                                                                                                                                                                                                                  | Status | Found by/date              | Ticket  |
 | ----- | --- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | -------------------------- | ------- |
+| B-125 | S3  | desktop        | The Live Client Data reader speaks plain HTTP while Riot documents that API as HTTPS with a self-signed certificate; if the game accepts only TLS, every request fails and looks like "not in a game" (latent: reader off by default, no screen uses it)               | OPEN   | review batch/2026-11-30    | F-12    |
 | B-124 | S4  | desktop        | Two atomic-write implementations in the desktop shell with different temp-file naming (`data_cache` replaced the extension, so `a.json`/`a.csv` shared `a.tmp` and `*.tmp` entries were written in place); neither removed its temp file on failure                    | FIXED  | review batch/2026-11-30    | F-06    |
 | B-123 | S3  | desktop        | The "loopback-only" LCU and Live Client Data HTTP clients honored proxy settings and followed redirects (the LCU one with certificate checks disabled); Basic auth, non-2xx handling and bad playerlist JSON had no test                                               | FIXED  | review batch/2026-11-30    | F-05    |
 | B-122 | S3  | desktop        | LCU lockfile discovery blocked an async-runtime worker and held the cache mutex across the PowerShell process probe (no timeout); the throttle and cache rules had no unit test                                                                                        | FIXED  | review batch/2026-11-30    | F-04    |
@@ -89,6 +90,16 @@ Review notes that predate the bug log live in [Review history](#review-history) 
 ```
 
 ## Open (details)
+
+### B-125 — Live Client Data reader uses plain HTTP; Riot documents HTTPS — OPEN
+
+- Severity / Area: S3 / desktop (`apps/desktop/src-tauri/src/live_client.rs` `DEFAULT_BASE_URL`, `http_client`; D-147 item 1; SPECS §9 item 2; review finding F-12)
+- Steps to reproduce: enable `liveClientEnabled`, start a real game, poll `lcd_game_state_snapshot`.
+- Expected / Actual: expected in-game payloads; suspected actual: if the game client answers only over TLS, every request fails with `unavailable`/`request-failed` for the whole game.
+- Environment: not reproduced; needs Windows and a running game. The four `live_client` unit tests use a plain-HTTP stub and cannot detect it.
+- Evidence: `live_client.rs` (plain HTTP by design, D-147 item 1, "real-game validation pending"); Riot's developer documentation lists `https://127.0.0.1:2999/liveclientdata/...` with a self-signed certificate; SPECS §9 item 2 says `https://`; `scripts/live-client-probe.ts` tries HTTPS then HTTP and records which answered, but no result is in the repository.
+- Planned fix: PROPOSED D-150 (amends D-147 item 1) lists the two candidate implementations; nothing changes in code until the owner reports the probe result.
+- Fix (commit/ticket): none yet. Owner request: run `pnpm exec tsx scripts/live-client-probe.ts` during a real game and report which protocol the Live Client endpoints answered on; do not commit or paste the dump.
 
 ### B-098 — Lockfile process probe may mis-decode a non-ASCII install path — OPEN
 

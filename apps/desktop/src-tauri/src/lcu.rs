@@ -66,9 +66,10 @@ pub fn parse_lockfile(content: &str) -> Option<Lockfile> {
     })
 }
 
-/// Cheap lockfile candidates checked on every poll, in order: explicit env
-/// override (dev and tests), then the documented `%LOCALAPPDATA%` path.
-/// Building these never spawns a process, so they stay eager.
+/// Cheap lockfile candidates, in order: explicit env override (dev and
+/// tests), then the documented `%LOCALAPPDATA%` path. Checked by
+/// `find_lockfile` whenever no cached path exists as a file. Building these
+/// never spawns a process, so they stay eager.
 fn static_lockfile_candidates() -> Vec<PathBuf> {
     let mut candidates: Vec<PathBuf> = Vec::new();
     if let Ok(explicit) = std::env::var("DRAFTORB_LCU_LOCKFILE") {
@@ -95,11 +96,52 @@ const LOCKFILE_REPROBE_INTERVAL: Duration = Duration::from_secs(30);
 #[derive(Default)]
 struct LockfileCache {
     /// Last resolved lockfile path, re-validated with `is_file()` on every
-    /// call so a moved or deleted file triggers a fresh resolution.
+    /// call. Kept when the file disappears: the client rewrites the lockfile
+    /// at the same place on restart, so the next poll sees it at once.
     resolved: Option<PathBuf>,
     /// Last process-probe attempt (hit or miss); throttles the PowerShell
     /// spawn when no lockfile exists at any known location.
     last_probe: Option<Instant>,
+}
+
+/// What `find_lockfile` must do next, decided under the cache lock.
+enum LockfilePlan {
+    Found(PathBuf),
+    Throttled,
+    Probe,
+}
+
+impl LockfileCache {
+    /// Decides without side effects beyond the cache itself (and `is_file`
+    /// checks): a still-existing cached path, then a static candidate, then
+    /// a process probe at most once per `LOCKFILE_REPROBE_INTERVAL`. Stamps
+    /// `last_probe` when it answers `Probe`, so concurrent callers see
+    /// `Throttled` while the probe runs outside the lock.
+    fn plan(&mut self, now: Instant, find_static: impl FnOnce() -> Option<PathBuf>) -> LockfilePlan {
+        if let Some(path) = self.resolved.as_ref() {
+            if path.is_file() {
+                return LockfilePlan::Found(path.clone());
+            }
+        }
+        if let Some(path) = find_static() {
+            self.resolved = Some(path.clone());
+            return LockfilePlan::Found(path);
+        }
+        if let Some(last) = self.last_probe {
+            if now.duration_since(last) < LOCKFILE_REPROBE_INTERVAL {
+                return LockfilePlan::Throttled;
+            }
+        }
+        self.last_probe = Some(now);
+        LockfilePlan::Probe
+    }
+
+    /// Caches a probed path when it exists as a file.
+    fn record_probe(&mut self, probed: Option<PathBuf>) -> Option<PathBuf> {
+        let path = probed.filter(|p| p.is_file())?;
+        self.resolved = Some(path.clone());
+        Some(path)
+    }
 }
 
 static LOCKFILE_CACHE: OnceLock<Mutex<LockfileCache>> = OnceLock::new();
@@ -116,50 +158,42 @@ fn find_static_lockfile() -> Option<PathBuf> {
         .find(|p| p.is_file())
 }
 
-/// Resolves the lockfile path, evaluated lazily and cached:
+/// Resolves the lockfile path, in order:
 ///
-/// 1. The env override and `%LOCALAPPDATA%` path are checked on every call
-///    (cheap `is_file` probes, no process spawn).
-/// 2. Only when both miss does the PowerShell process probe run — at most
+/// 1. The cached path, while it exists as a file (the path is remembered
+///    even after the file disappears, see `LockfileCache::resolved`).
+/// 2. Otherwise the env override, then the `%LOCALAPPDATA%` path (cheap
+///    `is_file` checks, no process spawn).
+/// 3. Only when those miss does the PowerShell process probe run — at most
 ///    once per `LOCKFILE_REPROBE_INTERVAL` while nothing is found.
-/// 3. A discovered path (from any source) is cached for the rest of the
-///    app run and re-resolved only when the file disappears.
 ///
-/// Returns `None` when the client is not installed at a known location /
-/// not running.
+/// The cache mutex is never held across the probe (B-122). Blocking: call
+/// it from a blocking thread. Returns `None` when the client is not
+/// installed at a known location / not running.
 pub fn find_lockfile() -> Option<PathBuf> {
     let cache = lockfile_cache();
-    let mut guard = cache.lock().unwrap_or_else(|e| e.into_inner());
-
-    if let Some(path) = guard.resolved.as_ref() {
-        if path.is_file() {
-            return Some(path.clone());
-        }
-        // The cached file vanished (client update/move): drop it and
-        // re-resolve below.
-        guard.resolved = None;
-    }
-
-    if let Some(path) = find_static_lockfile() {
-        guard.resolved = Some(path.clone());
-        return Some(path);
-    }
-
-    let now = Instant::now();
-    if let Some(last) = guard.last_probe {
-        if now.duration_since(last) < LOCKFILE_REPROBE_INTERVAL {
-            return None;
+    // Bind the plan first: a temporary guard in a `match` scrutinee would
+    // live until the end of the `match` and deadlock the `Probe` arm.
+    let plan = cache
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .plan(Instant::now(), find_static_lockfile);
+    match plan {
+        LockfilePlan::Found(path) => Some(path),
+        LockfilePlan::Throttled => None,
+        LockfilePlan::Probe => {
+            let probed = lockfile_from_process();
+            cache.lock().unwrap_or_else(|e| e.into_inner()).record_probe(probed)
         }
     }
-    guard.last_probe = Some(now);
+}
 
-    match lockfile_from_process() {
-        Some(path) if path.is_file() => {
-            guard.resolved = Some(path.clone());
-            Some(path)
-        }
-        _ => None,
-    }
+/// Finds, reads and parses the lockfile. Blocking (process probe, file I/O):
+/// runs on the blocking pool. Errors are the existing `reason` strings.
+fn read_lockfile() -> Result<Lockfile, &'static str> {
+    let path = find_lockfile().ok_or("lockfile-missing")?;
+    let content = std::fs::read_to_string(&path).map_err(|_| "lockfile-unreadable")?;
+    parse_lockfile(&content).ok_or("lockfile-invalid")
 }
 
 /// Locate the lockfile next to the running client executable. Windows-only
@@ -267,14 +301,12 @@ pub async fn lcu_champ_select_snapshot(app: tauri::AppHandle) -> Value {
         return json!({ "state": "disabled" });
     }
 
-    let Some(lockfile_path) = find_lockfile() else {
-        return unavailable("lockfile-missing", None);
-    };
-    let Ok(content) = std::fs::read_to_string(&lockfile_path) else {
-        return unavailable("lockfile-unreadable", None);
-    };
-    let Some(lock) = parse_lockfile(&content) else {
-        return unavailable("lockfile-invalid", None);
+    // Lockfile discovery may spawn PowerShell and reads a file: keep it off
+    // the async runtime's worker threads (B-122).
+    let lock = match tauri::async_runtime::spawn_blocking(read_lockfile).await {
+        Ok(Ok(lock)) => lock,
+        Ok(Err(reason)) => return unavailable(reason, None),
+        Err(e) => return unavailable("lockfile-task-failed", Some(e.to_string())),
     };
 
     let phase_body = match lcu_get(&lock, PHASE_PATH).await {
@@ -353,6 +385,73 @@ mod tests {
             lockfile_next_to_exe(stdout.as_bytes()),
             Some(std::env::temp_dir().join("lockfile"))
         );
+    }
+
+    fn temp_lockfile(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("draftorb-lcu-{}-{}", name, std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("lockfile");
+        std::fs::write(&path, "name:1:2:pw:https").unwrap();
+        path
+    }
+
+    fn remove_temp_lockfile(path: &Path) {
+        if let Some(dir) = path.parent() {
+            let _ = std::fs::remove_dir_all(dir);
+        }
+    }
+
+    #[test]
+    fn plan_probes_once_then_throttles() {
+        let mut cache = LockfileCache::default();
+        let t0 = Instant::now();
+        assert!(matches!(cache.plan(t0, || None), LockfilePlan::Probe));
+        assert!(matches!(
+            cache.plan(t0 + Duration::from_secs(1), || None),
+            LockfilePlan::Throttled
+        ));
+        assert!(matches!(
+            cache.plan(t0 + LOCKFILE_REPROBE_INTERVAL, || None),
+            LockfilePlan::Probe
+        ));
+    }
+
+    #[test]
+    fn plan_prefers_a_static_candidate_and_caches_it() {
+        let path = temp_lockfile("static");
+        let mut cache = LockfileCache::default();
+        let t0 = Instant::now();
+        let found = path.clone();
+        assert!(matches!(cache.plan(t0, move || Some(found)), LockfilePlan::Found(p) if p == path));
+        let second = cache.plan(t0, || panic!("the cached path must be used"));
+        assert!(matches!(second, LockfilePlan::Found(p) if p == path));
+        remove_temp_lockfile(&path);
+    }
+
+    #[test]
+    fn record_probe_ignores_missing_files_and_caches_existing_ones() {
+        let path = temp_lockfile("record");
+        let mut cache = LockfileCache::default();
+        assert_eq!(cache.record_probe(None), None);
+        assert_eq!(cache.record_probe(Some(path.with_file_name("missing"))), None);
+        assert_eq!(cache.record_probe(Some(path.clone())), Some(path.clone()));
+        let next = cache.plan(Instant::now(), || panic!("the recorded path must be used"));
+        assert!(matches!(next, LockfilePlan::Found(p) if p == path));
+        remove_temp_lockfile(&path);
+    }
+
+    #[test]
+    fn plan_finds_the_remembered_path_again_after_it_reappears() {
+        let path = temp_lockfile("reappear");
+        let mut cache = LockfileCache::default();
+        cache.record_probe(Some(path.clone()));
+        std::fs::remove_file(&path).unwrap();
+        let t0 = Instant::now();
+        assert!(!matches!(cache.plan(t0, || None), LockfilePlan::Found(_)));
+        std::fs::write(&path, "name:1:2:pw:https").unwrap();
+        let again = cache.plan(t0, || panic!("the remembered path must be checked first"));
+        assert!(matches!(again, LockfilePlan::Found(p) if p == path));
+        remove_temp_lockfile(&path);
     }
 
     #[test]

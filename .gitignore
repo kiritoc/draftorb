@@ -16,6 +16,9 @@ target/
 
 *.log
 
+# scripts/live-client-probe.ts default output: dumps of a real game (B-108).
+live-probe-output/
+
 **/data/*.sqlite*
 **/data/**/*.sqlite*
 data/raw/

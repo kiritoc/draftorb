@@ -6,6 +6,7 @@ Severity: S1 blocker, S2 major, S3 minor, S4 cosmetic. Status: OPEN, INVESTIGATI
 
 | ID    | Sev | Area           | Title                                                                                                                                                                                                                                                                  | Status | Found by/date              | Ticket  |
 | ----- | --- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | -------------------------- | ------- |
+| B-108 | S2  | scripts        | `live-client-probe` dumps kept other players' identifiers (`riotId`, `riotIdTagLine`, event names such as `KillerName`) and its output directory was not gitignored, while the script told the user to attach the dumps to a public issue                              | FIXED  | review batch/2026-11-30    | TS-09   |
 | B-107 | S3  | etl            | `prune` (and the `matches` reject paths) left orphan rows with puuids in `participant_challenges` and `lane_snapshots`, which have no FK cascade to `matches`                                                                                                          | FIXED  | review batch/2026-11-30    | TS-06   |
 | B-106 | S3  | etl            | Item-build aggregation resolved timeline participant ids only through `match_participant_ids`, so a database rekeyed before B-105 kept losing item builds and starter bundles without a message                                                                        | FIXED  | review batch/2026-11-30    | TS-07   |
 | B-105 | S2  | etl            | `rekey` did not remap `match_participant_ids`, `participant_starters` and `participant_challenges`, so after a key change item builds and starter bundles silently shrank to matches timelined after the rekey                                                         | FIXED  | review batch/2026-11-30    | TS-07   |
@@ -112,6 +113,15 @@ Review notes that predate the bug log live in [Review history](#review-history) 
 - Fix (commit/ticket): not fixed in the 2026-11-30 review batch (the files are the batch's instructions and are not edited). The owner removes `fable-instructions/` (or formats it) before pushing. Until then the batch gate is "no new failure compared with the baseline": typecheck, lint and tests green, and Prettier warns on these three files only.
 
 ## Fixed
+
+### B-108 — `live-client-probe` dumps kept other players' identifiers — FIXED
+
+- Severity / Area: S2 / scripts (`scripts/live-client-probe.ts` `redactPersonalData`, `.gitignore`; D-078 point 9)
+- Steps to reproduce: run `pnpm exec tsx scripts/live-client-probe.ts` during a game and read `live-*.json`.
+- Expected / Actual: expected no other player's identifier in the dumps; actual redaction covered five key names only, so `riotId`/`riotIdTagLine` (documented in Riot's Live Client Data API) and player names under event keys were written as received, the existing test pinned `riotId` passing through, and `live-probe-output/` was not ignored although the header said it was.
+- Environment: code; reproduced by the unit tests (macOS, Node 26). Event key names `KillerName`, `VictimName`, `Assisters`, `Recipient`, `Acer` and the LCU `puuid`/`summonerId` are LIKELY (not verified against a real dump).
+- Suspected cause: key-name-only redaction with a short list.
+- Fix (commit/ticket): `REDACTED_KEYS` adds `riotId`, `riotIdTagLine`, `puuid`, `summonerId`, `accountId`, `KillerName`, `VictimName`, `Assisters`, `Recipient`, `Acer` (an array value becomes one `'[redacted]'`); a second pass blanks every removed string of 3+ characters wherever it reappears inside other string values (non-mutating, same signature). `live-probe-output/` is gitignored; the header and the final console message no longer ask to attach the dumps unreviewed. No dependency, nothing new fetched. Regression tests in `scripts/live-client-probe.test.ts`: "redacts player identifiers at any depth" (now expects `riotId` redacted; it pinned the leak) and "redacts names repeated under other keys".
 
 ### B-107 — `prune` left orphan rows in `participant_challenges` and `lane_snapshots` — FIXED
 

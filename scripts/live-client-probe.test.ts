@@ -61,7 +61,7 @@ describe('redactPersonalData', () => {
       displayName: 'Kiri#Toc',
       riotIdGameName: 'KiriToc',
       champion: { name: 'Lux', stats: { currentGold: 1234 } },
-      players: [{ summonerName: 'Other', riotId: 'NA1_abc' }],
+      players: [{ summonerName: 'Other', riotId: 'Other#EUW' }],
     };
     const out = redactPersonalData(input) as Record<string, unknown>;
     expect(out.summonerName).toBe('[redacted]');
@@ -72,10 +72,31 @@ describe('redactPersonalData', () => {
     expect(out.champion).toEqual({ name: 'Lux', stats: { currentGold: 1234 } });
     expect((out.players as Record<string, unknown>[])[0]).toEqual({
       summonerName: '[redacted]',
-      riotId: 'NA1_abc',
+      riotId: '[redacted]',
     });
     // input is not mutated
     expect(input.summonerName).toBe('KiriToc');
+  });
+
+  it('redacts names repeated under other keys', () => {
+    const input = {
+      allPlayers: [{ riotIdGameName: 'Foe', riotIdTagLine: 'EUW', championName: 'Lux' }],
+      events: [
+        { EventName: 'ChampionKill', KillerName: 'Foe', Assisters: ['Foe'], VictimName: 'Pal' },
+        { EventName: 'Multikill', KillerName: 'Turret_T2_L', Note: 'Foe got a double' },
+      ],
+    };
+    const out = redactPersonalData(input);
+    const text = JSON.stringify(out);
+    expect(text).not.toContain('Foe');
+    expect(text).not.toContain('Pal');
+    expect(text).toContain('ChampionKill');
+    const events = (out as { events: Array<Record<string, unknown>> }).events;
+    expect(events[0]?.Assisters).toBe('[redacted]');
+    expect(
+      (out as { allPlayers: Array<Record<string, unknown>> }).allPlayers[0]?.championName,
+    ).toBe('Lux');
+    expect(input.events[0]?.KillerName).toBe('Foe');
   });
 
   it('passes through primitives and null', () => {

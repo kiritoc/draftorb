@@ -1707,6 +1707,10 @@ Update (2026-11-30, B-115) — ACCEPTED (owner, 2026-11-30): item 6 mapping cont
 - Consequences: `lcu-autofill.ts` is the single merge point (no business logic in components); `DraftSlotState`/`DraftInput`/engine contracts unchanged; `apps/web` untouched (D-121). Real-client validation is still pending (lockfile/auth/mapping verified only against fixtures — see BL-041a follow-ups).
 - Status: **ACCEPTED** (owner, 2026-11-29) — including the noted edge that deliberately emptied slot fields are refilled by the next snapshot ("empty aspect is fillable"), unlike bans which carry `removedBans` memory.
 
+Update (2026-11-30, B-117) — ACCEPTED (owner, 2026-11-30): items 1, 2 and 4 are amended at the champ-select session boundary. A new session starts when a `snapshot` poll follows at least one `idle` or `disabled` poll since the previous snapshot (a transient `error`/`unavailable` tick and the very first snapshot do not start one). At that point every client-owned value is dropped (auto champions and roles become empty, auto bans are removed, `removedBans` is cleared) before the new snapshot is merged; manual edits survive. "Absence never erases" and "manual wins until New game" still hold inside one session. Owner answer to "yes or no on ... TS-22 ..." (translated from French): "EVERYTHING."
+
+Open point (PROPOSED, gap no decision covers; assumption used): after "Confirm draft" nothing is flagged auto and `confirmed` stays true, so a new session clears nothing and auto-fill stays frozen until "Resume auto-fill" or New game. Changing that (for example resuming automatically at a new session) needs an owner decision.
+
 ### D-147 — Live Client Data reader: narrow endpoints, default-off kill switch, GameState mapping contract — PROPOSED (BL-042a, #99)
 
 - Context: BL-042a (#99) implements the Live Client Data leg of SPECS §9 (D-105). Owner ruling 2026-11-29 (D-140): LCD is GO for read/measure only on NARROW endpoints — `/liveclientdata/allgamedata` is explicitly excluded, the kill switch defaults to DISABLED, and polling must stop/back off out of game. The ticket's `allgamedata` scope text is overridden by this ruling where they conflict.

@@ -19,6 +19,9 @@ import {
   markLcuBanRemoved,
   markLcuSlotManual,
   resumeLcuAutoFill,
+  startLcuSession,
+  trackLcuSession,
+  INITIAL_LCU_SESSION_TRACKER,
   type LcuAutoFillState,
   type LcuDraftFields,
   type LcuSlotValue,
@@ -264,5 +267,72 @@ describe('applyLcuSnapshot — confirm/resume', () => {
     // The emptied slot fills again after resume.
     expect(next.fields.enemies[4]).toEqual({ championId: 360, role: 'SUPPORT' });
     expect(lcuSlotAutoFlags(next.auto, 'enemy-4').champion).toBe(true);
+  });
+});
+
+describe('champ-select session reset (B-117, D-146 Update)', () => {
+  it('startLcuSession clears client-owned values and keeps manual edits', () => {
+    const first = applyLcuSnapshot(emptyFields(), EMPTY_LCU_AUTO_STATE, snapshot());
+    const auto = markLcuSlotManual(first.auto, lcuSlotKey('ally', 0), 'champion');
+    const fields: LcuDraftFields = { ...first.fields, bans: [...first.fields.bans, 111] };
+
+    const reset = startLcuSession(fields, auto);
+
+    expect(reset.changed).toBe(true);
+    expect(reset.fields.allies[0]?.championId).toBe(64); // manual champion kept
+    expect(reset.fields.allies[0]?.role).toBeUndefined(); // auto role removed
+    expect(reset.fields.allies[2]).toEqual({ championId: null });
+    expect(reset.fields.user).toEqual({ championId: null });
+    expect(reset.fields.enemies.every((slot) => slot.championId === null)).toBe(true);
+    expect(reset.fields.bans).toEqual([111]);
+    expect(reset.auto.slots).toEqual({});
+    expect(reset.auto.autoBans).toEqual([]);
+    expect(reset.auto.removedBans).toEqual([]);
+    expect(fields.bans).toEqual([777, 360, 111]); // inputs not mutated
+  });
+
+  it('a second lobby does not inherit the first', () => {
+    const a = applyLcuSnapshot(emptyFields(), EMPTY_LCU_AUTO_STATE, snapshot());
+    const reset = startLcuSession(a.fields, a.auto);
+    const nullPick = (slot: { role?: Role }) => ({ ...slot, championId: null });
+    const b = applyLcuSnapshot(
+      reset.fields,
+      reset.auto,
+      snapshot({
+        userChampionId: null,
+        allies: snapshot().allies.map(nullPick),
+        enemies: snapshot().enemies.map((slot) => ({ championId: null, role: slot.role })),
+        bans: [901, 902],
+      }),
+    );
+    expect(b.fields.enemies.every((slot) => slot.championId === null)).toBe(true);
+    expect(b.fields.bans).toEqual([901, 902]);
+  });
+
+  it('a reset on the empty state changes nothing', () => {
+    expect(startLcuSession(emptyFields(), EMPTY_LCU_AUTO_STATE).changed).toBe(false);
+  });
+
+  it('starts a session on a snapshot after idle or disabled only', () => {
+    const run = (kinds: Array<'idle' | 'disabled' | 'snapshot' | 'error' | 'unavailable'>) => {
+      let tracker = INITIAL_LCU_SESSION_TRACKER;
+      const starts: boolean[] = [];
+      for (const kind of kinds) {
+        const step = trackLcuSession(tracker, kind);
+        tracker = step.tracker;
+        if (kind === 'snapshot') starts.push(step.sessionStart);
+      }
+      return starts;
+    };
+    expect(run(['idle', 'snapshot'])).toEqual([true]);
+    expect(run(['disabled', 'snapshot'])).toEqual([true]);
+    expect(run(['snapshot'])).toEqual([false]);
+    expect(run(['snapshot', 'error', 'snapshot'])).toEqual([false, false]);
+    expect(run(['snapshot', 'unavailable', 'snapshot'])).toEqual([false, false]);
+    expect(run(['snapshot', 'idle', 'error', 'snapshot', 'snapshot'])).toEqual([
+      false,
+      true,
+      false,
+    ]);
   });
 });

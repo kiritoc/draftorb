@@ -51,6 +51,9 @@ import {
   markLcuBanRemoved,
   markLcuSlotManual,
   resumeLcuAutoFill,
+  startLcuSession,
+  trackLcuSession,
+  INITIAL_LCU_SESSION_TRACKER,
   type LcuAutoFillState,
 } from '../lcu/lcu-autofill';
 import type { LcuPollState } from '../lcu/lcu-client';
@@ -196,13 +199,21 @@ export function PickScreen({
   // fields, user edits win per aspect, and every non-snapshot outcome is
   // just a status line. The poller never throws and never overlaps.
   useEffect(() => {
+    let tracker = INITIAL_LCU_SESSION_TRACKER;
     const poller = createLcuPoller({
       isEnabled: () => lcuEnabledRef.current,
       onState: (state) => {
         setLcuPollState(state);
+        const step = trackLcuSession(tracker, state.kind);
+        tracker = step.tracker;
         if (state.kind !== 'snapshot') return;
-        const result = applyLcuSnapshot(draftFieldsRef.current, lcuAutoRef.current, state.draft);
-        if (!result.changed) return;
+        // New champ select (B-117): drop the previous lobby's client values
+        // first, then merge this snapshot, and commit once.
+        const reset = step.sessionStart
+          ? startLcuSession(draftFieldsRef.current, lcuAutoRef.current)
+          : { fields: draftFieldsRef.current, auto: lcuAutoRef.current, changed: false };
+        const result = applyLcuSnapshot(reset.fields, reset.auto, state.draft);
+        if (!result.changed && !reset.changed) return;
         applyLcuAuto(result.auto);
         commitDraft(result.fields);
       },

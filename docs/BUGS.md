@@ -6,6 +6,7 @@ Severity: S1 blocker, S2 major, S3 minor, S4 cosmetic. Status: OPEN, INVESTIGATI
 
 | ID    | Sev | Area           | Title                                                                                                                                                                                                                                                                  | Status | Found by/date              | Ticket  |
 | ----- | --- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | -------------------------- | ------- |
+| B-117 | S2  | desktop        | LCU auto-fill never reset between champ-select sessions: after a dodge or between games the previous lobby's picks and bans stayed and the new lobby's bans were dropped at the 10-ban cap                                                                             | FIXED  | review batch/2026-11-30    | TS-22   |
 | B-116 | S4  | desktop        | LCU auto-fill badged a manual ban "auto" when the client also reported it, and counted ids blocked by the 10-ban cap as auto                                                                                                                                           | FIXED  | review batch/2026-11-30    | TS-58   |
 | B-115 | S2  | desktop        | The LCU session schema did not match the champ-select payload seen in public captures (nested `actions`, `theirTeam`, position letter case), so a real session was expected to fail validation and auto-fill nothing                                                   | FIXED  | review batch/2026-11-30    | TS-18   |
 | B-114 | S2  | engine         | `recommendRunes` ranked pages by shrunk score before the D-102 evidence gate (B-086 was fixed for spells and starters only), so thin pages could push a sufficient page out of the top pages and the setup screen reported insufficient data                           | FIXED  | review batch/2026-11-30    | TS-16   |
@@ -121,6 +122,15 @@ Review notes that predate the bug log live in [Review history](#review-history) 
 - Fix (commit/ticket): not fixed in the 2026-11-30 review batch (the files are the batch's instructions and are not edited). The owner removes `fable-instructions/` (or formats it) before pushing. Until then the batch gate is "no new failure compared with the baseline": typecheck, lint and tests green, and Prettier warns on these three files only.
 
 ## Fixed
+
+### B-117 — LCU auto-fill never reset between champ-select sessions — FIXED
+
+- Severity / Area: S2 / desktop (`apps/desktop/ui/src/lcu/lcu-autofill.ts`, `screens/PickScreen.tsx` poller; D-146, SPECS §9)
+- Steps to reproduce: lobby A fills nine picks and ten bans; a dodge or the end of the game leads to lobby B, whose first snapshots carry no picks.
+- Expected / Actual: expected lobby B to start from an empty client-filled draft; actual absence never erased, the ban list stayed at the cap so B's bans were never appended, recommendations were scored against A's picks and A's own pick was prefilled on the setup screen, while the status line said "reading champion select".
+- Environment: code path; the pure functions are unit-tested (macOS, Node 26). Not verified against a real client.
+- Suspected cause: no session identity in the snapshot; the poll-state transition was unused.
+- Fix (commit/ticket): new pure `startLcuSession` (drops auto champions, auto roles and auto bans, clears the auto memory, keeps manual edits and `confirmed`) and `trackLcuSession` (a snapshot after at least one `idle`/`disabled` poll starts a session; `error`/`unavailable` ticks and the first snapshot do not). The `PickScreen` poller resets at a session start, merges the snapshot on the result and commits once; it never clears on `idle` (the setup screen still needs the draft). Requires B-116 (done first). D-146 Update (ACCEPTED, owner 2026-11-30) plus a PROPOSED open point (a confirmed draft stays frozen across sessions); SPECS §9 updated. Regression tests in `lcu-autofill.test.ts`: "startLcuSession clears client-owned values and keeps manual edits", "a second lobby does not inherit the first", "a reset on the empty state changes nothing", "starts a session on a snapshot after idle or disabled only". Owner to verify with a real client: two champ selects in a row (dodge or two games).
 
 ### B-116 — Manual bans were badged "auto" when the client also reported them — FIXED
 

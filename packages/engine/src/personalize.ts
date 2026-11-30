@@ -3,7 +3,10 @@
  *
  * Pure, deterministic. Blends the unchanged meta recommendations with the
  * configured profile's own recency-weighted win rate using the D-073
- * fallback hierarchy, Bayesian shrinkage and trust blend. `score(c)`,
+ * fallback hierarchy, Bayesian shrinkage and trust blend. Since BL-033
+ * (D-089 approved 2026-11-27) the default `blendMode` is `'logit'`: both
+ * terms are blended in log-odds space so they share probability units;
+ * `'rankNorm'` keeps the legacy D-073 formula. `score(c)`,
  * reasons and ranks of the input list are never touched — the personalized
  * list is a separate output, like the pool lists (D-024/D-072 invariant).
  *
@@ -18,6 +21,7 @@ import {
   type RankBucket,
   type Recommendation,
   type RecommendData,
+  type Role,
 } from '@draftorb/shared';
 
 import { DEFAULT_CONFIG, rankToBucket } from './config.js';
@@ -49,10 +53,11 @@ export interface PersonalizeConfig {
   /** Prior strength `k0` for the baseline win rate `w0` (D-080, SPECS §5). */
   readonly baselineK0?: number;
   /**
-   * D-089 (PROPOSED): 'rankNorm' keeps the legacy D-073 blend of the
-   * rank-position metaNorm with the profile win rate; 'logit' blends
+   * D-089 (ACCEPTED 2026-11-27): 'logit' (default) blends
    * `logit(metaScore)` and `logit(p)` in log-odds space so both terms share
-   * probability units. Default 'rankNorm' until validated.
+   * probability units; 'rankNorm' keeps the legacy D-073 blend of the
+   * rank-position metaNorm with the profile win rate. All shrinkage/blend
+   * constants are PRIORS — tunable, not validated claims.
    */
   readonly blendMode?: 'rankNorm' | 'logit';
 }
@@ -63,18 +68,50 @@ export const DEFAULT_PERSONALIZE_CONFIG: PersonalizeConfig = Object.freeze({
   minGames: 3,
   kTrust: 20,
   levelFactors: Object.freeze([1.0, 0.9, 0.8, 0.7, 0.6]),
-  blendMode: 'rankNorm',
+  blendMode: 'logit',
 });
 
-/** Log-odds clamp for the D-089 blend (same scale as the engine `eps`). */
+/**
+ * Clamp bound for the D-089 log-odds blend: `logit` clamps its input to
+ * `[BLEND_EPS, 1 - BLEND_EPS]` so perfect (p = 0/1) records never produce
+ * ±Infinity. Same scale as the engine's `eps` (config.ts, 1e-4).
+ */
 const BLEND_EPS = 1e-4;
+
+/**
+ * Roles whose profile games feed personalization (D-097, SPECS §18.1):
+ * SUPPORT, TOP and JUNGLE in full; ADC/MID games are stored but ignored by
+ * the engine until a later phase.
+ */
+export const PERSONALIZE_IN_SCOPE_ROLES: readonly Role[] = ['SUPPORT', 'TOP', 'JUNGLE'];
+
+const IN_SCOPE_ROLE_SET: ReadonlySet<Role> = new Set(PERSONALIZE_IN_SCOPE_ROLES);
+
+/**
+ * The drafted role when it is personalization in-scope, else null — an
+ * ADC/MID draft (or any out-of-scope role) yields no profile games and every
+ * entry reports insufficient data (SPECS §18.1/§18.2).
+ */
+export function personalizeScopeRole(role: Role): Role | null {
+  return IN_SCOPE_ROLE_SET.has(role) ? role : null;
+}
 
 /** Draft-side context the fallback levels match against (SPECS §18.2). */
 export interface PersonalizeContext {
+  /** Drafted role (`DraftInput.userRole`); selects the profile games used. */
+  readonly role: Role;
   /** Resolved ally ADC champion id; null when the draft does not reveal it. */
   readonly allyAdcId: number | null;
   /** Resolved enemy support champion id; null when unknown. */
   readonly enemySupportId: number | null;
+  /**
+   * Resolved draft-slot champion ids per role, both sides (BL-056): filled
+   * by `personalizeContext` via the same role inference as the rest of the
+   * draft context. Optional so hand-built contexts keep working; the
+   * profile setup fallback falls back to `allyAdcId`/`enemySupportId`.
+   */
+  readonly allyRoleIds?: Readonly<Partial<Record<Role, number>>>;
+  readonly enemyRoleIds?: Readonly<Partial<Record<Role, number>>>;
   /** `damageType:archetype` signature of the known enemy champions (L3). */
   readonly enemySignature: ReadonlySet<string>;
   /** Rank bucket of `userRank` — the bucket baseline rows are read for (D-080). */
@@ -92,7 +129,13 @@ export interface PersonalizedEntry {
   readonly overallRank: number;
   /** Unchanged meta `score(c)` of the input recommendation. */
   readonly metaScore: number;
-  /** `(1 - trust) * metaNorm + trust * p`; metaNorm-only when insufficient. */
+  /**
+   * D-073/D-089 blend: `(1 - trust) * metaNorm + trust * p` under
+   * `blendMode: 'rankNorm'`, `sigmoid((1 - trust) * logit(metaScore) +
+   * trust * logit(p))` under `'logit'`; insufficient-data entries keep the
+   * meta reference (`metaScore` under 'logit', `metaNorm` under 'rankNorm')
+   * so all entries share the same units.
+   */
   readonly personalizedScore: number;
   /** Shrunk profile win rate (fraction); null when data is insufficient. */
   readonly profileWinRate: number | null;
@@ -131,7 +174,13 @@ interface WeightedGame {
  * enemy support champion ids (via the same role inference as `recommend`)
  * and the enemy composition signature built from `champion-tags.json`.
  */
-export function personalizeContext(input: DraftInput, data: RecommendData): PersonalizeContext {
+/** Minimal shape `personalizeContext` reads: role probabilities + tags. */
+export type PersonalizeContextData = Pick<RecommendData, 'roleProb' | 'tags'>;
+
+export function personalizeContext(
+  input: DraftInput,
+  data: PersonalizeContextData,
+): PersonalizeContext {
   const allySlots = resolveKnownSlots(input.allies, 'ally', data.roleProb, [input.userRole]);
   const enemySlots = resolveKnownSlots(input.enemies, 'enemy', data.roleProb);
   const allyAdcId = allySlots.find((slot) => slot.role === 'ADC')?.championId ?? null;
@@ -143,9 +192,19 @@ export function personalizeContext(input: DraftInput, data: RecommendData): Pers
       enemySignature.add(`${tags.damageType}:${tags.archetype}`);
     }
   }
+  // BL-056: expose the full resolved role->championId maps so the profile
+  // setup fallback can match per-role matchup contexts (TOP/JUNGLE lane
+  // opponents), not only the Support-shaped ally-ADC/enemy-support pair.
+  const allyRoleIds: Partial<Record<Role, number>> = {};
+  for (const slot of allySlots) allyRoleIds[slot.role] = slot.championId;
+  const enemyRoleIds: Partial<Record<Role, number>> = {};
+  for (const slot of enemySlots) enemyRoleIds[slot.role] = slot.championId;
   return {
+    role: input.userRole,
     allyAdcId,
     enemySupportId,
+    allyRoleIds,
+    enemyRoleIds,
     enemySignature,
     rankBucket: rankToBucket(input.userRank),
   };
@@ -178,9 +237,10 @@ function matchesLevel(
 ): boolean {
   const g = game.game;
   // Every level is champion-scoped (games the profile played ON the
-  // candidate); levels widen the matchup context (D-073 interpretation,
-  // see DECISIONS.md).
-  if (g.championId !== championId || g.role !== 'SUPPORT') return false;
+  // candidate in the drafted role — the role filter is applied when the
+  // weighted pool is built); levels widen the matchup context (D-073
+  // interpretation, see DECISIONS.md).
+  if (g.championId !== championId) return false;
   switch (level) {
     case 1:
       return (
@@ -199,11 +259,13 @@ function matchesLevel(
       return true;
     }
     case 4:
-      // Role overall: every in-scope (SUPPORT) game on the champion.
+      // Role overall: every in-scope game on the champion in the drafted
+      // role (any matchup context).
       return true;
     case 5:
-      // Champion overall: identical to L4 while phase 1 stores/uses only
-      // SUPPORT games (SPECS §18.1); kept distinct for later phases.
+      // Champion overall: identical to L4 while personalization is scoped
+      // to the drafted role's games (SPECS §18.1/§18.2); kept distinct for
+      // later phases that widen the pool across roles.
       return true;
     default:
       return false;
@@ -264,10 +326,13 @@ export function personalize(
   const baselineMinGames = config.baselineMinGames ?? DEFAULT_CONFIG.minGames;
   const baselineK0 = config.baselineK0 ?? DEFAULT_CONFIG.k0;
 
-  // In-scope games: Support games only in phase 1 (SPECS §18.1).
+  // In-scope games: only games the profile played in the drafted role, and
+  // only when that role is in scope (SUPPORT/TOP/JUNGLE, D-097). Other
+  // roles' games — including ADC/MID — never enter the pool (SPECS §18.1).
+  const scopeRole = personalizeScopeRole(context.role);
   const weighted: WeightedGame[] = [];
   for (const game of profile.games) {
-    if (game.role !== 'SUPPORT') continue;
+    if (scopeRole === null || game.role !== scopeRole) continue;
     const ageDays = Math.max(0, nowDays - game.createdAtDay);
     weighted.push({
       game,
@@ -328,7 +393,9 @@ export function personalize(
     const levelFactor = config.levelFactors[matchedLevel - 1] ?? 0.6;
     const trust = (matched.nEff * levelFactor) / (matched.nEff * levelFactor + config.kTrust);
     // D-073 legacy blend mixes ordinal metaNorm with a probability; D-089
-    // blends both terms in log-odds space so the units match.
+    // (default since BL-033) blends both terms in log-odds space —
+    // `logit(metaScore)` against `logit(p)` — so the units match. The
+    // log-odds are clamped at BLEND_EPS so p = 0/1 stays finite.
     const personalizedScore =
       config.blendMode === 'logit'
         ? sigmoid((1 - trust) * logit(rec.score, BLEND_EPS) + trust * logit(p, BLEND_EPS))

@@ -42,7 +42,7 @@ Updated 2026-11-15 after the goal interview. Terms marked (new) or (changed) dif
 - **Profile win rate**: the profile's own recency-weighted win rate on a champion in a given context, shrunk toward the profile's global win rate (D-073).
 - **Shrinkage (profile)**: `p = (wins_w + K_SHRINK * p_profile) / (games_w + K_SHRINK)`, `K_SHRINK = 15`, pulling small samples toward the profile's own global rate.
 - **Trust**: `n_eff * levelFactor / (n_eff * levelFactor + K_TRUST)` (`K_TRUST = 20`), how much the personalized score blends profile vs meta evidence (D-073).
-- **Favorites** (changed): champions derived at export, per role: top 15 by recency-weighted games in that role over 90 days, union top 5 by mastery. They can be imported into the player's pool, with `include`/`only`/`hide` display modes (D-074).
+- **Favorites** (changed): champions derived at export, per role (champion x roles, stored as a partial record keyed by role in export schema v2): top 15 by recency-weighted games in that role over 90 days, union top 5 by mastery. They can be imported into the player's pool, with `include`/`only`/`hide` display modes (D-074, BL-057).
 - **Personal badge** (new): in version 1, a per-champion badge such as "You: 14 games, 64%" shown on a card, with "not enough data" below the minimum sample (D-075, D-100). It never changes the ranking.
 - **Personalized list** (changed): the profile-labeled recommendation list (for example "KiriToc's picks") produced by `personalize`. Planned for version 2; it never changes `score(c)` and is never called "For you" (D-072, D-100).
 - **Pipeline** (changed): the scheduled GitHub Actions ETL (`etl.yml`, every 12 hours, D-094) that restores the SQLite state from the newest `state-*` release of the private state repo, refreshes matches and configured profiles, re-aggregates and publishes the exports. Local runs remain supported (D-091). The desktop program downloads the exports at launch (D-099); `pnpm etl pull` does the same by hand (D-079).
@@ -52,6 +52,6 @@ Updated 2026-11-15 after the goal interview. Terms marked (new) or (changed) dif
 - **Pool-driven collection** (new): extra data collection for the champion-role pairs in the player's pool, used for runes and items (D-102).
 - **Broader-statistic fallback** (new): when data is thin, show a wider statistic such as the champion's win rate in that role, labeled (D-103).
 - **Rule fallback** (new): when item data is thin, show a labeled rule-based suggestion instead of a statistic (D-093, D-103).
-- **Starter bundle** (new): the net items bought in the first `starterWindowSeconds` (default 45 s) of the game (D-086).
+- **Starter bundle** (new): the net items bought in the first `starterWindowSeconds` (default 45 s) of the game (D-086). `profile-sync` also records it per profile game (`profile_games.starter_bundle_json`, exported as `starterItems` in profile schema v3, BL-059) so "my data" starters can use it.
 - **Role quest** (new): the per-role quest added in patch 26.1. ADC gets a seventh slot for boots; Mid gets free tier 3 boots; Support gets a slot for up to 2 Control Wards; Top's quest upgrades Teleport (D-106).
 - **Companion program** (new): the Windows 11 desktop program that replaces the web page (D-099).

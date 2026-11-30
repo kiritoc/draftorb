@@ -1,5 +1,9 @@
 # SETUP (Windows, minimal)
 
+> Setting up the program with **your own** pool and profile (not the example
+> data)? Follow `docs/SHARING.md` — it covers the privacy boundary, the
+> first-run replacements and the profile export steps.
+
 ## Prerequisites
 
 1. **Node.js 22** (https://nodejs.org) — the version CI tests and the minimum supported version. Node 20 is no longer supported: `better-sqlite3` 13.x requires Node >=22 and segfaults on Node 20 (B-015).
@@ -25,15 +29,30 @@ The app is **local-only** (D-079): there is no hosting and no deploy workflow. `
 Needs the Rust toolchain (rustup; MSVC build tools on Windows) on top of Node + pnpm. The desktop app lives in `apps/desktop` (`ui/` is the React frontend, `src-tauri/` the thin Rust shell).
 
 - `pnpm --filter @draftorb/desktop tauri dev` runs the app with Vite hot reload.
-- `pnpm --filter @draftorb/desktop tauri build --no-bundle` builds the frontend and the release binary (`src-tauri/target/release/draftorb`); installers come with BL-025.
+- `pnpm --filter @draftorb/desktop tauri build --no-bundle` builds the frontend and the release binary (`src-tauri/target/release/draftorb`); `tauri build` without `--no-bundle` also produces the NSIS installer (see "Installing the Windows app" below).
 - A plain `cargo build` produces a dev-mode binary that loads the Vite dev URL and shows a connection error without a dev server; use `tauri build` for a production binary.
 - Settings live in the program's config directory as `settings.json` (not in the webview storage).
+
+## Installing the Windows app (release build, BL-025)
+
+The CI `Release` workflow (`.github/workflows/release.yml`) builds an unsigned NSIS installer on `windows-latest`:
+
+- Pushing a `v*` tag (e.g. `git tag v0.0.1 && git push origin v0.0.1`) creates a GitHub release with the installer attached.
+- Actions → Release → Run workflow builds the same installer and uploads it as a workflow artifact (`draftorb-windows-x64-setup-<ref>`) without creating a release.
+
+To install on a clean Windows 11 machine:
+
+1. Download the `*.exe` asset from the GitHub release — release assets on the public repo download without a GitHub account or token. (Workflow artifacts from a manual `Release` run do require signing in to GitHub.)
+2. Run the installer. Windows SmartScreen shows a warning because the binary is **unsigned** (owner decision D-130: no paid code signing — the free constraint stands). This is the expected shipping state, not a sign of tampering: proceed via **More info → Run anyway**. Do not disable SmartScreen globally. Note: SmartScreen is not the only gate — if **Smart App Control** is enabled (some fresh Windows 11 installs), it blocks unsigned apps with no per-app exception, and that includes locally compiled builds, so building from source does not help there. The options are code signing (currently out of scope — free constraint, D-130) or keeping Smart App Control disabled. The owner's machine has it disabled (issue #113, 2026-11-16).
+3. Launch **DraftOrb** from the Start menu. On first launch the app downloads the latest public aggregates from the `data-latest` release (D-111, D-123) — an internet connection is required once; afterwards the data is cached locally and the app still works offline (a stale-data notice is shown when the cache is old). No Riot key, Git or pnpm needed.
+
+Updates: there is no auto-update — download and run the installer of the newer release; it upgrades in place. Only Windows x64 is shipped; macOS/Linux builds are out of scope.
 
 ## Desktop app data folders (BL-006, SPECS §19)
 
 - In the program's Settings, choose your local clone of this repository as the repo folder. Nothing else is configured; the program stores no token.
-- Personal record (badge): run `pnpm etl pull` (or `pnpm etl profile-sync` when you have a Riot key) so `data/public/profiles/` exists in that clone. The folder is gitignored and stays private.
-- Champion pool: use "Export to repo file" in the pool editor, then review and commit `data/pool.config.json` yourself. The repository is public, so the pool list is public; the scheduled pipeline reads only the committed copy.
+- Personal record (badge): run `pnpm etl pull` (or `pnpm etl profile-sync --publish` when you have a Riot key — `--publish` is required for the exports to reach `data/public/profiles/`) so `data/public/profiles/` exists in that clone. The folder is gitignored and stays private.
+- Champion pool: use "Export to repo file" in the pool editor, then review and commit `data/pool.config.json` yourself. The repository is public, so the pool list is public; the scheduled pipeline reads only the committed copy and uses it to ingest players seen playing pool champion×role pairs first (D-102).
 
 ## Riot key
 
@@ -60,7 +79,7 @@ From a local checkout with the database at `data/DraftOrb.sqlite`:
 sqlite3 data/DraftOrb.sqlite "PRAGMA wal_checkpoint(TRUNCATE); PRAGMA integrity_check;"
 # integrity_check must print "ok"; stop otherwise
 sqlite3 data/DraftOrb.sqlite "VACUUM;"
-gzip -9 -c data/DraftOrb.sqlite > DraftOrb.sqlite.gz
+gzip -6 -n -c data/DraftOrb.sqlite > DraftOrb.sqlite.gz
 tar -czf public-exports.tar.gz -C data public
 gh release create state-$(date -u +%Y%m%dT%H%MZ) DraftOrb.sqlite.gz public-exports.tar.gz --repo <owner>/draftorb-state
 ```
@@ -77,6 +96,8 @@ The cron schedule is ENABLED again (owner decision 2026-11-13): the repo is publ
 4. It no longer commits `data/public` to `main` and no longer dispatches a deploy workflow — the app is local-only (D-079).
 
 `pnpm etl pull` downloads the newest state release and extracts `public-exports.tar.gz` into `data/public` (uses the `gh` CLI, no new dependency). Re-run it whenever you want fresh data locally.
+
+Backtest re-check (D-133): after every data refresh, re-run `pnpm etl backtest draft --roles=SUPPORT,TOP,JUNGLE` so `data/public/backtest-draft.json` reflects the new data; the app's matchup layers stay disabled unless the report validates them. Revisit the gate when match volume reaches ~×3 and ~×10 of the 24k-match baseline.
 
 ## Migrating off `etl-db` (D-078 point 8)
 
@@ -128,31 +149,29 @@ pnpm etl static [version]      # Data Dragon import -> data/public/<patch>/
 pnpm etl validate-tags         # validate data/manual/champion-tags.json (also: pnpm validate:tags)
 pnpm etl check-key [platform]  # test the Riot API key (default: euw1)
 pnpm etl players [platform]    # discover players by tier (--tiers, --quota, --reset)
-pnpm etl matches [platform]    # ingest matches, resumable, Ctrl+C safe (--since-patch, --per-player, --limit, --queue, --min-duration, --reset, --reset-tombstones, --refresh)
+pnpm etl matches [platform]    # ingest matches, resumable, Ctrl+C safe (--since-patch, --per-player, --limit, --queue, --min-duration, --reset, --reset-tombstones, --refresh, --call-budget, --time-budget, --dry-run). When `data/pool.config.json` exists, players already seen playing pool champion×role pairs are ingested first (D-102, BL-023); `--dry-run` prints the selection and each player's priority reason without API calls
 pnpm etl timeline [platform]   # fetch match timelines -> item_events (resumable; --limit=N)
 pnpm etl prune [--keep-patches=N] [--dry-run]  # delete matches older than the retention window and tombstone them as pruned (D-044; default keep: 20 patches)
 pnpm etl breakpoint <list|add|validate|reject>  # manage data breakpoints: manual add is active+manual, validate/reject move suggested->active/rejected (SPECS §16)
 pnpm etl status [platform]     # counts and progress (incl. breakpoints pending review)
 pnpm etl aggregate [patch]     # compute every aggregated table (role probabilities, baselines, pair and lane tables, rune contexts, item builds; T-015..T-018, T-051)
 pnpm etl export [patch] [--region=<platform>]  # write versioned JSON and manifest for a patch (T-019)
+pnpm etl sample-report [patch]   # per-file row counts + n_eff distribution for roles/<ROLE>/ (BL-011)
 pnpm etl derive-roles [patch]  # rewrite champions.json.roles from observed roles (T-015.b); run after `matches`, and re-run after every `static`
 pnpm etl rekey [platform]      # rewrite stored PUUIDs to the current API key (after an RIOT_API_KEY change; --dry-run, --limit=N)
-pnpm etl profile-sync [id]     # sync configured profiles -> SQLite -> data/public/profiles/ (T-091, D-068)
+pnpm etl profile-sync [id] [--publish]  # sync configured profiles -> SQLite -> data/public/profiles/ (T-091, D-068; --publish also packs exports into public-exports.tar.gz)
+pnpm etl backfill-profile-starters [id] [--limit=N] [--call-budget=N]  # fill starter_bundle_json for profile_games rows left NULL by pre-migration-023 syncs (BL-060; resumable, rerun after profile-sync/export)
+pnpm etl backtest draft [--out=<path>]  # offline validation of recommendations vs recorded outcomes (T-027)
+pnpm etl pull                # download newest state-* release exports into data/public (T-108, D-079)
 ```
 
-Database commands (`aggregate`, `derive-roles`, `export`, `status`, `matches`, `players`, `migrate`) resolve the SQLite path the same way (`DRAFTORB_DB_PATH` env or repo default). `aggregate` and `derive-roles` refuse to run on a database with pending migrations — run `pnpm etl migrate` first.
-
-Planned (target state):
-
-```
-pnpm etl backtest              # offline validation (T-027.a, T-027.b)
-pnpm etl pull                  # download newest state-* release exports into data/public (T-108, D-079)
-```
+Database commands (`aggregate`, `derive-roles`, `export`, `status`, `matches`, `players`, `migrate`) resolve the SQLite path the same way (`DRAFTORB_DB_PATH` env or repo default). `matches` resolves the pool file the same way (`DRAFTORB_POOL_CONFIG_PATH` env or `<repo>/data/pool.config.json`). `aggregate` and `derive-roles` refuse to run on a database with pending migrations — run `pnpm etl migrate` first.
 
 ## Troubleshooting
 
 - `better-sqlite3` install or load fails -> use Node 22 (prebuilt binaries; `better-sqlite3` 13.x requires Node >=22 and segfaults on Node 20, B-015); log anything new in BUGS.md.
 - 401/403 from Riot -> key expired. `400 Exception decrypting <puuid>` -> the key changed since the DB was built; run `pnpm etl rekey` (B-062/D-060).
 - `pnpm etl pull` / workflow fails with an auth error -> `STATE_REPO_TOKEN` missing, expired or lacks Contents read/write on the state repo (D-078).
+- Verify the state repo is still private (the no-leak guarantee rests on it, D-122): `pnpm etl check-state-private` — fails unless `gh repo view` reports `PRIVATE`.
 - 429 -> normal, the client waits for `Retry-After` and retries (up to 5 times).
 - PowerShell script policy errors -> use `pnpm` commands only, avoid `.ps1` scripts.

@@ -10,3 +10,12 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 tauri = { version = "2", features = [] }
+tauri-plugin-http = "2"
+# LCU reader (BL-041a): reqwest 0.12 is already in the tree via
+# tauri-plugin-http; rustls-tls keeps TLS in pure Rust (no OpenSSL build).
+# serde_json builds the typed command responses.
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
+serde_json = "1"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt"] }

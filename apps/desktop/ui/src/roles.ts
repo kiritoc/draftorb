@@ -7,21 +7,23 @@ export interface RoleAvailability {
   reason?: string;
 }
 
-const NEEDS_DATA: readonly Role[] = ['TOP', 'JUNGLE'];
-
 export function roleAvailability(
   enabledRoles: readonly Role[] = DEFAULT_ENABLED_ROLES,
 ): Record<Role, RoleAvailability> {
   const result = {} as Record<Role, RoleAvailability>;
   for (const role of ROLE_ORDER) {
-    if (enabledRoles.includes(role)) {
-      result[role] = { enabled: true };
-    } else {
-      result[role] = {
-        enabled: false,
-        reason: NEEDS_DATA.includes(role) ? strings.roleNeedsData : strings.roleMinimal,
-      };
-    }
+    result[role] = enabledRoles.includes(role)
+      ? { enabled: true }
+      : { enabled: false, reason: strings.roleNeedsData };
   }
   return result;
+}
+
+/**
+ * BL-055: role the "New game" reset returns the selector to — the first
+ * eligible role in ROLE_ORDER (SUPPORT first), falling back to SUPPORT
+ * when the verdict enables nothing.
+ */
+export function defaultRole(enabledRoles: readonly Role[] = DEFAULT_ENABLED_ROLES): Role {
+  return ROLE_ORDER.find((role) => enabledRoles.includes(role)) ?? 'SUPPORT';
 }

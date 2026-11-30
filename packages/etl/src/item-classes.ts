@@ -55,6 +55,16 @@ const JUNGLE_PET_IDS = new Set([1101, 1102, 1103, 1104, 1105, 1106, 1107]);
 const SUPPORT_QUEST_LINE_IDS = new Set([3865, 3866, 3867, 3868]);
 const SUPPORT_QUEST_REWARD_IDS = new Set([3869, 3870, 3871, 3876, 3877]);
 
+/**
+ * Control Ward item ids (D-106 role quest, BL-043b). Class `consumable`, so
+ * they never advance a slot on their own; the SUPPORT role-quest slot
+ * (up to 2 wards in game) is modeled in `aggregate-items.ts` from raw
+ * purchase events — the only place the fact is proven present (BL-043a
+ * audit). Only SUPPORT purchases are quest-slot rows; other roles buy wards
+ * as ordinary consumables.
+ */
+export const CONTROL_WARD_ITEM_IDS: ReadonlySet<number> = new Set([3340]);
+
 /** Classic jungle pet quest / upgrade internals. */
 const JUNGLE_QUEST_IDS = new Set([
   1203, 1204, 1205, 1206, 1207, 1208, 1209, 1210, 1211, 1212, 1213, 1214, 1215, 1216,

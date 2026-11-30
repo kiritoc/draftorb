@@ -72,11 +72,39 @@ export const rankWeightingConfigSchema = z
     wMax: z.number().gte(1),
     exportMinGames: z.number().nonnegative(),
     /**
+     * D-102 evidence rule (runes/summoners/items): cap on one player's total
+     * weight inside a single aggregated context row. Set by BL-013b audit.
+     */
+    evidencePlayerWeightCap: z.number().positive(),
+    /**
+     * D-102 evidence rule: minimum distinct expert players behind any exported
+     * rune/item number. Set by BL-013b audit.
+     */
+    evidenceMinDistinctPlayers: z.number().int().min(1),
+    /**
+     * D-102 optional UI toggle (off by default): when enabled, rune evidence
+     * uses only the MASTER_PLUS rank bucket regardless of the user's rank.
+     */
+    evidenceMasterPlusOnly: z.boolean().default(false),
+    /**
      * D-088 (PROPOSED): subtract each known slot's mean pair term (the opponent
      * main effect) so pair terms measure the candidate-relative interaction.
      * Default off until the D-023 backtest gate passes.
      */
     pairMainEffectAdjust: z.boolean().default(false),
+    /**
+     * D-133: when false, every matchup context layer (pairs, lane_vs,
+     * lane_full, comp, blind) is skipped and score(c) is exactly the
+     * champion baseline prior p0. Apps derive this from the backtest report
+     * (`matchup.enabled`); the engine default preserves pre-flag behavior.
+     */
+    matchupEnabled: z.boolean().default(true),
+    /**
+     * D-133 partial pooling: table-derived matchup terms are multiplied by
+     * `gamesE / (gamesE + matchupShrinkK)`, pulling thin cells toward 0.
+     * 0 = no extra shrinkage. Prior until the D-023 gate selects a value.
+     */
+    matchupShrinkK: z.number().nonnegative().default(0),
     influence: influenceConfigSchema,
   })
   .strict()
@@ -119,7 +147,12 @@ export const DEFAULT_CONFIG: RankWeightingConfig = rankWeightingConfigSchema.par
   alpha: 0.25,
   wMax: 2.0,
   exportMinGames: 10,
+  evidencePlayerWeightCap: 30,
+  evidenceMinDistinctPlayers: 3,
+  evidenceMasterPlusOnly: false,
   pairMainEffectAdjust: false,
+  matchupEnabled: true,
+  matchupShrinkK: 0,
   influence: {
     draft: createInfluenceMatrix(),
     lane: createInfluenceMatrix(),
@@ -217,12 +250,21 @@ export const DEFAULT_LANE_GROUPS: Readonly<Record<Role, LaneGroup>> = Object.fre
 });
 
 /**
+ * Minimal roles (D-097, BL-024): champion-level statistics only. For these
+ * roles `recommend` skips role inference and every matchup layer (pairs,
+ * lane, comp, blind), so the score is the shrunk baseline win rate alone.
+ */
+export const MINIMAL_ROLES: readonly Role[] = ['ADC', 'MID'];
+
+/**
  * Recommendation-layer config (SPECS §5, D-030). Injected into `recommend`
  * so the T-027.a backtest can tune every weight (fixes B-027).
  */
 export interface RecommendConfig {
   /** Role probability threshold to enter the candidate set. */
   readonly roleProbThreshold: number;
+  /** Roles ranked on champion-level statistics only (D-097). */
+  readonly minimalRoles: readonly Role[];
   /**
    * Minimum opponent share for a champion to count as a likely unseen blind
    * opponent (pick share from `pick-rate.json`, roleProb fallback, B-026).
@@ -243,6 +285,7 @@ export interface RecommendConfig {
 
 export const DEFAULT_RECOMMEND_CONFIG: RecommendConfig = Object.freeze({
   roleProbThreshold: 0.05,
+  minimalRoles: MINIMAL_ROLES,
   blindOpponentMinShare: 0.05,
   wComp: 1.0,
   wBlind: 1.0,
@@ -273,6 +316,50 @@ export interface RuneConfig {
 export const DEFAULT_RUNE_CONFIG: RuneConfig = Object.freeze({
   kRune: 40,
   topPages: 3,
+  laneGroups: DEFAULT_LANE_GROUPS,
+});
+
+// --- Summoner recommendation config (SPECS §8.1, BL-031a) ---
+
+/**
+ * Summoner-recommender config. Same shape as `RuneConfig`: the shrinkage
+ * prior, the number of pairs returned and the lane groups used for the
+ * context slots. Prior values until calibrated.
+ */
+export interface SummonerConfig {
+  /** Prior strength (equivalent games) for context-to-context shrinkage. */
+  readonly kSummoner: number;
+  /** Number of top pairs returned. */
+  readonly topPairs: number;
+  /** Lane groups per role (context slots, D-021). */
+  readonly laneGroups: Readonly<Record<Role, LaneGroup>>;
+}
+
+export const DEFAULT_SUMMONER_CONFIG: SummonerConfig = Object.freeze({
+  kSummoner: 40,
+  topPairs: 3,
+  laneGroups: DEFAULT_LANE_GROUPS,
+});
+
+// --- Starter recommendation config (SPECS §8.3/§18.5, BL-031b) ---
+
+/**
+ * Starter-bundle recommender config. Same shape as `SummonerConfig`: the
+ * shrinkage prior, the number of bundles returned and the lane groups used
+ * for the exact-lane context key. Prior values until calibrated.
+ */
+export interface StarterConfig {
+  /** Prior strength (equivalent games) for context-to-context shrinkage. */
+  readonly kStarter: number;
+  /** Number of top bundles returned. */
+  readonly topBundles: number;
+  /** Lane groups per role (exact-lane context slots, D-021). */
+  readonly laneGroups: Readonly<Record<Role, LaneGroup>>;
+}
+
+export const DEFAULT_STARTER_CONFIG: StarterConfig = Object.freeze({
+  kStarter: 40,
+  topBundles: 3,
   laneGroups: DEFAULT_LANE_GROUPS,
 });
 

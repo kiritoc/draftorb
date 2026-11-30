@@ -26,7 +26,9 @@ import { playersCommand } from './commands/players';
 import { matchesCommand } from './commands/matches';
 import { timelineCommand } from './commands/timeline';
 import { backfillTimelinesCommand } from './commands/backfill';
+import { backfillSummonersCommand } from './commands/backfill-summoners';
 import { backfillChallengesCommand } from './commands/backfill-challenges';
+import { backfillProfileStartersCommand } from './commands/backfill-profile-starters';
 import { classifyItemsCommand } from './commands/classify-items';
 import { pruneCommand } from './commands/prune';
 import { migrateCommand } from './commands/migrate';
@@ -34,11 +36,14 @@ import { aggregateCommand } from './commands/aggregate';
 import { deriveRolesCommand } from './commands/derive-roles';
 import { exportCommand } from './commands/export';
 import { validateExportCommand } from './commands/validate-export';
+import { sampleReportCommand } from './commands/sample-report';
 import { statusCommand } from './commands/status';
 import { rekeyCommand } from './commands/rekey';
 import { profileSyncCommand } from './commands/profile-sync';
 import { pullCommand } from './commands/pull';
+import { checkStatePrivateCommand } from './commands/check-state-private';
 import { publishCommand } from './commands/publish';
+import { publishPublicCommand } from './commands/publish-public';
 import { breakpointCommand } from './commands/breakpoint';
 import { log, type Command, findCommand, formatHelp, isHelpFlag } from './commands/shared';
 
@@ -53,19 +58,24 @@ const COMMANDS: readonly Command[] = [
   matchesCommand,
   timelineCommand,
   backfillTimelinesCommand,
+  backfillSummonersCommand,
   backfillChallengesCommand,
+  backfillProfileStartersCommand,
   classifyItemsCommand,
   pruneCommand,
   migrateCommand,
   aggregateCommand,
   exportCommand,
   validateExportCommand,
+  sampleReportCommand,
   deriveRolesCommand,
   statusCommand,
   rekeyCommand,
   profileSyncCommand,
   pullCommand,
+  checkStatePrivateCommand,
   publishCommand,
+  publishPublicCommand,
   breakpointCommand,
 ];
 

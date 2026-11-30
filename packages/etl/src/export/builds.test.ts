@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { DEFAULT_CONFIG } from '@draftorb/engine';
 import { itemBuildExportSchema, runeExportSchema } from '@draftorb/shared';
 import { seed, supportBuildRow, supportRuneRow } from './export.fixtures.js';
 import { createExportTestSuite } from './export.test-utils.js';
@@ -79,6 +80,27 @@ describe('exportJson', () => {
     expect(firstItem.itemId).toBe(3340);
   });
 
+  it('exports item players and suppresses rows below the configured distinct-player minimum (D-102)', () => {
+    seed(suite.db, 'match', [{}]);
+    seed(suite.db, 'itemBuild', [
+      supportBuildRow({ itemId: 3340, players: 1 }),
+      supportBuildRow({ itemId: 3047, players: 4 }),
+    ]);
+    suite.exportOnce({
+      config: { ...DEFAULT_CONFIG, evidenceMinDistinctPlayers: 2 },
+    });
+    const builds = suite.readFile('roles/SUPPORT/builds/412.json') as {
+      contexts: Array<{
+        items: Array<{ itemId: number; players?: number; winrate: number; pickShare: number }>;
+      }>;
+    };
+    const items = builds.contexts[0]?.items ?? [];
+    expect(items.map((item) => item.itemId)).toEqual([3047]);
+    expect(items[0]?.players).toBe(4);
+    expect(items[0]?.winrate).toBe(0.6);
+    expect(items[0]?.pickShare).toBe(0.5);
+  });
+
   it('uses the raw context total before gating build rows (X3)', () => {
     seed(suite.db, 'match', [{}]);
     seed(suite.db, 'itemBuild', [
@@ -121,30 +143,30 @@ describe('exportJson', () => {
     seed(suite.db, 'match', [{}]);
     seed(suite.db, 'runeCtx', [
       supportRuneRow({ perksHash: 'support' }),
-      supportRuneRow({ myRole: 'MID', perksHash: 'mid' }),
+      supportRuneRow({ myRole: 'TOP', perksHash: 'mid' }),
     ]);
     seed(suite.db, 'itemBuild', [
       supportBuildRow(),
-      supportBuildRow({ myRole: 'MID', itemId: 3047 }),
+      supportBuildRow({ myRole: 'TOP', itemId: 3047 }),
     ]);
 
-    const result = suite.exportOnce({ roles: ['SUPPORT', 'MID'] });
+    const result = suite.exportOnce({ roles: ['SUPPORT', 'TOP'] });
     expect(result.files.map((file) => file.relativePath)).toContain('roles/SUPPORT/runes/412.json');
-    expect(result.files.map((file) => file.relativePath)).toContain('roles/MID/runes/412.json');
+    expect(result.files.map((file) => file.relativePath)).toContain('roles/TOP/runes/412.json');
     expect(result.files.map((file) => file.relativePath)).toContain(
       'roles/SUPPORT/builds/412.json',
     );
-    expect(result.files.map((file) => file.relativePath)).toContain('roles/MID/builds/412.json');
+    expect(result.files.map((file) => file.relativePath)).toContain('roles/TOP/builds/412.json');
 
     expect(runeExportSchema.parse(suite.readFile('roles/SUPPORT/runes/412.json')).myRole).toBe(
       'SUPPORT',
     );
-    expect(runeExportSchema.parse(suite.readFile('roles/MID/runes/412.json')).myRole).toBe('MID');
+    expect(runeExportSchema.parse(suite.readFile('roles/TOP/runes/412.json')).myRole).toBe('TOP');
     expect(
       itemBuildExportSchema.parse(suite.readFile('roles/SUPPORT/builds/412.json')).myRole,
     ).toBe('SUPPORT');
-    expect(itemBuildExportSchema.parse(suite.readFile('roles/MID/builds/412.json')).myRole).toBe(
-      'MID',
+    expect(itemBuildExportSchema.parse(suite.readFile('roles/TOP/builds/412.json')).myRole).toBe(
+      'TOP',
     );
   });
 
@@ -152,6 +174,26 @@ describe('exportJson', () => {
     expect(() => buildBuildFiles([supportBuildRow({ myRole: 'UNKNOWN' })], ['UNKNOWN'], 0)).toThrow(
       /roles\/UNKNOWN\/builds\/412\.json/,
     );
+  });
+
+  it('marks the dedicated role-quest slot with questSlot (D-106, BL-043b)', () => {
+    const result = buildBuildFiles(
+      [
+        supportBuildRow({ slotIdx: 7, itemId: 1001, gamesW: 8, gamesW2: 8 }),
+        supportBuildRow({ slotIdx: 1, itemId: 3047 }),
+      ],
+      ['SUPPORT'],
+      0,
+    );
+    const file = result.files[0];
+    if (file === undefined) throw new Error('missing build file');
+    const output = itemBuildExportSchema.parse(JSON.parse(file.content)) as {
+      contexts: Array<{ slotIdx: number; questSlot?: boolean }>;
+    };
+    const quest = output.contexts.find((c) => c.slotIdx === 7);
+    const regular = output.contexts.find((c) => c.slotIdx === 1);
+    expect(quest?.questSlot).toBe(true);
+    expect(regular?.questSlot).toBeUndefined();
   });
 
   it('emits no build file when every item fails the export gate', () => {

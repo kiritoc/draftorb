@@ -204,6 +204,14 @@ describe('ownedCompletedCount', () => {
     expect(ownedCompletedCount([3047, 1001, 5001], CLASS_MAP)).toBe(2);
     expect(ownedCompletedCount([3047, 1001], undefined)).toBe(2);
   });
+
+  it('excludes boots from the completed index for ADC (D-106 quest slot)', () => {
+    // ADC boots live in ITEM_QUEST_SLOT_IDX, not in the 1..6 item slots.
+    expect(ownedCompletedCount([3047, 1001, 5001], CLASS_MAP, 'ADC')).toBe(1);
+    // Other roles keep boots inside the completed index.
+    expect(ownedCompletedCount([3047, 1001, 5001], CLASS_MAP, 'TOP')).toBe(2);
+    expect(ownedCompletedCount([3047, 1001, 5001], CLASS_MAP, 'SUPPORT')).toBe(2);
+  });
 });
 
 describe('itemLaneKey', () => {

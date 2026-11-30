@@ -30,6 +30,12 @@ import {
   laneFullEntrySchema,
   laneVsEntrySchema,
   manifestSchema,
+  manifestSchemaV5,
+  manifestSchemaV6,
+  manifestSchemaV7,
+  manifestSchemaV8,
+  manifestSchemaV9,
+  pickRateSamplesSchema,
   rankBucketSchema,
   rankSchema,
   recommendationSchema,
@@ -265,10 +271,50 @@ describe('shared schemas', () => {
       region: 'EUW',
       rankBuckets: ['DIAMOND'],
       roles: ['SUPPORT'],
+      minimalRoles: [],
+      queueId: 420,
       files: [{ path: 'champions.json' }],
-      schemaVersion: 4,
+      schemaVersion: 10,
     };
     expect(manifestSchema.parse(manifest)).toEqual(manifest);
+    // Frozen layouts v9 and below predate `queueId`: they keep parsing the
+    // exact older shape (strict objects reject the extra key).
+    const { queueId: _queueId, ...preV10 } = manifest;
+    // The frozen v9 layout still parses (latest-pointer guard, BL-062).
+    expect(manifestSchemaV9.parse({ ...preV10, schemaVersion: 9 })).toMatchObject({
+      schemaVersion: 9,
+    });
+    expect(() => manifestSchemaV9.parse(manifest)).toThrow();
+    // The frozen v8 layout still parses (latest-pointer guard, BL-043b).
+    expect(manifestSchemaV8.parse({ ...preV10, schemaVersion: 8 })).toMatchObject({
+      schemaVersion: 8,
+    });
+    expect(() => manifestSchemaV8.parse(manifest)).toThrow();
+    // The frozen v6 layout still parses (latest-pointer guard, BL-052 merge).
+    expect(manifestSchemaV6.parse({ ...preV10, schemaVersion: 6 })).toMatchObject({
+      schemaVersion: 6,
+    });
+    expect(() => manifestSchemaV6.parse(manifest)).toThrow();
+    // The frozen v7 layout still parses (latest-pointer guard, BL-031a).
+    expect(manifestSchemaV7.parse({ ...preV10, schemaVersion: 7 })).toMatchObject({
+      schemaVersion: 7,
+    });
+    expect(() => manifestSchemaV7.parse(manifest)).toThrow();
+    // The frozen v5 layout still parses (latest-pointer guard, BL-013a/BL-052).
+    expect(manifestSchemaV5.parse({ ...preV10, schemaVersion: 5 })).toMatchObject({
+      schemaVersion: 5,
+    });
+    expect(() => manifestSchemaV5.parse(manifest)).toThrow();
+  });
+
+  it('validates pick-rate sample denominators (BL-052)', () => {
+    const samples = { SUPPORT: { '412': 30.5, '26': 10 }, ADC: { '1': 42 } };
+    expect(pickRateSamplesSchema.parse(samples)).toEqual(samples);
+    // n_eff must be a positive finite number; unknown roles are rejected.
+    expect(() => pickRateSamplesSchema.parse({ SUPPORT: { '412': 0 } })).toThrow();
+    expect(() => pickRateSamplesSchema.parse({ SUPPORT: { '412': -3 } })).toThrow();
+    expect(() => pickRateSamplesSchema.parse({ SUPPORT: { '412': Number.NaN } })).toThrow();
+    expect(() => pickRateSamplesSchema.parse({ UNRECOGNIZED: { '412': 10 } })).toThrow();
   });
 
   it('rejects champion role probabilities that do not sum to 1', () => {

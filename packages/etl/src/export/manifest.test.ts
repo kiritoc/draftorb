@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import {
+  MANIFEST_SCHEMA_VERSION,
   allyPairTableSchema,
   baselineTableSchema,
   championRoleProbabilitiesSchema,
@@ -45,8 +46,9 @@ describe('exportJson', () => {
     seed(suite.db, 'baseline', [supportBaselineRow()]);
     const result = suite.exportOnce();
     const manifest = result.manifest;
-    expect(manifest.schemaVersion).toBe(4);
-    expect(manifest.roles).toEqual(['SUPPORT']);
+    expect(manifest.schemaVersion).toBe(MANIFEST_SCHEMA_VERSION);
+    expect(manifest.roles).toEqual(['SUPPORT', 'TOP', 'JUNGLE', 'ADC', 'MID']);
+    expect(manifest.minimalRoles).toEqual(['ADC', 'MID']);
     expect(manifest.rankBuckets).toEqual([
       'IRON',
       'BRONZE',
@@ -59,17 +61,33 @@ describe('exportJson', () => {
     ]);
     expect(manifest.patch).toBe(PATCH);
     expect(manifest.generatedAt).toBe(FIXED_NOW.toISOString());
+    // BL-062: the manifest identifies the queue the aggregates were built
+    // from (archived Data Policies B3); seeded matches default to 420.
+    expect(manifest.queueId).toBe(420);
     const paths = manifest.files.map((f) => f.path).sort();
     // The manifest is not listed in its own `files`.
     expect(paths).toEqual([
       'item-classes.json',
+      'pick-rate-samples.json',
       'pick-rate.json',
       'role-prob.json',
+      'roles/ADC/baseline.json',
+      'roles/JUNGLE/ally-pairs.json',
+      'roles/JUNGLE/baseline.json',
+      'roles/JUNGLE/enemy-pairs.json',
+      'roles/JUNGLE/lane-full.json',
+      'roles/JUNGLE/lane-vs.json',
+      'roles/MID/baseline.json',
       'roles/SUPPORT/ally-pairs.json',
       'roles/SUPPORT/baseline.json',
       'roles/SUPPORT/enemy-pairs.json',
       'roles/SUPPORT/lane-full.json',
       'roles/SUPPORT/lane-vs.json',
+      'roles/TOP/ally-pairs.json',
+      'roles/TOP/baseline.json',
+      'roles/TOP/enemy-pairs.json',
+      'roles/TOP/lane-full.json',
+      'roles/TOP/lane-vs.json',
     ]);
     for (const file of manifest.files) {
       expect(typeof file.sha256).toBe('string');
@@ -78,6 +96,22 @@ describe('exportJson', () => {
       // B2: recompute hash from disk and compare.
       const disk = readFileSync(join(suite.publicDir, PATCH, file.path), 'utf8');
       expect(createHash('sha256').update(disk, 'utf8').digest('hex')).toBe(file.sha256);
+    }
+  });
+
+  it('routes populated TOP and JUNGLE rows to their own role files (BL-011)', () => {
+    seed(suite.db, 'match', [{}]);
+    seed(suite.db, 'roleProb', [
+      { championId: 412, role: 'SUPPORT', gamesW: 10, gamesW2: 10, prob: 1 },
+    ]);
+    for (const myRole of ['SUPPORT', 'TOP', 'JUNGLE'] as const) {
+      seed(suite.db, 'baseline', [supportBaselineRow({ myRole })]);
+    }
+    suite.exportOnce();
+
+    for (const role of ['SUPPORT', 'TOP', 'JUNGLE']) {
+      const rows = baselineTableSchema.parse(suite.readFile(`roles/${role}/baseline.json`));
+      expect(rows).toHaveLength(1);
     }
   });
 
@@ -124,7 +158,7 @@ describe('exportJson', () => {
     seed(suite.db, 'roleProb', [
       { championId: 412, role: 'SUPPORT', gamesW: 10, gamesW2: 10, prob: 1 },
     ]);
-    for (const myRole of ['SUPPORT', 'MID'] as const) {
+    for (const myRole of ['SUPPORT', 'TOP'] as const) {
       seed(suite.db, 'baseline', [supportBaselineRow({ myRole })]);
       seed(suite.db, 'pairAlly', [
         {
@@ -186,7 +220,7 @@ describe('exportJson', () => {
           gamesW: 10,
           gamesW2: 10,
           winsW: 6,
-          players: 2,
+          players: 3,
         },
       ]);
       seed(suite.db, 'itemBuild', [
@@ -206,12 +240,12 @@ describe('exportJson', () => {
       ]);
     }
 
-    suite.exportOnce({ roles: ['SUPPORT', 'MID'] });
+    suite.exportOnce({ roles: ['SUPPORT', 'TOP'] });
     const base = join(suite.publicDir, PATCH);
     // Manifest.
     manifestSchema.parse(JSON.parse(readFileSync(join(base, 'manifest.json'), 'utf8')));
     // Tuples.
-    for (const role of ['SUPPORT', 'MID']) {
+    for (const role of ['SUPPORT', 'TOP']) {
       baselineTableSchema.parse(suite.readFile(`roles/${role}/baseline.json`));
       allyPairTableSchema.parse(suite.readFile(`roles/${role}/ally-pairs.json`));
       enemyPairTableSchema.parse(suite.readFile(`roles/${role}/enemy-pairs.json`));

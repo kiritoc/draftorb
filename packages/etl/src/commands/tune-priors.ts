@@ -1,15 +1,18 @@
 /**
  * @draftorb/etl — `tune-priors` command (Phase 1.2 of the model upgrade).
  *
- * Grid-searches the shrinkage priors (`k0`, `k`, `kLane`) on the same frozen
- * temporal holdout used by `backtest draft`, reusing the deployed engine and
- * the training-window aggregate rebuild. Each grid point is a full
- * `runBacktestDraft` evaluation; the report lists every configuration sorted
- * by holdout log-loss so the owner can pick priors with evidence instead of
- * the SPECS §3 guesses. `--role` restricts evaluation to one role's players
- * (the aggregate rebuild still covers every role, since pair tables are
- * per `my_role`). `pairMainEffectAdjust` stays at its config default — tune
- * the priors first, then A/B the flag separately.
+ * Grid-searches the shrinkage priors (`k0`, `k`, `kLane`) on the validation
+ * window — the LAST TRAINING PATCH — never on the frozen temporal holdout
+ * used by `backtest draft` (D-090 amendment, BL-061; the same train-only
+ * practice as the D-133 matchup experiment). The aggregate rebuild
+ * excludes both the holdout patch and the validation patch, so neither
+ * leaks into the engine inputs; each grid point is one `evaluatePatch`
+ * call on validation-patch rows only. The report lists every configuration
+ * sorted by validation log-loss so the owner can pick priors with evidence
+ * instead of the SPECS §3 guesses. `--role` restricts evaluation to one
+ * role's players (the aggregate rebuild still covers every role, since
+ * pair tables are per `my_role`). `pairMainEffectAdjust` stays at its
+ * config default — tune the priors first, then A/B the flag separately.
  */
 
 import Database from 'better-sqlite3';
@@ -20,11 +23,13 @@ import { dirname, join, resolve } from 'node:path';
 import { DEFAULT_CONFIG, type RankWeightingConfig } from '@draftorb/engine';
 import { roleSchema, type Role } from '@draftorb/shared';
 
-import { runBacktestDraft, type DraftRow } from '../backtest/draft';
+import { draftPatchSplit, evaluatePatch, type DraftRow } from '../backtest/draft';
 import { UsageError } from '../cli-args';
 import { defaultPublicDataDir, resolveRepoRoot } from '../config/paths';
 import { log, parsePositionals, type Command } from './shared';
 import { buildEngineData } from './backtest';
+
+const ALL_ROLES: readonly Role[] = ['TOP', 'JUNGLE', 'MID', 'ADC', 'SUPPORT'];
 
 interface GridSpec {
   readonly k0: readonly number[];
@@ -54,7 +59,13 @@ interface TuneResult {
 interface TuneReport {
   readonly generatedAt: string;
   readonly role: Role | 'ALL';
+  /** Frozen holdout patch (latest); recorded for context, never read by
+   *  the search (D-023 gate stays clean, D-090 amendment). */
   readonly holdoutPatch: string | null;
+  /** Last training patch the grid search evaluates candidates on. */
+  readonly validationPatch: string | null;
+  /** Patches the aggregate rebuild was restricted to (training window
+   *  minus the validation patch). */
   readonly trainingPatches: string[];
   readonly grid: GridSpec;
   readonly results: TuneResult[];
@@ -128,43 +139,60 @@ async function runTunePriors(args: string[]): Promise<void> {
         `SELECT
            m.match_id AS matchId, m.patch AS patch, p.team_id AS teamId,
            p.champion_id AS championId, p.role AS role, p.win AS win,
-           m.avg_rank_score AS matchRankScore
+           m.avg_rank_score AS matchRankScore, p.puuid AS playerId
          FROM participants p
          JOIN matches m ON m.match_id = p.match_id`,
       )
       .all() as DraftRow[];
 
-    const engine = buildEngineData(dbPath, rows);
+    // D-090 amendment / BL-061: the search runs on the validation window
+    // (last training patch) only. `buildEngineData` always excludes the
+    // holdout patch; passing the validation patch as an extra exclusion
+    // keeps it out of the aggregates too, so candidates are scored on data
+    // that predates the window they are evaluated on — the same
+    // train-only practice as the D-133 matchup experiment.
+    const { holdoutPatch, trainingPatches } = draftPatchSplit(rows);
+    const validationPatch = trainingPatches[trainingPatches.length - 1] ?? null;
+    const enginePatches = validationPatch === null ? [] : trainingPatches.slice(0, -1);
+
+    const engine = buildEngineData(dbPath, rows, validationPatch === null ? [] : [validationPatch]);
     // Restrict evaluation to one role's players when requested; the data
     // tables stay complete so the matchup context is unchanged.
     const dataByRole =
       role === 'ALL'
         ? engine.dataByRole
         : Object.fromEntries(Object.entries(engine.dataByRole).filter(([r]) => r === role));
+    const evalRoles: readonly Role[] = role === 'ALL' ? ALL_ROLES : [role];
 
     const results: TuneResult[] = [];
-    let holdoutPatch: string | null = null;
-    let trainingPatches: string[] = [];
-    for (const config of gridConfigs(DEFAULT_GRID)) {
-      const bt = runBacktestDraft(rows, { dataByRole, config });
-      if (holdoutPatch === null && bt.holdoutPatch !== null) {
-        holdoutPatch = bt.holdoutPatch;
-        trainingPatches = bt.trainingPatches;
-      }
-      results.push({
-        k0: config.k0,
-        k: config.k,
-        kLane: config.kLane,
-        s: config.s,
-        logLoss: bt.logLoss,
-        brier: bt.brier,
-        baselineLogLoss: bt.baselineLogLoss,
-        predictions: bt.predictions,
-        unscored: bt.unscored,
-      });
-      log.detail(
-        `k0=${config.k0} k=${config.k} kLane=${config.kLane}: log-loss ${bt.logLoss?.toFixed(4) ?? 'n/a'}`,
+    if (validationPatch === null) {
+      log.info(
+        'No validation window: need at least two stored patches ' +
+          '(a training patch to tune on plus the frozen holdout).',
       );
+    }
+    if (validationPatch !== null) {
+      for (const config of gridConfigs(DEFAULT_GRID)) {
+        // Point metrics only: resamples 0 skips the bootstrap work; the
+        // grid never touches the holdout (D-023 gate stays clean).
+        const ev = evaluatePatch(rows, { dataByRole, config }, evalRoles, validationPatch, {
+          resamples: 0,
+        });
+        results.push({
+          k0: config.k0,
+          k: config.k,
+          kLane: config.kLane,
+          s: config.s,
+          logLoss: ev.logLoss,
+          brier: ev.brier,
+          baselineLogLoss: ev.baselineLogLoss,
+          predictions: ev.predictions,
+          unscored: ev.unscored,
+        });
+        log.detail(
+          `k0=${config.k0} k=${config.k} kLane=${config.kLane}: validation log-loss ${ev.logLoss?.toFixed(4) ?? 'n/a'}`,
+        );
+      }
     }
 
     const scored = results
@@ -174,14 +202,17 @@ async function runTunePriors(args: string[]): Promise<void> {
       generatedAt: new Date().toISOString(),
       role,
       holdoutPatch,
-      trainingPatches,
+      validationPatch,
+      trainingPatches: enginePatches,
       grid: DEFAULT_GRID,
       results,
       best: scored[0] ?? null,
       notes:
-        'Grid search on the frozen temporal holdout (latest patch). ' +
-        'In-sample for patch selection only — confirm with `pnpm etl backtest draft` ' +
-        'before changing DEFAULT_CONFIG. pairMainEffectAdjust is not part of this grid.',
+        'Grid search on the validation window (last training patch); the frozen ' +
+        'holdout patch is never read by the search (D-090 amendment, BL-061). ' +
+        'Engine aggregates are built from earlier patches only. ' +
+        'Confirm with `pnpm etl backtest draft` before changing DEFAULT_CONFIG. ' +
+        'pairMainEffectAdjust is not part of this grid.',
     };
 
     mkdirSync(dirname(out), { recursive: true });
@@ -200,6 +231,7 @@ async function runTunePriors(args: string[]): Promise<void> {
 export const tunePriorsCommand: Command = {
   name: 'tune-priors',
   usage: 'tune-priors [--role=ROLE] [--out=<path>]',
-  description: 'Grid-search k0/k/kLane shrinkage priors on the temporal holdout',
+  description:
+    'Grid-search k0/k/kLane shrinkage priors on the validation window (never the holdout)',
   run: runTunePriors,
 };

@@ -7,7 +7,13 @@
  * Per participant per match the raw event stream is replayed once
  * (`netPurchasedItems`/`ownedItemsAt` semantics):
  *  - `purchase` of a `completed`/`boots` item advances the completed-item
- *    index and contributes an 'item' row at that slot.
+ *    index and contributes an 'item' row at that slot. Role quests (D-106,
+ *    BL-043b): for ADC, `boots` purchases go to the dedicated quest slot
+ *    `ITEM_QUEST_SLOT_IDX` and never advance the completed index; for
+ *    SUPPORT, control-ward purchases (`CONTROL_WARD_ITEM_IDS`) go to the
+ *    same quest slot. Other roles are unchanged — MID free tier-3 boots is
+ *    not distinguishable from paid boots in `item_events` (BL-043a audit),
+ *    and TOP's Teleport quest is unmeasurable from stored data.
  *  - `purchase` of a `starter`/`quest_line` item inside the starter window
  *    contributes an 'item' row at slot 0; outside the window they still do
  *    not advance the completed index.
@@ -36,7 +42,8 @@
  * aggregation. Weight = recencyFactor * reliabilityFactor.
  *
  * All derived tables are cleared and rewritten in one transaction:
- * idempotent. When no purchase contributes, `item_build` is left untouched.
+ * idempotent. When no purchase contributes, `item_build` is left untouched;
+ * contributions suppressed by the evidence gate still clear it.
  */
 
 import type Database from 'better-sqlite3';
@@ -47,6 +54,7 @@ import {
   DEFAULT_CONFIG,
   DEFAULT_ITEM_CONTEXT_CONFIG,
   DEFAULT_THREAT_CONFIG,
+  ITEM_QUEST_SLOT_IDX,
   computeThreatScores,
   itemPhase,
   itemTimeBucket,
@@ -66,13 +74,15 @@ import { championTagsMapSchema, type ChampionTagsMap, type ItemsMap } from '@dra
 import { lookupPatchIndex } from './patches';
 import { defaultManualDataDir } from './config/paths';
 import { createItemCatalogLoader } from './item-catalog';
-import { loadItemClasses, type ItemClassEntry } from './item-classes';
+import { CONTROL_WARD_ITEM_IDS, loadItemClasses, type ItemClassEntry } from './item-classes';
 import {
-  accumulateWeighted,
+  accumulatePlayerWeighted,
   assertPatchFormat,
+  finalizeEvidenceCounts,
   groupRowsByMatch,
   loadPatchWindow,
   partitionByTeam,
+  type EvidenceWeighted,
 } from './aggregate-shared';
 import {
   contextSlots,
@@ -94,6 +104,7 @@ export interface ItemBuildRow {
   winsW: number;
   gamesW: number;
   gamesW2: number;
+  players: number;
 }
 
 export interface AggregateItemBuildsOptions {
@@ -109,6 +120,8 @@ export interface AggregateItemBuildsOptions {
   /** Data Dragon `fetch` override (tests). */
   fetchFn?: typeof fetch;
   onWarn?: (message: string) => void;
+  /** Called after `item_build` is cleared and rewritten (including an empty rewrite). */
+  onWrite?: () => void;
 }
 
 interface MatchParticipantRow extends MatchParticipant {
@@ -142,7 +155,7 @@ interface KillEventRow {
   victim_pid: number;
 }
 
-interface ItemBuildAccum {
+interface ItemBuildAccum extends EvidenceWeighted {
   championId: number;
   myRole: string;
   slotIdx: number;
@@ -152,9 +165,6 @@ interface ItemBuildAccum {
   laneKey: string;
   decisionKind: 'item' | 'path';
   itemId: number;
-  winsW: number;
-  gamesW: number;
-  gamesW2: number;
 }
 
 function loadChampionTagsMap(tagsPath: string): ChampionTagsMap {
@@ -179,8 +189,8 @@ function writeItemBuildRows(db: Database.Database, rows: readonly ItemBuildRow[]
   const insert = db.prepare(
     `INSERT INTO item_build (
       champion_id, my_role, slot_idx, time_bucket, state_bucket,
-      profile_key, lane_key, decision_kind, item_id, wins_w, games_w, games_w2
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      profile_key, lane_key, decision_kind, item_id, wins_w, games_w, games_w2, players
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   );
   const write = db.transaction(() => {
     clear.run();
@@ -198,6 +208,7 @@ function writeItemBuildRows(db: Database.Database, rows: readonly ItemBuildRow[]
         row.winsW,
         row.gamesW,
         row.gamesW2,
+        row.players,
       );
     }
   });
@@ -367,6 +378,7 @@ export async function aggregateItemBuilds(
   );
 
   const accum = new Map<string, ItemBuildAccum>();
+  let sawContribution = false;
   const starterRows: Array<{
     matchId: string;
     participantId: number;
@@ -530,9 +542,11 @@ export async function aggregateItemBuilds(
       const myEvents = eventsByPid.get(myPid) ?? [];
 
       // Replay ALL events in order, netting undo/sold/destroyed. The
-      // completed-item slot is the count of completed/boots items owned
-      // after the purchase (slot 0 stays reserved for starters), so a sold
-      // item frees its slot and a re-buy reuses it.
+      // completed-item slot is the count of completed items owned after the
+      // purchase (slot 0 stays reserved for starters), so a sold item frees
+      // its slot and a re-buy reuses it. Boots count toward that index for
+      // every role except ADC, whose role quest moves boots into the
+      // dedicated quest slot (D-106).
       const owned = new Map<number, number>();
       const seenPath = new Set<number>();
       const clsOf = (itemId: number): ItemClassEntry['cls'] =>
@@ -540,7 +554,9 @@ export async function aggregateItemBuilds(
       const ownedCompleted = (): number => {
         let n = 0;
         for (const [id, count] of owned) {
-          if (count > 0 && (clsOf(id) === 'completed' || clsOf(id) === 'boots')) n += count;
+          if (count <= 0) continue;
+          const cls = clsOf(id);
+          if (cls === 'completed' || (cls === 'boots' && me.role !== 'ADC')) n += count;
         }
         return n;
       };
@@ -582,7 +598,7 @@ export async function aggregateItemBuilds(
           const key =
             `${me.championId}|${me.role}|${slotIdx}|${timeBucket}|${sb}|` +
             `${profileKey}|${laneKey}|${kind}|${ev.item_id}`;
-          accumulateWeighted(accum, key, baseW, me.win, () => ({
+          accumulatePlayerWeighted(accum, key, me.puuid, baseW, me.win, () => ({
             championId: me.championId,
             myRole: me.role,
             slotIdx,
@@ -595,11 +611,17 @@ export async function aggregateItemBuilds(
             winsW: 0,
             gamesW: 0,
             gamesW2: 0,
+            playerWeights: new Map(),
           }));
+          sawContribution = true;
         };
 
         if (cls === 'completed' || cls === 'boots') {
-          const slotIdx = ownedCompleted();
+          // ADC role quest (D-106): boots live in a dedicated quest slot
+          // outside the six completed-item slots; they never advance the
+          // completed index. Other roles keep boots inside it.
+          const slotIdx =
+            me.role === 'ADC' && cls === 'boots' ? ITEM_QUEST_SLOT_IDX : ownedCompleted();
           const phase = itemPhase(slotIdx, seconds, itemConfig);
           emit('item', slotIdx, phase === 'lane' ? myLaneKey : '');
         } else if (cls === 'starter' || cls === 'quest_line') {
@@ -615,6 +637,12 @@ export async function aggregateItemBuilds(
             const phase = itemPhase(slotIdx, seconds, itemConfig);
             emit('path', slotIdx, phase === 'lane' ? myLaneKey : '');
           }
+        } else if (me.role === 'SUPPORT' && CONTROL_WARD_ITEM_IDS.has(ev.item_id)) {
+          // SUPPORT role quest (D-106): control wards fill the dedicated
+          // quest slot (up to 2 charges in game; every purchase event is a
+          // fact, rebuys net out through `owned` like any other item).
+          const phase = itemPhase(ITEM_QUEST_SLOT_IDX, seconds, itemConfig);
+          emit('item', ITEM_QUEST_SLOT_IDX, phase === 'lane' ? myLaneKey : '');
         }
         // component/consumable/excluded: no row.
       }
@@ -628,6 +656,8 @@ export async function aggregateItemBuilds(
 
   const result: ItemBuildRow[] = [];
   for (const entry of accum.values()) {
+    const counts = finalizeEvidenceCounts(entry, config.evidencePlayerWeightCap);
+    if (counts.players < config.evidenceMinDistinctPlayers) continue;
     result.push({
       championId: entry.championId,
       myRole: entry.myRole,
@@ -638,17 +668,19 @@ export async function aggregateItemBuilds(
       laneKey: entry.laneKey,
       decisionKind: entry.decisionKind,
       itemId: entry.itemId,
-      winsW: entry.winsW,
-      gamesW: entry.gamesW,
-      gamesW2: entry.gamesW2,
+      winsW: counts.winsW,
+      gamesW: counts.gamesW,
+      gamesW2: counts.gamesW2,
+      players: counts.players,
     });
   }
 
   writeParticipantStarters(db, starterRows);
 
-  if (result.length === 0) return result;
+  if (result.length === 0 && !sawContribution) return result;
 
   writeItemBuildRows(db, result);
+  options.onWrite?.();
 
   return result;
 }

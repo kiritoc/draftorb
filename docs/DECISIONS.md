@@ -804,7 +804,7 @@ Owner decision 2026-11-07.
 
 Owner decision 2026-11-08.
 
-### D-073 — Profile statistics: recency weighting, shrinkage, fallback hierarchy, trust blend — ACCEPTED, amended by D-097
+### D-073 — Profile statistics: recency weighting, shrinkage, fallback hierarchy, trust blend — ACCEPTED, amended by D-097, D-089
 
 - Context: same statistical need as D-064, but the subject is the configured profile's Support games (phase 1), not "the user's" games. Constants are priors in engine config, tunable later; there is still no personalization backtest (open question).
 - Decision (carried over from D-064 with profile semantics):
@@ -818,6 +818,8 @@ Owner decision 2026-11-08.
 - Consequences: new pure engine module + `PersonalConfig`; golden tests pin the arithmetic (TESTING.md); constants are priors pending a personalization backtest.
 
 Update (2026-11-07, D-080): the 'Reason badge ... +d vs meta' clause is SUPERSEDED by D-080. See also D-076 for the champion-scoped levels.
+
+Update (2026-11-27, D-089, BL-033): the trust-blend formula in item 5 is AMENDED — the default `blendMode: 'logit'` computes `personalizedScore = sigmoid((1 - trust) * logit(metaScore) + trust * logit(p))` with log-odds clamped at `BLEND_EPS = 1e-4`, and insufficient-data entries keep `metaScore` (all entries share probability units). `blendMode: 'rankNorm'` preserves the original `(1 - trust) * metaNorm + trust * p` formula for comparison. `metaNorm` stays defined for the legacy mode and as documentation of the rank normalization.
 
 Owner decision 2026-11-07.
 
@@ -932,7 +934,7 @@ Owner decision 2026-11-07.
 
 Owner decision 2026-11-08.
 
-### D-081 — Threat score interpretations (item gold curve, scaling factor, share shape) — PROPOSED
+### D-081 — Threat score interpretations (item gold curve, scaling factor, share shape) — ACCEPTED (owner, 2026-11-29), as design direction
 
 - Context: SPECS §8.2 step 2 defines `threat = a*(K+0.5*A)/(D+1) + b*itemGold/avgItemGold(time) + c*scalingFactor(champion)` but leaves three terms underspecified for T-053.
 - Decision (assumptions made while implementing T-053; simplest reading, pending owner review):
@@ -942,8 +944,9 @@ Owner decision 2026-11-08.
   4. `computeThreatScores` takes the enemy `PlayerState[]` (order-aligned output — `PlayerState` carries no role/id, so role mapping is left to T-054) and returns `{ threats, shares }`; shares are all 0 when the total threat is not positive.
 - Alternatives: a real average-item-gold curve from match data (rejected for now — no such export exists; revisit with T-051/T-056 data); scaling factor from champion stats (champion catalog carries no stats — tags are the only champion metadata); per-enemy role-keyed shares now (rejected — would need role inference inside the threat module).
 - Consequences: all weights/anchors are priors calibrated only by the D-023 gate, like every other engine parameter. `mid`-phase `threatShares` consumers (T-054) must map the order-aligned shares onto roles themselves.
+- Owner ruling 2026-11-29: accepted as design direction with reserves — the thresholds are uncalibrated priors (no T-027.b harness has measured them); when data is thin the analytic fallback stays labeled "rule" per D-103.
 
-### D-082 — Item-build context interpretations (completed-item rule, profile approximation, state buckets) — PROPOSED
+### D-082 — Item-build context interpretations (completed-item rule, profile approximation, state buckets) — ACCEPTED (owner, 2026-11-29), amended form (clauses .3/.4 superseded by D-084/D-085)
 
 - Context: T-051 leaves several item-context terms underspecified: what counts as a "completed item" for `item_slot`, how the per-purchase threat-weighted enemy profile is derived offline, the exact state-bucket rule, and the aggregation weight. Assumptions made while implementing; pending owner review.
 - Decision (assumptions made while implementing T-051; simplest reading, pending owner review):
@@ -963,7 +966,7 @@ ownedItemsAt, 'unknown' profile), .4 superseded (time-normalized
 stateBucket + item_state_scale), .5 kept, .6 amended (laneArchKey
 archetype backoff), .7 kept (rank-agnostic, measured in D-087).
 
-### D-083 — Item taxonomy pipeline and path decisions — PROPOSED
+### D-083 — Item taxonomy pipeline and path decisions — ACCEPTED (owner, 2026-11-29)
 
 Generated item classes (`data/item-classes.generated.json`, produced by
 `etl classify-items` from raw Data Dragon fields `maps`, `inStore`,
@@ -979,7 +982,7 @@ level at export), .7 kept. Update (2026-…, D-083): implemented in
 `packages/etl/src/item-classes.ts`, `classify-items` command, migration
 018 (`decision_kind`).
 
-### D-084 — Raw timeline facts, kill events, at-purchase threat — PROPOSED
+### D-084 — Raw timeline facts, kill events, at-purchase threat — ACCEPTED (owner, 2026-11-29)
 
 `item_events` stores raw purchase/undo/sold/destroyed rows keyed by
 `participant_id` + `seq` (same-ms duplicates preserved); `kill_events`
@@ -994,7 +997,11 @@ superseded (was final-state approximation). Update: implemented in
 `timeline-events.ts`, `timeline-extractors.ts`, `timeline.ts`, migrations
 017-018.
 
-### D-085 — Time-normalized state buckets and exported scale — PROPOSED
+- Owner ruling 2026-11-29: accepted. Note: attributing pseudo participantId 0
+  purchases (World Atlas) to SUPPORT participants lacking that item is a
+  heuristic, not a measured fact.
+
+### D-085 — Time-normalized state buckets and exported scale — ACCEPTED (owner, 2026-11-29)
 
 `item_state_scale` stores per-(patch, time_bucket) gold-diff standard
 deviation (min `minStateMatches` samples). `stateBucket(mode,
@@ -1005,7 +1012,7 @@ Mode flag `stateBucketMode` on aggregation options; default
 Update: `stateBucket`/`item_state_scale` in engine `item-context.ts` and
 `aggregate-items.ts`.
 
-### D-086 — Starter bundles and lane archetype backoff — PROPOSED
+### D-086 — Starter bundles and lane archetype backoff — ACCEPTED (owner, 2026-11-29), starter-bundle clause only (lane-archetype clause superseded by D-095)
 
 `participant_starters` stores the net purchased bundle per
 (match, participant) within `starterWindowSeconds` (default 45 s, from the
@@ -1015,12 +1022,16 @@ exact lane matchup to the most influential champion's archetype for
 backoff; the extended chain is exact lane -> archetype -> role -> global.
 D-082 .6 amended. Update: engine helpers + `participant_starters` table.
 
-### D-087 — Rank dimension for item_build: measured, deferred — PROPOSED
+### D-087 — Rank dimension for item_build: measured, deferred — DEFERRED (owner, 2026-11-29)
 
 Phase A sparsity audit showed champion+slot cells are thin (median 2
 games); adding a rank dimension would fragment further. Decision: keep
 `item_build` rank-agnostic; revisit only if Prompt-2 backtests show rank
 interactions. No schema change.
+
+- Owner ruling 2026-11-29: stays DEFERRED — the measured median of 2
+  games/cell means the analytic fallback will often trigger, so item advice
+  must stay labeled "rule" (D-103).
 
 ### D-088 — Pair main-effect adjustment (`pairMainEffectAdjust`) — PROPOSED
 
@@ -1039,26 +1050,53 @@ dependent through the opponent distribution). Update:
 `packages/engine/src/{config,recommend,recommend-terms}.ts`, tests in
 `recommend-terms.test.ts` / `recommend-pairs.test.ts`.
 
-### D-089 — Personalization blend in log-odds space (`blendMode`) — PROPOSED
+### D-089 — Personalization blend in log-odds space (`blendMode`) — ACCEPTED (owner, 2026-11-27), implemented by BL-033
 
 Review finding F5: `personalizedScore = (1-trust)*metaNorm + trust*p` mixed
 an ordinal rank-position value in [0,1] with a win probability. New
-`PersonalizeConfig.blendMode`: `'rankNorm'` (default, legacy D-073) or
-`'logit'`, which blends `logit(metaScore)` and `logit(p)` and maps back
-through `sigmoid`; insufficient-data entries use `metaScore` directly so
-all entries share probability units. Update:
+`PersonalizeConfig.blendMode`: `'rankNorm'` (legacy D-073) or `'logit'`,
+which blends `logit(metaScore)` and `logit(p)` and maps back through
+`sigmoid`; insufficient-data entries use `metaScore` directly so all
+entries share probability units. Update:
 `packages/engine/src/personalize.ts`, tests in `personalize.test.ts`.
 
-### D-090 — `pnpm etl tune-priors` grid search — PROPOSED
+Owner approval (2026-11-27): D-089 is APPROVED with these amendments —
 
-New ETL command grid-searches `k0`, `k`, `kLane` on the same frozen
-temporal holdout as `backtest draft`, reusing `buildEngineData` and
-`runBacktestDraft`. Default grid k0 {10,20,40} x k {20,40,80,160} x
-kLane {20,40,80}; `--role` restricts evaluation to one role's players.
-Results are in-sample for patch selection — confirm with
-`backtest draft` before changing `DEFAULT_CONFIG`. `s` and
-`pairMainEffectAdjust` are deliberately outside the grid. Update:
+1. `blendMode: 'logit'` becomes the DEFAULT (replacing 'rankNorm' legacy
+   behavior); 'rankNorm' stays selectable via the config.
+2. Log-odds are CLAMPED at the edges: `logit` clamps its input to
+   `[BLEND_EPS, 1 - BLEND_EPS]` with `BLEND_EPS = 1e-4` (same scale as the
+   engine `eps`) so p = 0/1 never produces ±Infinity.
+3. D-073 is AMENDED accordingly (see the update note under D-073).
+4. Shrinkage/blend constants (`kShrink`, `kTrust`, `levelFactors`,
+   `halfLifeDays`, `BLEND_EPS`) are marked as PRIORS — tunable later, not
+   validated claims.
+5. Insufficient-data entries keep using `metaScore` directly (per the
+   original D-089 text) so all entries share probability units.
+
+Update: `packages/engine/src/personalize.ts`, `packages/engine/test/personalize.test.ts`,
+`packages/shared/src/schemas/personalized.ts` (doc comment only).
+
+### D-090 — `pnpm etl tune-priors` grid search — ACCEPTED (owner, 2026-11-29), as amended
+
+New ETL command grid-searches `k0`, `k`, `kLane` on the validation window —
+the LAST TRAINING PATCH — never on the frozen temporal holdout used by
+`backtest draft` (amendment below; the original text searched the holdout,
+which contaminated the D-023 gate). This is the same train-only practice as
+D-133: `buildEngineData` excludes the holdout patch and the validation
+patch from the aggregate rebuild, and each grid point is one
+`evaluatePatch` call on validation-patch rows. Default grid
+k0 {10,20,40} x k {20,40,80,160} x kLane {20,40,80}; `--role` restricts
+evaluation to one role's players. Results remain in-sample for patch
+selection — confirm with `backtest draft` before changing `DEFAULT_CONFIG`.
+`s` and `pairMainEffectAdjust` are deliberately outside the grid. Update:
 `packages/etl/src/commands/{tune-priors,backtest}.ts`, `cli.ts`.
+
+- Owner ruling 2026-11-29: accepted as amended — the grid search must run on
+  the validation window, never the frozen holdout (fix tracked as BL-061 /
+  issue #207; implemented 2026-11-29 — the report now carries
+  `validationPatch`/`trainingPatches` and a regression test fails if the
+  search ever evaluates the holdout patch).
 
 ### D-091 — Local-first ETL: schedule disabled, exports + periodic DB backups — ACCEPTED (owner, 2026-11-12), amended by D-094
 
@@ -1129,7 +1167,7 @@ timeline/challenges backfill and more patches land, or restrict the model
 to champion main effects + pick prior. Update: `joint-fit.ts` winProb
 evaluation, `commands/fit-model.ts` gate.
 
-### D-093 — Items engine v1: like-for-like backoff + analytic fallback — PROPOSED
+### D-093 — Items engine v1: like-for-like backoff + analytic fallback — ACCEPTED (owner, 2026-11-29), as design direction
 
 T-125 core (`packages/engine/src/items/`): `recommendItems` derives the
 SPECS §8.2 context (slotIdx from owned completed/boots items, 5-min time
@@ -1151,6 +1189,10 @@ T-125 scope: W(state) win-probability model, quest-reward/path handling,
 starter bundles, build plans, modes — the retired ticket backlog
 (`docs/TICKETS.md`) is in git history; current scope per GOALS.md.
 
+- Owner ruling 2026-11-29: accepted as design direction with the same
+  reserves as D-081 — thresholds are uncalibrated priors and the analytic
+  fallback stays labeled "rule" per D-103.
+
 ### D-094 — Public repo + scheduled ETL cron — ACCEPTED (owner, 2026-11-13)
 
 Owner decision: the repository may go public. This removes the binding
@@ -1169,7 +1211,7 @@ returns to schedule; the two-tier publish model (small exports every run,
 DB backup each run under `if: always()`) is unchanged. Update:
 `.github/workflows/etl.yml`, SETUP.md.
 
-### D-095 — Lane archetype as threat/need vector + pooled shrinkage — PROPOSED
+### D-095 — Lane archetype as threat/need vector + pooled shrinkage — ACCEPTED (owner, 2026-11-29), as direction + log-loss gate
 
 External review (2026-11-13) of the D-086 `laneArchKey` design: keying the
 archetype off the first lane-key slot (ally ADC) with support-only tags can
@@ -1204,6 +1246,10 @@ Open: exact `enemy_threat`/`ally_need` rule tables, whether subject-side
 (support archetype) pooling beats lane-side at current n, interaction
 terms (enemy engage x immobile ally) — all resolved by the log-loss gate.
 
+- Owner ruling 2026-11-29: accepted as direction + gate — `laneArch` is
+  always empty in exports v4 and the log-loss gate has not passed, so this
+  stays design direction pending that gate.
+
 ### D-096 — Product audience: one player, shareable code — ACCEPTED (owner, 2026-11-15)
 
 The tool is for one player (KiriToc, Diamond, EUW1). The code may be shared; the player's profile and pool stay local. Shared aggregate statistics contain no PUUIDs and may be published; profile data stays private. PUUIDs are encrypted per API key (D-060), so another user cannot reuse this database and needs their own key for profile sync. Amends D-067, D-068, D-069, D-074 (remove the "public app" and "visitor" premise).
@@ -1231,6 +1277,8 @@ The pool editor lets the player pick a champion once and tick the roles it appli
 ### D-102 — Evidence rule for runes, summoners and items — ACCEPTED (owner, 2026-11-15)
 
 Keep the expert filter (D-022). Add a per-player cap on each player's weight within a context and a minimum number of distinct players behind any number. Show win rate and pick share separately. "Master+ only" is an optional toggle, off by default. Collect extra data for the champion-role pairs in the player's pool (pool-driven collection); the draft ranking keeps using broad data. Values for the cap and minimum are set by the backtest. Amends D-021, D-022, D-045.
+
+BL-013b measured values (patch `16.22` evidence audit, `docs/reports/bl-013-evidence-rule.md`): `evidencePlayerWeightCap = 30` weighted games per player per context row, `evidenceMinDistinctPlayers = 3`, `evidenceMasterPlusOnly = false`. Revisit with the rune/item holdout harness (T-027.b).
 
 ### D-103 — Thin-data fallback — ACCEPTED (owner, 2026-11-15)
 
@@ -1262,7 +1310,7 @@ None is auto-approved; each needs an explicit owner OK when its phase starts.
 
 - Items and live game, kept as design direction: D-081, D-083, D-084, D-085, D-086, D-093.
 - Fold into the items rewrite: D-082, D-087, D-095.
-- Version 2: D-089.
+- Version 2: D-089 (approved by the owner 2026-11-27, implemented by BL-033).
 - Draft-model experiments, used only by the backtest until validated: D-088, D-090, D-092, D-092a.
 
 ### D-110 — ETL state upload gated on snapshot integrity — ACCEPTED (owner, 2026-11-15)
@@ -1291,7 +1339,7 @@ Amends D-001, D-098 and D-099. TypeScript engine with a Tauri shell for the Wind
 
 ### D-116 — Desktop spike dependencies: Tauri v2 + Vite — ACCEPTED (owner, 2026-11-16)
 
-BL-002 (issue #68) introduces the first desktop-shell dependencies: npm `@tauri-apps/cli` ^2.9 (dev-only, MIT/Apache-2.0) and the Cargo crates `tauri` 2.12 + `tauri-build` 2.x (MIT/Apache-2.0, ~400 transitive crates locked in `apps/desktop/src-tauri/Cargo.lock`), plus `vite` ^6 reused from `apps/web` (already in the repo). Rust toolchain (rustup, MSVC) is required to compile the shell per the D-115 amendment of AGENTS.md rule 4; it does not affect `packages/shared`, `packages/engine`, `packages/etl` or tooling. `withGlobalTauri` is enabled only for the spike; the real app should import `@tauri-apps/api` instead. Measurements and the GO/NO-GO recommendation are in `docs/reports/bl-002-tauri-spike.md`; the owner confirmation line there is still blank.
+BL-002 (issue #68) introduces the first desktop-shell dependencies: npm `@tauri-apps/cli` ^2.9 (dev-only, MIT/Apache-2.0) and the Cargo crates `tauri` 2.12 + `tauri-build` 2.x (MIT/Apache-2.0, ~400 transitive crates locked in `apps/desktop/src-tauri/Cargo.lock`), plus `vite` ^6 reused from `apps/web` (already in the repo). Rust toolchain (rustup, MSVC) is required to compile the shell per the D-115 amendment of AGENTS.md rule 4; it does not affect `packages/shared`, `packages/engine`, `packages/etl` or tooling. `withGlobalTauri` is enabled only for the spike; the real app should import `@tauri-apps/api` instead. Measurements and the GO/NO-GO recommendation are in `docs/reports/bl-002-tauri-spike.md`; the owner confirmed the GO on 2026-11-21 with adjusted thresholds (cold start < 3 s, idle memory < 400 MB, `recommend()` < 5 ms per call on real data) — see the report's "Owner confirmation" section.
 
 Update (2026-11-17, BL-010a): the app skeleton adds npm `@tauri-apps/api` 2.12.4, pinned exactly (2.12.5 was published less than 7 days before; the `invoke` bridge that replaces `withGlobalTauri`; MIT/Apache-2.0, free, small JS-only package with no runtime dependencies), plus `react`, `react-dom`, `tailwindcss` and `zod` at the same version ranges as `apps/web` and `packages/shared`. No new Rust crates. `withGlobalTauri` is now off.
 
@@ -1331,3 +1379,335 @@ Owner delegated the choice ("choose, best practice"; translated from French). Am
 ### D-121 — Legacy web app frozen until deletion — ACCEPTED (owner, 2026-11-17)
 
 `apps/web` is frozen until it is deleted: no new features and no alignment with new contracts or decisions (e.g. the `banned` pool reason label, the D-117 dual patch label, the 300-line convention for `DraftScreen.tsx`). The only allowed changes are the minimum needed to keep `pnpm check` green when shared contracts change. All product work goes to `apps/desktop` (D-115). Review findings on `apps/web` are closed as "frozen" unless they are security issues.
+
+### D-122 — DB size alert thresholds and raw-timeline retention plan — ACCEPTED (owner, 2026-11-21)
+
+Report: `docs/reports/bl-007-db-size.md` (state release `state-20261112T1035Z`, DB 1.208 GiB / ~209 MiB gzipped (local `gzip -6` estimate; the published asset size is authoritative), ~81% derived aggregate tables + ~19% raw `participants`, all raw timeline tables empty).
+
+Thresholds (issue #110 comment, 2026-11-16, confirmed 2026-11-21): two levels — **1 GiB = alert, 1.5 GiB = retention decision required** — measured on the **published gzip asset** (the constrained resource, ~10% of the 2 GiB limit today), plus a **growth-rate trigger**: months until the 2 GiB release-asset limit (D-091) at the current pace matters more than absolute size. The DB file size is a secondary signal only (already ~1.2 GiB). Growth pace is computed as the delta between two consecutive `state-*` release assets; until two post-backfill snapshots exist, the backlog-bounded projection in the report (~350–450 MiB expected) is the substitute pace.
+
+Retention/prune plan for the raw timeline tables (`item_events`, `kill_events`, `lane_snapshots`, `participant_challenges`, `participant_starters`, `item_build` inputs):
+
+- Keep raw events for a **rolling window aligned with the D-044 match-retention window** (`--keep-patches`, currently 20 patches) — owner choice 2026-11-21 over a shorter 8-patch window.
+- Prune only **after** the derived aggregates that consume them (`item_build`, `entity_change_scores`, lane/item contexts) have been rebuilt for the retained window; pruning raw rows never changes `data/public` exports, which come from aggregate tables.
+- **Personal-data minimization**: `item_events`/`kill_events`/`lane_snapshots`/`participant_challenges` carry `puuid` columns — the largest PII surface in the DB. A rolling window bounds it; `participants.puuid` (encrypted) stays as the aggregation input.
+- **Amends D-113** (owner-approved 2026-11-21): windowed pruning of raw _rows_ is allowed (tables kept, rolling window above). No row is deleted until the pruning command exists and the owner triggers it; D-113's "do not delete the raw tables" still holds for the tables themselves.
+- VACUUM needs up to 2× free space on the runner; schedule compaction inside the existing time budgets.
+- Follow-up (not in this PR): wire `pnpm etl check-state-private` into a scheduled workflow using the state-repo token already present in `etl.yml`, so the private-repo guarantee is enforced automatically.
+
+### D-123 — Public aggregates host: rolling `data-latest` release on the main repo — ACCEPTED (owner, 2026-11-25, BL-004)
+
+D-111 delegated the host choice to this ticket. Accepted contents (confirmed at PR #140 review):
+
+- **Host**: the public main repo (`kiritoc/draftorb`, i.e. the `origin` remote), not a dedicated repo — no new infrastructure, `gh release` works today, and release noise is minimal (one rolling tag).
+- **Tag/asset**: rolling tag `data-latest` (override `--tag`) with a single asset `aggregates.tar.gz`; each publish uses `gh release upload --clobber`, giving a stable URL `releases/download/data-latest/aggregates.tar.gz` for the app. Patch history is not kept as releases (the data is regenerable; the private state repo keeps the audit trail).
+- **Contents**: `latest.json` + the `<patch>/` tree selected by `latest.json` (other patch dirs are not packed) + `champion-tags.json` at the archive root (public curated data the engine needs for `RecommendData.tags`); `profiles/` and SQLite excluded by path rule and verified by a content scan (PUUID-like + `RGAPI-`) before packing.
+- **Command**: `pnpm etl publish-public` (`--dry-run` builds and scans without uploading, `--out=path` writes the tarball locally). `pnpm etl pull`/`publish` (private state repo) are unchanged.
+
+### D-124 — Desktop aggregate download uses `tauri-plugin-http` (BL-010b) — ACCEPTED (owner, 2026-11-25)
+
+GitHub release assets (`release-assets.githubusercontent.com`) do not send `Access-Control-Allow-Origin`, so the webview's `fetch` is CORS-blocked even though the URL is public. Options weighed: a custom Rust download command (more bespoke code, progress reporting, atomic write and hash check Rust-side), a CORS-enabled mirror (extra hosting), or the official plugin.
+
+- npm `@tauri-apps/plugin-http` ^2.9.0 and Cargo `tauri-plugin-http` 2.9 (MIT/Apache-2.0, free; versions pinned together — the Tauri CLI warns when they diverge): requests run in Rust, no CORS. `apps/desktop/ui/src/data/aggregates.ts` uses its `fetch` only when `isTauri()`; the plain-browser path keeps the native `fetch` (dev/tests). The plugin scope is checked on the initial URL; `reqwest` follows redirects without re-checking, so the release-asset hosts are likely unreachable surplus — to be verified on the Windows spike and the allowlist tightened to `github.com/.../data-latest/*` if confirmed.
+- Capability `http:default` scoped to `github.com/.../data-latest/*`, `release-assets.githubusercontent.com/*` and `objects.githubusercontent.com/*` in `src-tauri/capabilities/default.json`; `core:default` added for the window. The CSP `connect-src` hosts stay broader than the allowlist on purpose: plugin requests bypass webview CSP anyway, and tightening is deferred to the same spike check.
+- Plain `fetch` stays for ddragon images (img-src, no CORS needed) and any future CORS-enabled endpoints.
+
+- Integrity: the tarball's manifest copy lists every archive entry with sha256 — including the root files `latest.json` and `champion-tags.json` as `/name` entries added by `publish-public` (`augmentManifestWithRootFiles`). The desktop loader is fail-closed: a missing hash, a hash mismatch or an uncovered tar entry rejects the archive. `manifest.json` itself is the trust root (it travels inside the same HTTPS asset); whole-asset replacement is bounded by GitHub release integrity, not by this scheme.
+- Cache: files land under `<config>/data-cache/` via `data_cache_*` commands; root files and `cache-meta.json` are written last and old patch dirs are pruned after commit, so a mid-download crash leaves either the previous consistent cache or a detectable `latest.json`/meta mismatch (treated as no cache).
+
+Consequences: the artifact and the app must ship together — an archive built before this decision lacks the `/name` manifest entries and is rejected by the new loader, so `pnpm etl publish-public` must be re-run before release. In a plain browser (vite dev, tests) the native `fetch` is still CORS-blocked against release assets; tests mock it and dev uses the in-memory cache. The plugin holds the whole tarball in memory before JS sees it (~1.5 MiB today — fine).
+
+Reevaluate if: the artifact grows past ~25–50 MiB (then a Rust-side download command wins on memory/progress/atomicity), a web version of the app returns (then `raw.githubusercontent.com`/GitHub Pages send `Access-Control-Allow-Origin: *` and could replace the plugin path, within the 100 MiB/file and git-history costs), or GitHub changes release-asset hosting/CDN.
+
+### D-125 — `blindPick` input semantics: manual override vs automatic trigger — ACCEPTED (owner, 2026-11-29), option (c)
+
+`recommend.ts` computes `blindApplies = input.blindPick || !laneEnemiesKnown`, matching SPECS §5. Consequence: a UI toggle can never change the output — when a lane-group enemy role is unknown blind safety already applies, and when all are known `blindOpponents` gets an empty role list so the term is 0. The desktop pick screen therefore ships without the control (B-074, PR #142); `apps/web` still renders the same dead toggle (frozen, D-121).
+
+Question for the owner: what should `blindPick: true` mean?
+
+- (a) Keep OR semantics: the field is meaningless; remove it from `DraftInput` in a later cleanup.
+- (b) Redefine as an override: when true, score ALL lane-group enemy roles as unseen (not only the unknown ones), so a player who knows the enemy comp can still ask for safe-pick scoring. Requires an engine change, tests and a SPECS §5 amendment.
+- (c) Keep the field but document it as reserved for a future mode.
+
+Recommendation: (b) if a manual blind-pick mode is wanted for live drafts; otherwise (a).
+
+- Owner ruling 2026-11-29: chose option (c) — keep `blindPick` documented as a reserved field (SPECS §5); the option (b) override is NOT built. Re-evaluation triggers when `matchup.enabled` flips true (D-133).
+
+### D-126 — Role enablement: baseline champion coverage, UI-computed — ACCEPTED (owner, 2026-11-29) (BL-011, direction confirmed by owner 2026-11-26, implementation BL-050)
+
+`pnpm etl export` now writes the full role layout for `SUPPORT`, `TOP` and `JUNGLE` (D-097) and lists all three in `manifest.roles`; `ADC`/`MID` stay at champion-level statistics (global `role-prob.json`/`pick-rate.json`) with no role directory — champion-level baseline exports for them belong to BL-024. Assumption recorded per workflow rule 9: BL-011's "keep ADC/MID at champion-level statistics only" is read as "do not export pair/lane layers for them", not "export a baseline-only role directory".
+
+The ticket requires a per-file sample-size report and a documented UI enablement rule ("a role appears selectable only when its export passes the agreed sample-size check"). `pnpm etl sample-report [patch]` (`packages/etl/src/export/sample-report.ts`) prints, per file under `roles/<ROLE>/`, the row count and min/median/max `n_eff` (`games_w^2 / games_w2`), pooled per role; it reads the published export so it also works on `pnpm etl pull` data. First run on the local euw1 database (patch 16.22): TOP 95 903 rows / median n_eff 19.3, JUNGLE 94 934 rows / median 20.6 — both far above `exportMinGames` (10) and `minGames` (25) on baselines.
+
+Exporting a role does not make it selectable: the desktop UI still enables only `SUPPORT` (`DEFAULT_ENABLED_ROLES` in `apps/desktop/ui/src/config.ts`), and enabling TOP/JUNGLE is a separate UI change (BL-050) gated on the rule below. `validate-export` fails the pipeline only when a role the app enables (`RELEASE_BLOCKING_ROLES` in `packages/etl/src/export/sample-check.ts`, currently `SUPPORT`) yields zero "Best overall" picks; other exported roles are still schema-validated, but an empty recommendation list only logs a warning, so a thin TOP/JUNGLE sample never holds back SUPPORT data.
+
+Agreed enablement rule (owner-confirmed in session 2026-11-26, implemented by BL-050):
+
+- **Scope**: the pick screen's draft data only — the five `roles/<ROLE>/` tables plus global `role-prob.json`/`pick-rate.json`. Rune/build files are irrelevant (v2/v3 surfaces have their own evidence rules, D-102).
+- **Mechanism**: UI-computed at load time. `loadPickData` already parses every manifest file; the app computes the verdict from the exact data on disk and feeds `enabledRoles` to `AppShell`/`RoleSelector`. No export format change, no `schemaVersion` bump, self-heals on thin patches.
+- **Statistic**: baseline champion coverage — distinct champions with at least one `baseline.json` row whose `n_eff = games_w^2 / games_w2 >= minGames` (25).
+- **Bucket**: DIAMOND only (`rankToBucket(userRank)` — the player's actual rank; buckets are near-identical in practice).
+- **Threshold**: >= 50 covered champions. Measured on patch 16.22: SUPPORT 64, TOP 112, JUNGLE 75 — all enable; a genuinely thin export disables the role.
+- **Pair/lane tables**: not gated; thin matchup data already surfaces honestly as `lowData` reasons.
+- **Pool personalization**: none at the gate — enablement is a dataset property, not a player property. Per-champion thinness is already handled by `insufficientData` cards (n_eff/raw games/win rate, D-075). "Good for me" ranking is v2 (BL-033). A "N of your M pool champions lack data" hint may come later as a non-blocking nicety.
+- **Failure UX**: the existing disabled `RoleSelector` button; the `roleNeedsData` string is updated since it goes stale once data exists but coverage fails.
+
+`pnpm etl sample-report [patch]` (`packages/etl/src/export/sample-report.ts`) remains the tuning tool: it prints per-file row counts and min/median/max `n_eff` for every `roles/<ROLE>/` file in the published manifest, and it reads the published export so it also works on `pnpm etl pull` data.
+
+### D-127 — Record badge shows three win-rate figures (BL-051) — ACCEPTED (owner, 2026-11-29)
+
+Extends D-119 (personal-record badge) per issue #158; owner confirmed the interpretations in session 2026-11-26.
+
+- The badge on every champion card (scored recommendations and pool-unavailable cards) shows three labeled figures: the champion's baseline win rate in the drafted role at the rank bucket selected in the UI (`roles/<ROLE>/baseline.json`, the `p0` source), the profile's raw win rate on the champion across **all** roles (not only D-097 in-scope roles — the badge is a personal stat, not an engine input), and the profile's raw win rate on the champion in the drafted role.
+- Counting rules unchanged from D-119: raw games and raw win rate, no recency weighting or shrinkage; a personal figure shows its rate only from `RECORD_MIN_GAMES` (5) games, else "not enough data" with the count; no profile export → "no data".
+- The champion average is the shrunk baseline `p0` (`baselinePrior` with `k0`) shown only when the row passes the same baseline gate the engine uses (`n_eff >= minGames`); otherwise "not enough data". Its sample is the effective `n_eff`, labeled `n≈`.
+- Everything stays presentation: the badge reads `recommend()` output plus the profile export and baseline tables; it never feeds `DraftInput` and never changes `score(c)`, reasons or ranks (D-072/D-101 invariant, same as D-119).
+- Implementation note: `indexBaselines` is newly exported from `@draftorb/engine` so the UI reuses the exact baseline indexing/gating instead of duplicating it.
+
+### D-128 — Minimal roles (ADC/MID): baseline-only export, champion-level recommendations — ACCEPTED (owner, 2026-11-29) (BL-024)
+
+Implements the BL-024 half of D-097/D-126: ADC and MID become selectable roles backed by champion-level statistics only — no pair, lane, rune or build claims.
+
+- **Export**: `pnpm etl export` writes `roles/ADC|MID/baseline.json` only (the five-table role directory stays SUPPORT/TOP/JUNGLE). `manifest.roles` now lists all five roles and `manifest.minimalRoles` marks the baseline-only subset; `MANIFEST_SCHEMA_VERSION` is bumped 4 -> 5. Rationale for an explicit field over inferring from missing files: a truncated or partially synced export must not be mistaken for a minimal role, and the UI loader stays fail-closed.
+- **Engine**: `RecommendConfig.minimalRoles` (default `['ADC','MID']`, `MINIMAL_ROLES` in `config.ts`) makes `recommend()` skip role inference and every matchup layer (pairs, lane_vs/lane_full, comp, blind) for those roles; the score is the shrunk baseline win rate (`p0`) alone, so `roleProb`/`pickRate` champion-level stats still drive candidate selection, pool join and `n_eff` gating. `minimalRoles: []` in config restores the full-layer path (used by tests that exercise layer mechanics).
+- **UI**: `createRecommendData` accepts a `minimal` flag (from `manifest.minimalRoles`) and defaults the four pair/lane tables to empty instead of requiring the files; `PickData.minimal` drives a one-line "champion-level stats only" note on the pick screen. Role enablement is unchanged — the D-126 baseline-coverage rule now applies to ADC/MID like every other role, so they appear once their baseline export is thick enough.
+- **Pick share stays engine-internal for now**: `pick-rate.json` exports shares without their sample denominator, and SPECS §7 forbids a percentage without a sample size, so cards show win rate + `n_eff` only. Surfacing pick share needs a denominator export (schema work, separate ticket) — delivered by D-131 (BL-052).
+- **Backtest parity**: `buildRoleRecommendData` empties the pair/lane tables for minimal roles so the backtest sees the same inputs production ships (the DB still holds the raw aggregates; only the shaped `RecommendData` mirrors the export).
+- **validate-export**: `checkPublishedExport` validates minimal roles from `baseline.json` alone (empty pair/lane tables) and keeps SUPPORT as the only release-blocking role.
+
+Open question for the owner: none blocking — if ADC/MID later get full matchup exports, dropping them from `minimalRoles` (engine config + manifest field) restores the full pipeline without code changes.
+
+### D-129 — Thin-data cards render in "Best overall" for every gated candidate — ACCEPTED (owner, 2026-11-29) (BL-017)
+
+- Context: D-103 requires thin-data picks to show a broader statistic clearly labeled as broader, but SPECS §7.1 only placed insufficient-data cards in the pool list; non-pool champions below the baseline `n_eff` gate had no rendering surface and showed nothing.
+- Decision (implemented, accepted by the owner 2026-11-29): every `DraftResult.insufficientData` entry renders as an unavailable card appended after the ranked "Best overall" entries — the same card and pagination pattern as the §7.1 pool unavailable cards — showing `nEff`, `rawGames` when known, and the baseline win rate labeled "Broader win rate" only when weighted baseline evidence exists (`games_e > 0`, D-054). A champion with no baseline row shows "insufficient data" with `nEff` 0 and no percentage. Pool members appear in both lists, mirroring scored pool champions; "Hide my pool" filters them from Best overall too. SPECS §7 thin-data paragraph updated to match.
+- Alternatives: a separate "Insufficient data" section (rejected: adds a third list the spec does not define); rendering only pool thin champions (rejected: non-pool candidates would still show nothing, violating D-103); showing the raw unshrunk win rate (rejected by D-054: tiny samples can read 0%/100%).
+
+(Renumbered from the branch's original D-127 after BL-051/BL-024 took D-127/D-128 on main.)
+
+### D-130 — Windows installer shipped unsigned via GitHub releases (BL-025) — ACCEPTED (owner, 2026-11-27)
+
+The desktop app ships as an NSIS installer built by `.github/workflows/release.yml` on `windows-latest`: pushing a `v*` tag creates a GitHub release with the installer attached, and `workflow_dispatch` uploads the same artifact without a release. `tauri.conf.json` enables `bundle.active` with `targets: ["nsis"]` (BL-002 left bundling off and delegated the choice to this ticket; NSIS gives a single per-machine/per-user installer with no extra runner dependencies — the Tauri bundler fetches its own NSIS toolchain).
+
+The artifact is **unsigned** — owner-approved shipping state (confirmed 2026-11-27; consistent with the 2026-11-16 note on issue #113 that Smart App Control is disabled on the owner machine and signing becomes mandatory only if the app is shared). Windows SmartScreen shows the expected "Windows protected your PC" warning; the documented safe path is More info → Run anyway (SETUP.md > Installing the Windows app). No code signing, no auto-update (updates = install the newer release), no macOS/Linux builds, no secrets in the workflow or artifact. New CI-only dependencies in the workflow: `dtolnay/rust-toolchain@stable` (Rust toolchain, channel-pinned — the D-115 exception covers the Rust toolchain for `apps/desktop` builds) and `Swatinem/rust-cache@v2` (cargo build cache). Both are GitHub Actions of a few KB each (`dtolnay/rust-toolchain` MIT, `Swatinem/rust-cache` LGPL-3.0 — CI-only, never shipped), pinned to a major tag like the rest of the workflow; they add no runtime footprint and use no secrets.
+
+### D-131 — Pick share with sample denominator on cards, all roles (BL-052) — ACCEPTED (owner, 2026-11-29)
+
+Resolves the D-128 deferral and issue #163. Owner decision (approved in session): show pick share WITH its sample denominator on champion cards for **all** roles, full and minimal alike, consistently.
+
+- **Export**: new sibling file `pick-rate-samples.json` — `{ [role]: { [championId]: n_eff } }` where `n_eff = games_w^2 / games_w2` of the exact same `exportMinGames`-gated `role_prob` rows that produce `pick-rate.json` (single shared gate pass in `packages/etl/src/export/pick-rate.ts`, so share and `n` can never diverge). `n_eff` was chosen over the raw weighted count because it is the codebase's standard effective sample (D-027, `reliability.nEff`, every `lowData`/`minGames` gate). `MANIFEST_SCHEMA_VERSION` bumped 5 -> 7 on merge (see merge note below); `manifestSchemaV5` and `manifestSchemaV6` are frozen for the latest-pointer guard alongside `manifestSchemaV4`.
+- **Engine/UI**: pick share stays display-only. It is deliberately kept OUT of `RecommendData` — `PickData.pickRateSamples` sits next to `data` so it can never reach `recommend()`; `score(c)`, candidate selection and ranks are untouched (D-024/D-101 invariants, same argument as D-127's badge).
+- **Display**: `RecommendationCard` shows `Pick share P% · n≈N · all ranks` next to `Sample n_eff` — the `all ranks` tag marks the difference from the rank-bucketed win-rate sample. Below `DEFAULT_CONFIG.minGames` (25, the same reliability threshold as `lowData`) the card shows "not enough data" instead of a share; a champion with no gated row shows the same label. Exports without `pick-rate-samples.json` (legacy data) show no pick-share figure at all rather than a misleading fallback.
+- **Scope**: all five roles, not only ADC/MID — one consistent figure avoids a role-dependent card layout, and the underlying export is already global across roles.
+- **Cache compat**: the desktop loader accepts the frozen v5 manifest shape (`manifestSchemaV5`) so a pre-BL-052 offline cache keeps working — the samples file is simply absent and no pick-share figure shows. v4 and older manifests are still rejected (they predate `minimalRoles`). Sample keys are aligned to the emitted shares: a gated row whose share rounds to zero is excluded from both files.
+- **Merge note (PR #168)**: BL-017 (D-129, thin-data cards in "Best overall") and BL-013a/BL-013b (D-132, `players` evidence fields) merged to main while this branch was open; BL-013a had already published schema v6. This branch therefore ships `MANIFEST_SCHEMA_VERSION` 7 = main's v6 shape (`players` fields) + `pick-rate-samples.json`, with a frozen `manifestSchemaV6` matching the published v6 layout kept in `PUBLISHED_MANIFEST_SCHEMAS` and the desktop cache union (v5 and v6 caches both still load).
+
+### D-132 — Evidence rule edge semantics: cap scope and pick-share denominator — ACCEPTED (owner, 2026-11-29) (BL-013a, PR #166 review)
+
+Two boundary questions raised by review of the D-102 mechanism (BL-013a); the implemented reading is recorded here and confirmed by the owner on 2026-11-29.
+
+- **Cap scope.** `evidencePlayerWeightCap` is applied per aggregated row — per (context x choice) cell, i.e. per rune page (`perks_hash`) or per item (`item_id`) — not per context across all choices. A player active in several choices of the same context can therefore contribute up to the cap to each of them. Rationale: the aggregation row is the context-choice cell, the D-102 wording ("each player's weight within a context") is ambiguous on this point, and the BL-013b audit (`docs/reports/bl-013-evidence-rule.md`) measured and calibrated the cap per exported row. Alternative: cap the player's total weight across all choices of a context and scale each option proportionally — stricter, but it invalidates the audited values and needs re-measurement (T-027.b).
+- **Pick-share denominator.** `pickShare` uses the raw `games_w` total of the rows present at export (before the `n_eff`/`players` export gates), matching the pre-existing convention. Rows suppressed at aggregation by `evidenceMinDistinctPlayers` never reach the export, so they are absent from the denominator: exported pick shares are shares of retained (minimum-player) evidence, not of all observed weight. Alternative: persist pre-gate context totals so suppressed weight still counts in the denominator — a heavier pipeline change (new stored totals + migration), flagged for owner decision.
+- Owner ruling 2026-11-29: accepted as written — the pick-share denominator excludes rows dropped by the distinct-player gate, so shares are slightly inflated; this is acceptable.
+
+### D-133 — Matchup layers behind a report-driven flag; champion baseline is the default ranking — ACCEPTED (owner, 2026-11-26, BL-014)
+
+The D-023 gate failed on the first real report (BL-014): on holdout patch 16.22 the deployed engine's log-loss (0.6972) is significantly _worse_ than the champion-baseline-only model (0.6950); paired bootstrap Δ = −0.0023, 95% CI [−0.0029, −0.0016] on the `match` unit and [−0.0028, −0.0018] on the `player` unit (repeat appearances clustered by player id). The owner rejected both ticket fallback options (champion-level stats only / keep the unvalidated ranking) and chose a third: **baseline by default, matchups behind a flag driven by the backtest report**.
+
+- **Flag**: `RankWeightingConfig.matchupEnabled` (engine default `true` = pre-flag behavior; apps pass the report-derived value). When false, `recommend` skips every matchup context layer (pairs, lane_vs, lane_full, comp need, blind safety): `score(c)` is exactly the champion baseline prior `p0`, `reasons` is empty and no `counteredBy`/matchup warning can appear. `offRole` pool warnings and the `insufficientData` baseline gate are unchanged — pool semantics (D-024/D-101) are untouched. Minimal roles (ADC/MID, D-128) never run the layers regardless of this flag.
+- **Report-driven**: `data/public/backtest-draft.json` gains a `matchup` block. `matchupConfigFromReport` (web) turns layers on only when `validationStatus === 'validated'` AND `matchup.enabled === true` with a sane `shrinkageK` AND the report's `roles` and `matchup.roles` cover the drafted role (scored holdout picks only) AND the report's `holdoutPatch` equals the loaded export patch (a stale or role-mismatched report keeps them off — review follow-up on BL-014). A missing/unreadable/inconsistent report keeps them off (fail-safe). The desktop shell does not ship the report in the aggregate archive yet, so `PickScreen` pins `matchupEnabled: false` until it does (tracked as B-080).
+- **Banner**: the "unvalidated model" label is replaced by "Champion baseline ranking: scores are champion win rates only — matchup advice is disabled because the backtest has not validated it." (web banner; the desktop header pill shows the same meaning as "Baseline ranking"). It disappears only when `matchup.enabled`.
+- **Shadow mode**: `pnpm etl backtest draft` still evaluates the full matchup model on the holdout (the report's headline log-loss/Brier/gate) — the matchup score is always computed and logged, never shown while the flag is off.
+- **Shrinkage experiment (partial pooling)**: hypothesis — the negative signal comes from thin matchup cells, i.e. noise. Table-derived matchup terms (pair, lane, blind-safety opponent terms) are multiplied by `gamesE / (gamesE + matchupShrinkK)`; `compNeed` has no sample size and is never shrunk. `k` is selected on the LAST TRAINING PATCH ONLY (engine data rebuilt from earlier patches), over the grid `off, 0, 25, 50, 100, 200, 400` (`off` = layers disabled = baseline). Ties break toward more shrinkage. The selected variant is then evaluated EXACTLY ONCE on the frozen holdout through the paired-bootstrap gate: `matchup.enabled` requires the match-unit CI lower bound of (baseline − engine) log-loss to exceed `logLossTolerance`. Parity is not enough. No holdout peeking: nothing is re-tuned after seeing holdout results.
+- **Gate thresholds are provisional**: `ETL_CONFIG.backtest` = `bootstrapResamples` 1000, `confidenceLevel` 0.95, `logLossTolerance` 0, `minHoldoutMatches` 30 (the gate cannot pass on fewer distinct evaluated holdout matches — resampling a handful of matches is not evidence), gate unit `match` (`player` interval always reported, clustered by player id so repeat appearances resample together). Marked `thresholdsPendingOwnerConfirmation` in the report — owner confirmation still needed.
+- **Re-check**: re-run `pnpm etl backtest draft --roles=SUPPORT,TOP,JUNGLE` after every data refresh (noted in SETUP.md); revisit when match volume is ~×3 and ~×10 of the 24k-match baseline. If shrinkage does not help, stay on baseline and reconsider option 1 (champion-level statistics only, no ranking) with the negative result in hand.
+- **Scope links**: extends D-097 (ADC/MID already champion-level only — now the default for every role until validated) and amends the D-100 "unvalidated model" label semantics: the label is replaced by the baseline-ranking banner while `matchup.enabled` is false. SPECS §5 documents the two new config params. Composes with D-128 (minimal roles): ADC/MID skip the layers unconditionally, so the flag only governs SUPPORT/TOP/JUNGLE.
+- **First run (BL-014, patch 16.22 holdout)**: the train-only CV on patch 16.21 selected variant `off` — champion baseline log-loss 0.6958 beat every matchup variant (k=0: 0.6962; k=25..400: 0.6962–0.6963). Shrinkage did not recover the signal, so `matchup.enabled = false`, `validationStatus = 'unvalidated'` and the app stays on the champion-baseline ranking. The negative result is kept in `backtest-draft.json` (`matchup.candidates`) for the ×3/×10 revisit.
+
+(Renumbered D-129→D-130 after BL-017 took D-129 on main, then D-130→D-133 after BL-025 claimed D-130 on `feat/bl-025-windows-installer`; D-131 is BL-052 and D-132 is BL-013.)
+
+### D-134 — Setup screen: mode switch, starter/summoner scope, M2 role enablement — ACCEPTED (owner, 2026-11-27)
+
+Owner decisions recorded for the runes/summoners/starters data path (BL-030a/BL-031a, amends SPECS §18.5).
+
+- **D-086 partially accepted for v2 — starter bundles only.** `participant_starters` stores the net starter bundle per (match, participant) within `starterWindowSeconds` = 45 s and `starterBundleKey()` produces the stable `"itemId:count"` grouping key. The lane-archetype clause of D-086 is **superseded by D-095**, which stays PROPOSED until M3.
+- **Setup-screen backoff chain for starters and summoner spells:** (champion, role, exact lane) -> (champion, role) -> role-only -> global. Exact-lane coverage must be measured first; the exact-lane level is dropped if it almost never passes the D-102 evidence gate.
+- **Mode switch, not columns.** The setup screen switches between "top players" and "my data" modes; switching re-queries the chosen source without a restart and each mode shows its data source. This replaces the side-by-side two-column layout previously described in SPECS §18.5.
+- **M2 role scope.** SUPPORT/TOP/JUNGLE only. Role enablement on the setup screen = `manifest.roles` minus `minimalRoles`, plus D-103 insufficient-data states when a role's setup data is thin. The BL-050/D-126 baseline-coverage enablement mechanism stays pick-screen-only.
+- **"Insufficient data" is a normal state**, handled by the D-103 broader-statistic fallback (labeled), never an error.
+
+### D-135 — Profile setup fallback levels are support-shaped for every role — ACCEPTED (owner, 2026-11-28; per-role matchup contexts deferred to a follow-up ticket)
+
+`recommendProfileRunes`/`recommendProfileSpells` reuse the D-073 L1..L5 matchup predicates (ally ADC id, enemy support id, enemy `damageType:archetype` signature) for every role, and BL-030a parameterized only the game-role filter (SUPPORT -> the picked role, D-097). For TOP/JUNGLE the lane-shaped L1..L3 contexts (bot-lane ally/enemy ids) rarely match profile games, so profile pages mostly resolve at L4/L5 champion level — honest under D-103 but possibly thinner than intended. Question for the owner: define per-role matchup contexts for the profile fallback (e.g. TOP vs enemy TOP, JUNGLE vs enemy JUNGLE) in a later ticket, or keep champion-level-only profile setup for non-SUPPORT roles until then. Working assumption until answered: keep the shared predicates; insufficient matchup data falls back to champion level, clearly labeled.
+
+### D-136 — Personalization role scope: drafted-role games, in-scope roles SUPPORT/TOP/JUNGLE — ACCEPTED (owner, 2026-11-28; per-role favorites deferred to a follow-up ticket)
+
+- Context: D-097 widened the profile scope beyond Support, but SPECS §18.2 does not say explicitly which stored games feed `personalize()`/`recommendProfileRunes`/`recommendProfileSpells` for a TOP or JUNGLE draft, or what happens for ADC/MID drafts.
+- Decision (implementation assumption, BL-032):
+  1. **In-scope roles** = SUPPORT, TOP, JUNGLE (`PERSONALIZE_IN_SCOPE_ROLES` in `personalize.ts`). Games played in ADC or MID are stored in the export but ignored by the personalization engine until a later phase (SPECS §18.1 "stored but ignored").
+  2. **Drafted-role scoping**: the weighted game pool contains only games the profile played in the drafted role (`PersonalizeContext.role` = `DraftInput.userRole`). `p_profile`, every fallback level L1..L5 and the rune/spell setup aggregation all draw from that pool — "the in-scope role" of §18.2 reads as the drafted role. Games in other roles never leak into the estimate.
+  3. **ADC/MID drafts**: `personalizeScopeRole` returns null, the pool is empty and every entry reports insufficient data — consistent with ADC/MID "minimal" (champion-level aggregate stats only, D-097/D-128); personalization for them waits for a later phase.
+  4. **L4 vs L5**: identical while the pool is single-role, as §18.2 states; the levels stay distinct so a later phase can widen L5 to champion-overall across roles without changing call sites.
+- Alternatives: (a) pool all in-scope roles' games regardless of drafted role — rejected, a champion's TOP win rate would be polluted by JUNGLE/SUPPORT games; (b) include ADC/MID games at champion level — rejected, §18.1 keeps them ignored until a later phase; (c) L5 spanning in-scope roles now — deferred, spec marks the levels "kept distinct for later phases".
+- Consequences: `PersonalizeContext` gains a required `role` field; `personalizeContext` fills it from `userRole`. SPECS §18.2/§18.5 clarified. Open gap flagged, not implemented: the export-time `favorites` are still a single SUPPORT-only recency list (`computeFavorites` in `packages/etl`) while §18.4/GLOSSARY describe per-role favorites — needs a schema decision (per-role favorites object) before implementation.
+
+### D-137 — Top Teleport quest check: summoner advice unchanged (BL-031a, D-106) — RECORDED
+
+D-106 asks to check the effect of Top's role-quest Teleport upgrade (live since public patch 26.1) on summoner advice. Verified against real match-v5 data, not assumed:
+
+- **Method**: sampled match details via the Riot API — the newest 400 stored matches (patch 16.23) plus 120-match samples of patches 16.13, 16.16, 16.19 and 16.21 — reading `spell1Id`/`spell2Id` per participant (spell id 12 = Teleport; the `_Jade` variant 712 never appeared).
+- **Finding**: Teleport is a strong minority pick for TOP, not a default. Patch 16.23 TOP share carrying Teleport = 31.0% (248/800); per-patch TOP TP share = 53.8% (16.13, n=26 — too small to read), 39.5% (16.16), 34.6% (16.19), 27.5% (16.21), 37.1% (16.23) — no trend break, noise band roughly 27–40%. The modal TOP pair stays Flash+Ignite (`4:14`, ~45–50%); Teleport rides mostly as `4:12` (~28–36%) with small `6:12`/`12:14` tails. MID shows a similar ~36% Teleport share, unrelated to the Top quest. JUNGLE and SUPPORT never take Teleport.
+- **Coverage caveat**: every collected patch (internal 16.4–16.23, i.e. public 26.4–26.23 under the D-108 +10 mapping) postdates the quest introduction (public 26.1), so the database holds no pre-quest baseline; the observed shares are the post-quest equilibrium. The pair-based recommendation path (`summoner_ctx`, unordered `minId:maxId` pairs) needs no quest special-casing: whatever the quest does to Teleport's strength is already baked into the recorded picks, and a future patch that makes TP near-mandatory for Top would surface automatically as a dominant `*:*12` pair share.
+- **Conclusion**: no change to summoner advice, no SPECS update required by this check. Revisit only if a data refresh shows TOP Teleport share collapsing the pair distribution (e.g. `4:12` > ~70%) or a new upgraded-Teleport spell id appearing in `participants.summoner*_id`.
+
+### D-138 — Setup screen enters no draft-slot context in v1 — ACCEPTED (owner, 2026-11-28; draft handoff deferred to a follow-up ticket)
+
+- Context: `SetupRuneResult`/`recommendSetupRunes` consume a full `DraftInput`, and the rune recommender's lane/matchup contexts (SPECS §8.1 back-off chain, D-073 L1..L3) only match when allies/enemies are known. The pick screen keeps its draft state internal, so BL-030b had no locked-champion or draft handoff to reuse.
+- Decision (implementation assumption, BL-030b): the setup screen offers role, champion and rank selection only; `DraftInput.allies`/`enemies` stay empty. Expert pages therefore resolve at the `damagemix:`/`global` levels and profile pages at the champion-record levels — every page still labels its source via `source`/`sourceLevel` (D-103), and "insufficient data" remains a normal state. The optional Master+ toggle maps to `evidenceMasterPlusOnly` (D-102, off by default).
+- Alternatives: (a) lift the pick screen's draft state into shared state so the setup screen reuses the locked champion and slots — rejected for this ticket (pick-screen changes are out of scope; revisit when summoners/starters land in BL-031b, which need the same context); (b) duplicate draft-slot entry on the setup screen — deferred, doubles input work for marginal context gain.
+- Consequences: rune pages are honest but broader than they could be; a later ticket can add draft handoff or slot entry without changing the engine contract.
+
+### D-139 — Setup starters have no profile source; spell names are a static UI map — ACCEPTED (owner, 2026-11-28; profile starter bundles deferred to "Later")
+
+- Context: BL-031b shipped the summoner-spell and starter-item sections of the setup screen (§18.5). Two display/data gaps surfaced that no existing decision covers.
+  1. **Starter items, "my data" mode.** The profile export (`profile_games`) stores `items`/`itemsOrdered` but no starter-window bundle: `starterBundleKey` requires net purchases within `starterWindowSeconds` (45 s, D-086), which needs item timestamps the profile does not record. There is no honest way to recommend the player's own starter bundles.
+  2. **Summoner spell display names.** The aggregate exports (`roles/<ROLE>/summoners/<championId>.json`) carry spell ids only; no spell catalog is published to `data/`.
+- Decision (implementation assumption, BL-031b):
+  1. `recommendSetupStarters` in `myData` mode always returns `picks: []`, `dataAvailable: false` and the labeled `profileChampionWinRate` broader statistic — an honest insufficient-data state, never an invented bundle. The `SetupStarterPick.games` field stays in the schema so a future profile export that records starter-window bundles can carry profile figures without a contract change.
+  2. Spell names come from a small static map in the desktop UI (`summonerSpellNames` in `strings.ts`, consumed by `setup/summoner-spells.ts`) covering the standard Data Dragon `summoner.json` ids including the `_Jade` role-quest variants; unknown ids render a labeled `Spell <id>` fallback. A published spell catalog can replace the map without touching the result contract.
+- Addendum (Devin Review on PR #179): the expert-mode thin-data fallback for all three setup sections is the shared D-103 `championRoleWinRate` statistic (the champion's win rate in the drafted role). Issue #93's "most-played baseline" phrasing is read as this labeled broader statistic — starter bundles have no separate baseline table, so no distinct "most-played bundle" fallback exists. ACCEPTED by the owner on 2026-11-28 (see D-139 header).
+- Alternatives: (a) reconstruct starter bundles from `itemsOrdered` first-N-items — rejected, the window is time-based and `itemsOrdered` has no timestamps, so any cut would invent data (golden rule 8); (b) export a spell catalog through ETL now — deferred, names are display-only and the map is ~40 entries; revisit if new spell ids appear regularly.
+- Consequences: "my data" starters are permanently thinner than runes/spells until the profile schema grows starter-window data; the UI states this explicitly rather than hiding the mode. If the owner wants profile starters, the ETL must first store per-game starter bundles in `profile_games`.
+
+### D-140 — Riot policy on local client reading and real-time advice: research recorded, verdict recorded but unsigned — VERDICT RECORDED, UNSIGNED (owner ruling, 2026-11-29) (BL-040a, #180)
+
+- Context: D-105/D-007 gate all M3 live-data tickets (#97-#100) on a Riot policy check. Research completed 2026-11-27 against primary sources only; full verbatim citations (URL + anchor + fetch date + Wayback capture) live in `docs/reports/bl-040-riot-policy.md`.
+- **The owner must read the linked policy passages themselves; an AI summary alone is not sign-off** (ticket requirement).
+- Findings (neutral summary — see the report for exact quotes):
+  - The League Client API is documented on the developer portal but labeled "not officially supported for use with third party applications"; developers using it must register/annotate the product in the Developer Portal and disclose which endpoints are used (report A2); General Policies add a product-registration requirement for LCU consumers (A4). Riot's 2024 Vanguard FAQ says apps built on the LCU/in-game APIs are "still expected to work" but unsupported and not owned by DevRel (A3).
+  - The Live Client Data API is documented under Game Client API ("only available locally for native applications"); the "not officially supported" disclaimer appears only under the League Client API heading — whether it covers Live Client is unstated (A2/A8).
+  - Closest real-time-advice language: the LoL Game Policy unapproved list bars "any game-session-specific information that would be previously unknown to the player" and "Apps that dictate player decisions"; Game Integrity bars removing game decisions and permits ("may") highlighting decisions that give multiple choices — permissive guidance, not a mandate (A2/A4). The TFT policy article is the most explicit Riot text on this feature class — dynamic real-time recommendations unapproved, static pre-game recommendations acceptable — but its applicability to LoL products is unverified (A7).
+  - Riot ToS §7.1 bars "unauthorized third party programs … that interact with the Riot Services" and accessing "areas of the Riot Services that are not made available to the public"; whether read-only local client reads count as unauthorized is the central unresolved ambiguity (A5).
+- If the verdict is GO (per source: LCU, Live Client Data API), the design consequences are: register/annotate the product in the Developer Portal with endpoint disclosure; a kill switch disabling LCU features without rewrite; re-verification of the verdict each major patch; and the empirical field check — the owner runs `scripts/live-client-probe.ts` during a real game and attaches the output to #180 before sign-off (the probe redacts player identifiers such as summonerName/gameName/tagLine/displayName in every written file).
+- If NO-GO or ambiguous: default is NO-GO per the ticket; M3 scope reduces to manual input + screenshot fallback evaluation (D-007/D-105 plan B).
+- Owner ruling 2026-11-29 — per-source verdicts:
+  - **LCU: GO.**
+  - **Live Client Data API: GO for read/measure only** — polling +
+    GameState mapping on narrow endpoints, no `allgamedata`, behind a kill
+    switch, disabled by default, and it stops when the game ends.
+  - **In-game advice: NO-GO by default** — it reopens only on a written
+    answer from Riot.
+- The verdict is **recorded but unsigned**: it becomes final only after the
+  owner reads the cited policy passages and runs
+  `scripts/live-client-probe.ts`. The owner's position is a recommendation,
+  not legal analysis. Issue #180 stays open until Riot answers in writing.
+- Status: **VERDICT RECORDED, UNSIGNED** — awaiting owner sign-off (policy
+  passages + probe output); the per-source verdict is recorded above.
+
+### D-141 — Riot API terms already in use and the sharing boundary — ACCEPTED (owner, 2026-11-29) (BL-040b, #181)
+
+- Context: document the Riot terms the project already relies on (personal key, scheduled ETL, published aggregates, Data Dragon/CommunityDragon assets) and what changes if the app is ever shared — feeding the "shareable code" boundary question raised in `docs/AUDIT.md` (profile exports carrying the owner's Riot ID). Citations: `docs/reports/bl-040-riot-policy.md` section B.
+- **The owner must read the linked policy passages themselves; an AI summary alone is not sign-off.**
+- Findings (neutral summary):
+  - Personal API keys are sanctioned for "products that are intended for just the developer or a small private community", limited to 20 req/s + 100 req/2 min per region, and may not serve public consumption including alpha/beta tests (report B1). DraftOrb is registered as a personal product; observed usage is within limits. Binding constraints found: no excessive/abusive request volume (A1), delete Game Information on termination (A1), GDPR erasure forwarding to developers (A1).
+  - Publishing derived aggregate statistics is addressed by the archived Data Policies: aggregates must identify their queues and must not enable player shaming (B3) — consistent with the anonymized aggregate JSON the ETL publishes (D-111).
+  - Data Dragon is a permitted asset under the API asset whitelist; CommunityDragon is a fan project under Riot's Legal Jibber Jabber with no redistribution terms of its own (B6).
+  - Sharing boundary: personal keys already cover "products that are intended for just the developer or a small private community", so sharing with a small private circle does not by itself force a production key. A production key (working prototype + Riot review) is required only for public distribution — public consumption explicitly includes open alpha/beta tests — plus one product per key, the mandated "not endorsed by Riot Games" boilerplate, the key never shipped in binaries, and immediate shutdown on key revocation (B1/B4/B5).
+- Owner ruling 2026-11-29: accepted — personal/pre-release use only; no
+  public distribution until the production-key boundary is clarified. The
+  queue-420 export check was tracked separately as BL-062 / issue #208;
+  resolved: the manifest carried no queue identity, so `queueId` was added
+  (schema v10, frozen `manifestSchemaV9` keeps older exports loadable).
+- Status: **ACCEPTED** (owner, 2026-11-29) — recorded for owner review; no behavior change implied for the current single-user scope.
+
+### D-142 — Per-role matchup contexts for the profile setup fallback — ACCEPTED (owner, 2026-11-29) (BL-056, #184)
+
+- Context: D-135 recorded that `recommendProfileRunes`/`recommendProfileSpells` reused the Support-shaped L1..L3 matchup predicates (ally ADC id, enemy support id, enemy `damageType:archetype` signature) for every role, so TOP/JUNGLE profile pages mostly resolved at L4/L5 champion level. BL-056 implements the deferred per-role contexts.
+- Decision (implementation, accepted by the owner 2026-11-29):
+  1. **Per-role spec table** (`roleMatchupSpec` in `packages/engine/src/matchup-context.ts`): SUPPORT unchanged — L1 = ally ADC + enemy SUPPORT, L2 = enemy SUPPORT; TOP — L1 = enemy TOP + enemy JUNGLE, L2 = enemy TOP; JUNGLE — L1 = enemy JUNGLE + enemy MID, L2 = enemy JUNGLE; ADC/MID — no spec (out of scope, D-097/D-136). L3 (enemy signature) and L4/L5 (champion levels) are unchanged. The spec is a `(side, role)` slot list resolved through a `MatchupIdLookup`, factored for reuse by the draft-handoff ticket BL-058 (#186).
+  2. **Enemy roles in profile games are inferred engine-side**: the export stores only `allyAdcId`, `enemySupportId`, `enemyAdcId` and the five `enemyChampionIds` (no enemy roles, no other ally ids). `profile-setup.ts` runs `inferRoles` over `enemyChampionIds` with fixed slots for the stored SUPPORT/ADC ids and `role-prob.json` probabilities — the same inference the draft side applies. Stored ids always take precedence; an unresolvable slot disables its level rather than guessing (D-075/D-103). No export schema or ETL change.
+  3. **OPEN QUESTION — JUNGLE L1 secondary slot = enemy MID.** JUNGLE has no lane opponent, so L2 = enemy JUNGLE (mirror matchup) and L1 adds a second slot. Enemy MID was chosen as the canonical jungle duo laner (level-2 ganks, roam routes); alternatives are enemy TOP or enemy ADC. TOP's L1 secondary = enemy JUNGLE (gank/roam pressure on the top lane). Only the `roleMatchupSpec` table would change if the owner prefers different pairings.
+- Alternatives: (a) extend the profile export with per-role matchup ids (`enemy_top_id`, `enemy_jungle_id`, ...) — rejected for this ticket, it needs a schema version bump, an ETL change and a re-sync, while existing exports would still need the inference fallback; (b) champion-level-only profile setup for TOP/JUNGLE — rejected, it is the thin behavior D-135 flagged; (c) reuse the pick-screen `laneGroups` — they define pick-screen matchup layers, not profile-game predicates, and cover only one enemy role for TOP/JUNGLE.
+- Consequences: `PersonalizeContext` gains optional `allyRoleIds`/`enemyRoleIds` maps (filled by `personalizeContext`; hand-built contexts fall back to `allyAdcId`/`enemySupportId`). SPECS §18.5 documents the per-role L1/L2. `personalize()` (§18.2 champion list) intentionally keeps the original predicates — out of BL-056 scope, possible follow-up. Real-data check (`scripts/verify-profile-matchup.ts`): TOP/JUNGLE L1/L2 matches exist on the owner's export but stay below `DEFAULT_MIN_SETUP_GAMES` = 5, so pages still label L4 with `nEff` — honest under D-103.
+- Owner ruling 2026-11-29: accepted — the JUNGLE L1 enemy-MID assumption
+  (item 3) is documented as such and stays until the data grows: per-role
+  L1/L2 matches exist in the export but under 5 games, so the
+  `DEFAULT_MIN_SETUP_GAMES` gate keeps pages at L4 with `nEff` (D-103).
+  Revisit when those cells pass the gate.
+- Status: **ACCEPTED** (owner, 2026-11-29).
+
+### D-143 — Sell advice: minimal spec record — PROPOSED, gated by #180 (BL-063, #209)
+
+- **Gate: this decision is gated by issue #180 / D-140.** While the in-game advice verdict is NO-GO or still pending, no implementation code is authorized; this entry records scope and guardrails only.
+- Context: GOALS.md v3 lists "what I should sell?" on the game screen (BL-046 / #106). BL-063 writes the minimal spec record so the owner can review the guardrails before any implementation ticket is opened.
+- What sell advice is: for the current `GameState` (§8.2), suggest which of the player's **owned** items are candidates to sell — for example to free a slot for a better buy, to cut a completed item back to components, or to swap a weak early item for a later one.
+- Data basis: rule + data hybrid per D-103. Where match data on sells/ups exists and meets the evidence gates it may back a data-driven suggestion; thin data falls back to a labeled rule-based suggestion. Every suggestion carries a human-readable `reason` plus a sample size (`n`/`players`) or the explicit `"rule"` label — never a bare recommendation.
+- Owner guardrails (2026-11-29 decisions session, Q6):
+  1. **Quest items are identified through the D-083 taxonomy** — classes `quest_line` / `quest_reward` (and `jungle_path`, `consumable` where relevant) — never a hardcoded item-id list. When implemented, a test must assert that quest/path/consumable items are never proposed as sell candidates.
+  2. **Phrasing is options, never commands.** Suggestions read as candidates ("candidates if you are short a slot", "consider selling X for Y"), never "sell X" — the Riot game-policy risk is apps that dictate player decisions (D-140 report A2/A4; TFT-style real-time recommendation language is the closest analog).
+  3. **Suggestions reference only items the player owns** in the current `GameState`; the tool never invents an inventory.
+- Open questions left for the implementation ticket: the gold-efficiency model (what counts as "gold spent" vs "value kept" when selling a completed item vs its components), whether selling a completed item refunds its components, when in the phase/time sell advice appears (pre-buy check vs standalone), and whether sell suggestions integrate with the §8.2 "what to skip" output or form their own section.
+- Alternatives: (a) full spec section in SPECS.md now — rejected, the verdict on #180 is pending and a full spec would imply implementation intent; SPECS §8.2 carries only a pointer to this entry; (b) hardcoded quest-item exclusion list — rejected by the owner guardrails, the D-083 taxonomy already encodes the classes and stays current with patches.
+- Status: **PROPOSED** — owner reviews before any implementation ticket; no code while the #180 verdict is NO-GO.
+
+### D-144 — LCU champ-select reader: Rust transport, kill switch, mapping contract — ACCEPTED (owner, 2026-11-29) (BL-041a, #97)
+
+- Context: BL-041a (#97) implements the LCU leg of SPECS §9 auto-detection (D-105; D-140 verdict GO for LCU, owner ruling 2026-11-29). Owner requirements added in the #97 comment: kill switch from THIS ticket, endpoint list for Developer Portal annotation before distribution, timeout + clean error state, manual input unaffected.
+- Decision (implementation, pending owner confirmation):
+  1. **Transport = Rust Tauri command, not the webview.** The webview cannot reliably do HTTPS to the LCU's self-signed certificate, and `tauri-plugin-http`'s scope allowlist does not cover `127.0.0.1`. New module `apps/desktop/src-tauri/src/lcu.rs` exposes `lcu_champ_select_snapshot`: lockfile discovery (`DRAFTORB_LCU_LOCKFILE` env override -> `%LOCALAPPDATA%\Riot Games\League of Legends\lockfile` -> install dir of the running LeagueClientUx/LeagueClient process via PowerShell, the same trick as `scripts/live-client-probe.ts`; evaluated lazily in that order and the resolved path cached per app run), Basic auth `riot:<password>`, GET requests only.
+  2. **Dependencies**: `reqwest` 0.12 with `rustls-tls` (already in the tree via `tauri-plugin-http` 2.9 — pure-Rust TLS, no OpenSSL toolchain needed), `serde_json`; dev-dependency `tokio` (macros/rt) for tests. All MIT/Apache-2.0, free. `danger_accept_invalid_certs(true)` is scoped to loopback by construction: the client only ever dials `127.0.0.1`, same approach as the probe script.
+  3. **Endpoints used — Developer Portal annotation list (required before any distribution, D-140)**: `GET /lol-gameflow/v1/gameflow-phase` (polled on every tick) and `GET /lol-champ-select/v1/session` (only while the phase is `ChampSelect`). Both are read-only; this module calls no other LCU endpoint.
+  4. **REST polling, not WebSocket**: the frontend polls every 2 s (`createLcuPoller` in `ui/src/lcu/lcu-poller.ts`). Polling keeps the Rust side free of a ws crate and is fast enough for champ select; revisit only if pick latency proves noticeable in practice.
+  5. **Kill switch**: `settings.json` field `lcuEnabled` (optional boolean; absent = enabled). Rationale for enabled-by-default: auto-fill is the feature's purpose (AC "fields populate automatically") and the flag is the emergency off-ramp the owner asked for, not an opt-in gate; the setting has no UI yet — #98 adds the toggle, and until then the flag can be flipped by editing `settings.json`. Enforced twice: the Rust command returns `{state:"disabled"}` after reading `settings.json` but before any LCU file or network access, and the TS poller short-circuits on the same setting, so no code path reads the client while disabled.
+  6. **Output contract**: the command returns `{state: disabled|unavailable|ok, phase, session}`; `ui/src/lcu/lcu-map.ts` (pure, vitest-covered) maps the session to `{userRole, userChampionId, allies[<=4], enemies[<=5], bans[<=10]}` in the pick screen's slot shape (`{championId, role?}`). Mapping assumptions: `championId > 0` is the committed pick — `championPickIntent`/hover states are ignored so fields do not flicker; position precedence `assignedPosition` > `selectedPosition` > `position`, mapping TOP/JUNGLE/MIDDLE/BOTTOM/UTILITY -> TOP/JUNGLE/MID/ADC/SUPPORT (`NONE`/unknown yields no role, leaving engine inference in charge); enemy roles are filled from the client's assigned positions — real data beats inference (D-104) and stays user-overridable; bans are `actions` with `type:"ban"` and `completed:true`, deduplicated and capped at the `DraftInput` limit of 10; the local player is identified multi-strategy because `isPlayer` is not confirmed against a real session: (a) session `localPlayerCellId` matched against participant `cellId`, then (b) participant `isPlayer:true` — the schema carries no session-level summoner/game id, so no summoner-matching strategy exists; when neither matches the snapshot reports `userIdentified:false`, keeps user fields null and leaves the first `myTeam` members in `allies` (possibly including the local player) as a flagged degraded state rather than silently mis-filling fields.
+  7. **Failure contract**: client closed/crashed -> `lockfile-missing`, `request-failed` or `lcu-poll-timeout` states; 3 s HTTP timeout per request plus an 8 s cap on the whole poll, so the UI can never hang (AC). `apps/web` untouched (D-121).
+- Alternatives: (a) `tauri-plugin-http` `dangerousAcceptInvalidCerts` fetch from the webview — rejected, it would need a `127.0.0.1` scope entry and gives less explicit control over lockfile auth; (b) a Node-side reader — rejected, the desktop app has no Node runtime; (c) WebSocket push — deferred, polling suffices for v1; (d) disabled-by-default kill switch — rejected per item 5.
+- Consequences: `ui/src/lcu/` (`lcu-types`, `lcu-map`, `lcu-client`, `lcu-poller`) is the module #98 (BL-041b) consumes; this ticket wires nothing into the pick screen. The endpoint list in item 3 must be annotated in the Developer Portal before distribution. Live Client Data API remains out of scope (read/measure only per the owner ruling).
+- Status: **ACCEPTED** (owner, 2026-11-29) — Rust transport + deps + enabled-by-default kill switch confirmed.
+
+### D-145 — Role-quest slot modeling in `item_build` (BL-043b/c, #102) — ACCEPTED (owner, 2026-11-29)
+
+- Context: D-106 (accepted) extends the D-082/D-083 item-slot model to the patch-26.1 role quests. The BL-043a audit (`docs/reports/role-quest-data-audit.md`) proved which facts exist: ADC boots purchases are fully recorded in `item_events` and sit outside the 6-item `items_json` array; SUPPORT control-ward (item 3340) purchases exist but the item is class `consumable`; MID free tier-3 boots is proxy-only (`item_events` has no cost field); TOP Teleport quest is unmeasurable. This entry records the interpretation choices made while implementing; pending owner review.
+- Decision (assumptions made while implementing; simplest reading consistent with the audit, pending owner review):
+  1. **One quest slot index for every role quest**: `ITEM_QUEST_SLOT_IDX = 7` (engine `item-context.ts`, structural constant). The regular range stays 0 = starting purchases, 1..6 = completed items (boots included for non-ADC roles). Slot 7 cannot collide with a regular slot because at most 6 inventory items exist.
+  2. **ADC**: every `boots`-class purchase emits an `'item'` row at slot 7 and boots are excluded from `ownedCompleted()` for ADC only, so completed items keep slots 1..6. Boot upgrades/rebuys each emit a row at slot 7 — the same per-purchase semantics completed items already have (undo/sold/destroyed still net out through `owned`).
+  3. **SUPPORT**: purchases of `CONTROL_WARD_ITEM_IDS` ({3340}) emit `'item'` rows at slot 7 for SUPPORT participants only; other roles' ward buys stay invisible (plain consumables). "Up to 2" is the in-game slot capacity — a display rule, not an aggregation cap: every purchase event is a proven fact and rebuys net out like any other item.
+  4. **MID**: no quest modeling. Free-vs-paid tier-3 boots cannot be proven from `item_events` (no cost field), so MID boots stay ordinary completed-index items — matching the audit finding that MID boots sit inside `items_json`.
+  5. **TOP**: nothing modeled; the Teleport quest upgrade is unmeasurable from stored data (champion-select spell ids only, D-137 already covers the consequence).
+  6. **Quest-slot rows keep `decision_kind='item'`** (they are real purchases) and go through the unchanged phase rule — `itemPhase(7, …)` is always `mid`, so quest contexts carry no `laneKey`.
+  7. **Export**: build contexts with `slotIdx >= ITEM_QUEST_SLOT_IDX` gain `questSlot: true` (optional field, absent elsewhere); manifest schema version bumped to 9, v8 frozen for the latest-pointer guard and the desktop offline cache.
+  8. The engine mirror `ownedCompletedCount` gained an optional `myRole` parameter so `deriveItemContext` reproduces the ADC slot math.
+- Alternatives: (a) a third `decision_kind='quest'` — rejected, it forces an `item_build` table rebuild migration and splits quest purchases away from `builds/` pick shares, while `slot_idx` already isolates the contexts; (b) per-role slot indexes — rejected, one shared quest index is simpler and roles never share a context key; (c) modeling MID free boots via a Data Dragon price lookup — rejected for this ticket, it needs a new data dependency and still cannot prove which purchase was the grant.
+- Consequences: `item_build` rows for ADC/SUPPORT quest slots appear under `roles/<ROLE>/builds/` with `questSlot: true`; old exports remain valid (field optional) and old manifests remain loadable (v8 frozen). `item_build` needs no migration — `slot_idx` is a plain INTEGER and `decision_kind` is unchanged. Sample-size caveat from the audit stands: timeline evidence is patch 16.23 only.
+- Status: **ACCEPTED** (owner, 2026-11-29) — shared slot index 7, SUPPORT-only ward modeling, MID/TOP unmodeled.
+
+### D-146 — LCU auto-fill UI merge/override semantics (BL-041b, #98) — PROPOSED
+
+- Context: BL-041b wires the BL-041a poller (`LcuPollState`/`LcuDraftSnapshot`, D-144) into the pick screen. The ticket requires auto-populated fields, per-field user override, ban capture (D-106) and a visible "auto" state, but leaves the merge/override rule open ("pick the simplest honest behavior and record it"). This entry records the semantics implemented in `apps/desktop/ui/src/lcu/lcu-autofill.ts` (pure, vitest-covered) and surfaced in SPECS §9.
+- Decision (assumptions made while implementing; pending owner review):
+  1. **Per-aspect auto tracking.** Each pick slot tracks `champion` and `role` flags separately (`'user'`, `'ally-<i>'`, `'enemy-<i>'` keys). A client value writes an aspect only while that aspect is empty or still flagged auto; any user edit to that aspect clears its flag and the client never writes it again — manual edits win permanently (until "New game" remounts the screen). Editing a champion does not freeze the role and vice versa: the client's `assignedPosition` is independent of the champion in the slot.
+  2. **Refresh-until-touched.** While an aspect stays auto, every snapshot rewrites it, so pick swaps and late role assignments mirror the client live. Absence never erases: a snapshot that stops reporting a value leaves the last auto value in place (champ-select picks/positions are stable once committed; clearing would flicker).
+  3. **Degraded snapshots fill only unambiguous fields.** `userIdentified: false` (D-144) skips the user slot and all ally slots — the mapper cannot exclude the local player, so filling them could silently mis-fill — while enemy picks and bans still auto-fill. The status bar shows the degraded warning.
+  4. **Bans union with removal memory.** Client bans merge into the ban list (deduplicated, capped at the `DraftInput` limit of 10, order preserved). Removing an auto-supplied ban records its id in `removedBans` so later snapshots cannot re-add it; a ban the user adds manually stays manual even when the client also reports it.
+  5. **One-click confirm = freeze.** "Confirm draft" converts every current auto value into the user's own (badges clear) and stops all further auto writes; "Resume auto-fill" re-enables filling for still-empty/manual-cleared slots without overwriting confirmed values. This is the ticket's "one-click confirm": one click accepts the detected draft as final.
+  6. **Detected role is a hint, not a write.** The client's `userRole` never changes the screen-level role selector by itself; the status bar offers a one-click "Use <role>" button. Recommendations keep using the selected role until the user adopts the detected one (the role drives pool, data and engine context — silently switching it would be a bigger surprise than a stale pick).
+  7. **Enemy auto roles display as client-supplied.** `enemyRoleViews` gains an `auto` source for slots whose role flag is auto; they behave as fixed roles for the engine (real assigned positions beat inference, D-104) but label "Auto <role> (client)" instead of "Manual".
+- Alternatives: (a) auto-fill only ever fills empty slots and never refreshes — rejected, pick swaps and late assignments would leave stale fields during a live draft; (b) whole-slot touched flag instead of per-aspect — rejected, a role-only edit would freeze an unrelated champion aspect; (c) auto-switching the role selector on detection — rejected per item 6; (d) per-slot confirm buttons — rejected as clutter, the single draft-level confirm covers the use case.
+- Consequences: `lcu-autofill.ts` is the single merge point (no business logic in components); `DraftSlotState`/`DraftInput`/engine contracts unchanged; `apps/web` untouched (D-121). Real-client validation is still pending (lockfile/auth/mapping verified only against fixtures — see BL-041a follow-ups).
+- Status: **ACCEPTED** (owner, 2026-11-29) — including the noted edge that deliberately emptied slot fields are refilled by the next snapshot ("empty aspect is fillable"), unlike bans which carry `removedBans` memory.
+
+### D-147 — Live Client Data reader: narrow endpoints, default-off kill switch, GameState mapping contract — PROPOSED (BL-042a, #99)
+
+- Context: BL-042a (#99) implements the Live Client Data leg of SPECS §9 (D-105). Owner ruling 2026-11-29 (D-140): LCD is GO for read/measure only on NARROW endpoints — `/liveclientdata/allgamedata` is explicitly excluded, the kill switch defaults to DISABLED, and polling must stop/back off out of game. The ticket's `allgamedata` scope text is overridden by this ruling where they conflict.
+- Decision (implementation, pending owner review):
+  1. **Transport = Rust Tauri command, same pattern as D-144.** New module `apps/desktop/src-tauri/src/live_client.rs` exposes `lcd_game_state_snapshot`: plain `GET http://127.0.0.1:2999` (no auth, no TLS), 2 s timeout per request, GET-only. The webview cannot reach `127.0.0.1` anyway — the CSP `connect-src` allowlist does not include it — so a TS-side fetch was never viable. `DRAFTORB_LCD_BASE_URL` overrides the base URL for dev/tests. No new dependencies (`reqwest`/`serde_json`/`tokio`-dev already in the tree via D-144).
+  2. **Endpoints used — narrow set only**: `GET /liveclientdata/gamestats` (fetched first as the cheap liveness probe) and `GET /liveclientdata/playerlist`. `/liveclientdata/allgamedata` and `/liveclientdata/activeplayer` are never called; `/liveclientdata/eventdata` is allowed but unused by this ticket (nothing in `GameState` needs it yet). Fields exposed only by the excluded endpoints stay unpopulated — see item 5.
+  3. **Kill switch default OFF**: `settings.json` field `liveClientEnabled` — only an explicit `true` enables reading (absent/malformed/missing file = disabled), the inverse of `lcuEnabled`. Enforced twice like D-144: the Rust command returns `{state:"disabled"}` after reading `settings.json` but before any network access, and the TS poller short-circuits on `isLiveClientEnabled` (`=== true`) before invoking the command. No Settings UI yet — enabling means editing `settings.json`, same interim state LCU had before BL-041b; a toggle can ride the game-screen ticket.
+  4. **Out-of-game = clean idle, with backoff**: the LCD server only runs during a game, so connection-refused/HTTP-error maps to `unavailable`/`request-failed` — the expected "not in game" signal, never thrown. `createLiveClientPoller` (`ui/src/live-client/`) serializes ticks on a `setTimeout` chain and stretches the cadence exponentially on consecutive `unavailable`/`error` results (2 s base, capped at 15 s), resetting to base on the first `snapshot` — no busy-loop on a dead port. No gameflow-phase gate: the LCU poller's phase is not exposed outside the pick screen, and LCD server absence already gates I/O.
+  5. **GameState mapping contract** (`ui/src/live-client/live-client-map.ts`, pure + vitest): populates the shared `GameState`/`PlayerState` (SPECS §8.2) — `time` from gamestats (`gameTime`, else `gameLength` sum), per-player `championId`/`kills`/`deaths`/`assists`/`cs`/`level`/`items` (one entry per occupied slot, `itemID > 0`), team-split `allies`/`enemies`, and `kills` = team kill diff over every parsed player with a known team. **Honestly unpopulated**: `goldDiff`, `towers`, `dragons` — gold is only exposed by the excluded `activeplayer`/`allgamedata` endpoints and D-105 already makes win/lose/even an estimate; tower/dragon counts would need `eventdata` team attribution that is not reliably mappable, so they stay absent (optional fields) rather than invented. The win/lose/even labeling itself is a UI concern for the advice ticket.
+  6. **Local-player identification by hint**: the narrow endpoints expose no local-player marker, so `me` is resolved only when `localChampionId` (the drafted pick, supplied by the consumer) matches exactly one playerlist entry — `localRole` breaks ties via `position`-derived role (mirror matches stay unidentified when ambiguous). Unidentified or missing-clock snapshots still return the full mapped `players` list with `localPlayerIdentified: false`/`gameState: null` — measurement data is never blocked by the `me` problem.
+  7. **Champion name resolution is lookup-based**: LCD `championName` is the localized display name; the mapper takes a caller-built `championIdByKey` map (normalized: lowercase alphanumerics only, via exported `lcdChampionKey`) over catalog names. Unresolvable names land in `unmappedChampionNames` and are excluded from `GameState` — a real-game validation item, since locale/name drift is only observable live.
+  8. **Privacy by construction**: the zod schemas declare only the fields the mapper reads; `summonerName`, `riotId*`, `runes`, `abilities`, `championStats` are never declared, so they are stripped on parse (same approach as D-144). Caveat recorded honestly: the raw `playerlist` payload — including those undeclared identifiers — transits the IPC boundary into webview memory before parsing; "never read" means never mapped/logged/persisted, not absent from process memory.
+- Alternatives: (a) TS-side `fetch` — rejected, CSP `connect-src` lacks `127.0.0.1` and would need a scope/CSP change for no benefit; (b) `allgamedata` single call — rejected by the owner ruling; (c) `activeplayer` for the local-player marker and own gold — rejected, endpoint excluded; (d) identifying `me` as the only non-bot — rejected, real games have no bot markers and practice-tool assumptions would silently misidentify in normals; (e) fixed-interval polling without backoff — rejected, it busy-loops on the dead port out of game.
+- Consequences: `ui/src/live-client/` (`live-client-types`, `live-client-map`, `live-client-client`, `live-client-poller`) is the module BL-043+ consumes; nothing is wired into any screen and `apps/web`/`packages/engine`/`packages/shared` are untouched (GameState already existed). Real-game validation is pending — fixtures only; the first live run should confirm `championName`↔catalog matching, `gameTime` semantics and the local-player hint strategy (follow-ups belong on #99 or the game-screen ticket).
+- Status: **ACCEPTED** (owner, 2026-11-29) — narrow endpoints only, default-off kill switch, backoff out of game, honest GameState gaps, hint-based local-player identification. No UI surface ships in this ticket.

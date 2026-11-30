@@ -41,6 +41,7 @@ interface GameSeed {
   perksJson?: string | null;
   items?: number[];
   itemsOrdered?: number[] | null;
+  starterBundle?: { itemId: number; count: number }[] | null;
 }
 
 function seedGame(db: ReturnType<typeof openDb>, seed: GameSeed, profileId = ENTRY.id): void {
@@ -49,8 +50,8 @@ function seedGame(db: ReturnType<typeof openDb>, seed: GameSeed, profileId = ENT
       profile_id, match_id, created_at, champion_id, role, win,
       ally_adc_id, enemy_support_id, enemy_adc_id, enemy_champions_json,
       keystone, primary_style, sub_style, perks_json,
-      items_json, items_ordered_json, summoner1_id, summoner2_id
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      items_json, items_ordered_json, starter_bundle_json, summoner1_id, summoner2_id
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     profileId,
     seed.matchId,
@@ -80,6 +81,9 @@ function seedGame(db: ReturnType<typeof openDb>, seed: GameSeed, profileId = ENT
       : seed.itemsOrdered === null
         ? null
         : JSON.stringify(seed.itemsOrdered),
+    seed.starterBundle === undefined || seed.starterBundle === null
+      ? null
+      : JSON.stringify(seed.starterBundle),
     4,
     7,
   );
@@ -106,8 +110,16 @@ function tempDir(): string {
   return dir;
 }
 afterEach(() => {
-  while (tempDirs.length > 0) rmSync(tempDirs.pop()!, { recursive: true, force: true });
+  for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
+
+/** Narrows a possibly-undefined lookup in tests (no-non-null-assertion). */
+function must<T>(value: T | null | undefined): T {
+  if (value === null || value === undefined) {
+    throw new Error('expected a defined value');
+  }
+  return value;
+}
 
 describe('buildProfileExport', () => {
   it('exports only whitelisted fields — no match ids or foreign identifiers', () => {
@@ -126,7 +138,7 @@ describe('buildProfileExport', () => {
     expect(serialized).not.toContain('puuid-secret');
     expect(serialized).not.toContain('matchId');
     expect(serialized).not.toContain('puuid');
-    const game = exported.games[0]!;
+    const game = must(exported.games[0]);
     expect(game.itemsOrdered).toEqual([3858, 2055]);
     expect(game.runes?.keystoneId).toBe(8112);
     expect(game.runes?.perkIds).toEqual([8112, 9111]);
@@ -166,59 +178,71 @@ describe('buildProfileExport', () => {
       perksJson: null,
     });
     const exported = buildProfileExport(db, ENTRY, NOW_MS);
-    expect(exported.games[0]!.runes).toBeNull();
+    expect(must(exported.games[0]).runes).toBeNull();
+    db.close();
+  });
+
+  it('exports the recorded starter bundle and null when absent (BL-059)', () => {
+    const db = openDb(':memory:');
+    migrate(db);
+    seedProfile(db);
+    seedGame(db, {
+      matchId: 'WITHBUNDLE',
+      createdAt: NOW_MS - DAY_MS,
+      starterBundle: [
+        { itemId: 3340, count: 1 },
+        { itemId: 3858, count: 2 },
+      ],
+    });
+    seedGame(db, { matchId: 'NOBUNDLE', createdAt: NOW_MS - 2 * DAY_MS });
+    seedGame(db, {
+      matchId: 'CORRUPT',
+      createdAt: NOW_MS - 3 * DAY_MS,
+      starterBundle: 'not-json' as never,
+    });
+    const exported = buildProfileExport(db, ENTRY, NOW_MS);
+    const games = exported.games;
+    expect(must(games[0]).starterItems).toEqual([
+      { itemId: 3340, count: 1 },
+      { itemId: 3858, count: 2 },
+    ]);
+    expect(must(games[1]).starterItems).toBeNull();
+    // A corrupt stored payload degrades to null, never an invented bundle.
+    expect(must(games[2]).starterItems).toBeNull();
     db.close();
   });
 });
 
 describe('computeFavorites', () => {
-  it('ranks recency-weighted SUPPORT games and unions mastery top-N', () => {
+  const game = (
+    championId: number,
+    role: 'SUPPORT' | 'TOP' | 'JUNGLE' | 'MID' | 'ADC',
+    ageDays: number,
+  ) => ({
+    createdAtDay: Math.floor((NOW_MS - ageDays * DAY_MS) / DAY_MS),
+    championId,
+    role,
+    win: true,
+    allyAdcId: null,
+    enemySupportId: null,
+    enemyAdcId: null,
+    enemyChampionIds: [],
+    runes: null,
+    items: [],
+    itemsOrdered: null,
+    summonerSpells: [4, 7] as [number, number],
+  });
+
+  it('computes favorites per role: recency within the role, mastery unioned everywhere', () => {
     const games = [
-      // champion 23: 4 recent support wins -> highest weight
-      ...Array.from({ length: 4 }, (_, i) => ({
-        createdAtDay: Math.floor((NOW_MS - i * DAY_MS) / DAY_MS),
-        championId: 23,
-        role: 'SUPPORT' as const,
-        win: true,
-        allyAdcId: null,
-        enemySupportId: null,
-        enemyAdcId: null,
-        enemyChampionIds: [],
-        runes: null,
-        items: [],
-        itemsOrdered: null,
-        summonerSpells: [4, 7] as [number, number],
-      })),
-      // champion 99: older support games -> lower weight
-      {
-        createdAtDay: Math.floor((NOW_MS - 80 * DAY_MS) / DAY_MS),
-        championId: 99,
-        role: 'SUPPORT' as const,
-        win: false,
-        allyAdcId: null,
-        enemySupportId: null,
-        enemyAdcId: null,
-        enemyChampionIds: [],
-        runes: null,
-        items: [],
-        itemsOrdered: null,
-        summonerSpells: [4, 7] as [number, number],
-      },
-      // champion 7: many MID games must NOT count (phase 1 = SUPPORT only)
-      ...Array.from({ length: 10 }, () => ({
-        createdAtDay: Math.floor(NOW_MS / DAY_MS),
-        championId: 7,
-        role: 'MID' as const,
-        win: true,
-        allyAdcId: null,
-        enemySupportId: null,
-        enemyAdcId: null,
-        enemyChampionIds: [],
-        runes: null,
-        items: [],
-        itemsOrdered: null,
-        summonerSpells: [4, 7] as [number, number],
-      })),
+      // SUPPORT: champion 23 played 4 recent games -> highest weight.
+      ...Array.from({ length: 4 }, (_, i) => game(23, 'SUPPORT', i)),
+      // SUPPORT: champion 99 one game 80 days ago -> low but non-zero weight.
+      game(99, 'SUPPORT', 80),
+      // TOP: champion 7 dominates the TOP recency list.
+      ...Array.from({ length: 3 }, () => game(7, 'TOP', 5)),
+      // MID games of champion 23 must NOT leak into SUPPORT or TOP.
+      ...Array.from({ length: 10 }, () => game(23, 'MID', 1)),
     ];
     const favorites = computeFavorites(
       games,
@@ -229,14 +253,30 @@ describe('computeFavorites', () => {
       ],
       NOW_MS,
     );
-    expect(favorites.recency[0]).toBe(23);
-    // Champion 99 has one SUPPORT game 80 days ago: low but non-zero weight,
-    // so it ranks second. Champion 7's MID games never count (phase 1).
-    expect(favorites.recency).toEqual([23, 99]);
-    expect(favorites.mastery).toEqual([500, 23, 600]);
-    expect(favorites.combined[0]).toBe(23);
-    expect(favorites.combined).toContain(500);
-    expect(new Set(favorites.combined).size).toBe(favorites.combined.length);
+
+    const support = must(favorites.SUPPORT);
+    expect(support.recency).toEqual([23, 99]);
+    expect(support.mastery).toEqual([500, 23, 600]);
+    expect(support.combined[0]).toBe(23);
+    expect(support.combined).toContain(500);
+    expect(new Set(support.combined).size).toBe(support.combined.length);
+
+    const top = must(favorites.TOP);
+    expect(top.recency).toEqual([7]);
+    // Mastery is role-agnostic: the same top-N joins every role's combined.
+    expect(top.mastery).toEqual([500, 23, 600]);
+    expect(top.combined).toEqual([7, 500, 23, 600]);
+
+    // MID games produce a MID entry; champion 23's MID games never leak
+    // into the SUPPORT/TOP lists.
+    const mid = must(favorites.MID);
+    expect(mid.recency).toEqual([23]);
+    expect(favorites.JUNGLE).toBeUndefined();
+    expect(favorites.ADC).toBeUndefined();
+  });
+
+  it('returns an empty record when there are no games', () => {
+    expect(computeFavorites([], [{ championId: 500, points: 300_000 }], NOW_MS)).toEqual({});
   });
 });
 
@@ -255,6 +295,9 @@ describe('writeProfileExports', () => {
       JSON.parse(readFileSync(join(dir, 'test-profile.json'), 'utf-8')),
     );
     expect(exported.gameCount).toBe(1);
+    // Per-role favorites (BL-057): the SUPPORT game produces a SUPPORT entry.
+    expect(exported.favorites.SUPPORT?.recency).toEqual([23]);
+    expect(exported.favorites.TOP).toBeUndefined();
     const index = profileIndexSchema.parse(
       JSON.parse(readFileSync(join(dir, 'index.json'), 'utf-8')),
     );

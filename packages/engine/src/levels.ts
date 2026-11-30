@@ -100,6 +100,28 @@ export function isLowData(nEff: number, minGames: number): boolean {
 }
 
 /**
+ * D-102/D-103 evidence gate for a single expert pick (rune page, spell
+ * pair, starter bundle): the pick is usable evidence only when its
+ * effective sample clears `minGames` AND its distinct-player count meets
+ * `evidenceMinDistinctPlayers`. A missing `players` count fails closed —
+ * exports that predate the field cannot prove the rule. Thin picks are
+ * still returned (flagged `lowData`, surfaced as `insufficientData` by
+ * the setup adapters) but must never outrank sufficient ones when the
+ * display slots are filled (BL-031b review).
+ */
+export function meetsEvidenceGate(
+  gamesE: number,
+  players: number | undefined,
+  config: RankWeightingConfig,
+): boolean {
+  return (
+    !isLowData(gamesE, config.minGames) &&
+    players !== undefined &&
+    players >= config.evidenceMinDistinctPlayers
+  );
+}
+
+/**
  * A layer's log-odds term plus its lowData flag (SPECS §5): a lowData term is
  * 0 and its reason must be flagged `lowData`.
  */
@@ -122,6 +144,18 @@ export function scorePair(
     term: pairTerm(winsE, gamesE, config.k, p0, config.eps, config.minGames),
     lowData: isLowData(gamesE, config.minGames),
   };
+}
+
+/**
+ * D-133 partial pooling: shrink a matchup term toward 0 in proportion to its
+ * effective sample, `term * gamesE / (gamesE + matchupShrinkK)`. `gamesE` is
+ * the context's equivalent game count (SPECS §5 shrinkage units). A `k` of 0
+ * (or a zero term) returns the term unchanged.
+ */
+export function matchupShrink(term: number, gamesE: number, config: RankWeightingConfig): number {
+  const k = config.matchupShrinkK;
+  if (k <= 0 || term === 0) return term;
+  return term * (gamesE / (gamesE + k));
 }
 
 /**

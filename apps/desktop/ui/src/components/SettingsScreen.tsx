@@ -5,6 +5,9 @@ import { THEME_SETTINGS, type ThemeSetting } from '../theme';
 export interface SettingsScreenProps {
   theme: ThemeSetting;
   onThemeChange: (theme: ThemeSetting) => void;
+  /** BL-041b: LCU kill switch (absent setting means enabled, D-144). */
+  lcuEnabled?: boolean;
+  onLcuEnabledChange?: (enabled: boolean) => void;
   repoFolder?: string;
   /** Resolves to an error message, or undefined when saved. */
   onSaveRepoFolder?: (value: string) => Promise<string | undefined>;
@@ -15,6 +18,8 @@ export interface SettingsScreenProps {
 export function SettingsScreen({
   theme,
   onThemeChange,
+  lcuEnabled,
+  onLcuEnabledChange,
   repoFolder,
   onSaveRepoFolder,
   repoFolderAvailable = true,
@@ -47,6 +52,20 @@ export function SettingsScreen({
           </label>
         ))}
       </fieldset>
+      {lcuEnabled !== undefined && onLcuEnabledChange !== undefined && (
+        <div className="space-y-1">
+          <label className="flex items-center gap-3 text-lg">
+            <input
+              type="checkbox"
+              className="h-5 w-5"
+              checked={lcuEnabled}
+              onChange={(event) => onLcuEnabledChange(event.target.checked)}
+            />
+            {strings.lcuSettingLabel}
+          </label>
+          <p className="text-base text-slate-600 dark:text-slate-300">{strings.lcuSettingHelp}</p>
+        </div>
+      )}
       <div className="space-y-2">
         <label htmlFor="repo-folder" className="block text-lg">
           {strings.repoFolderLabel}

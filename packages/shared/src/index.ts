@@ -12,9 +12,14 @@ export {
   MANIFEST_SCHEMA_VERSION,
   DRAFT_RESULT_SCHEMA_VERSION,
   RUNE_RESULT_SCHEMA_VERSION,
+  SUMMONER_RESULT_SCHEMA_VERSION,
+  STARTER_RESULT_SCHEMA_VERSION,
   PROFILE_CONFIG_SCHEMA_VERSION,
   PROFILE_EXPORT_SCHEMA_VERSION,
   PERSONAL_RESULT_SCHEMA_VERSION,
+  SETUP_RESULT_SCHEMA_VERSION,
+  SETUP_SPELLS_RESULT_SCHEMA_VERSION,
+  SETUP_STARTERS_RESULT_SCHEMA_VERSION,
 } from './schemas/core.js';
 export { RUNE_CONTEXT_LEVELS } from './rune-context.js';
 
@@ -91,12 +96,14 @@ export {
   championsMapSchema,
   championRoleProbabilitiesSchema,
   pickRateSchema,
+  pickRateSamplesSchema,
 } from './schemas/champions.js';
 export type {
   Champion,
   ChampionsMap,
   ChampionRoleProbabilities,
   PickRate,
+  PickRateSamples,
 } from './schemas/champions.js';
 
 export {
@@ -106,10 +113,27 @@ export {
 } from './schemas/tags.js';
 export type { ChampionTagsScaling, ChampionTags, ChampionTagsMap } from './schemas/tags.js';
 
-export { manifestFileSchema, manifestSchema } from './schemas/manifest.js';
-export type { Manifest } from './schemas/manifest.js';
-export { LATEST_SCHEMA_VERSION, latestSchema } from './schemas/manifest.js';
-export type { Latest } from './schemas/manifest.js';
+export {
+  manifestFileSchema,
+  manifestSchema,
+  manifestSchemaV4,
+  manifestSchemaV5,
+  manifestSchemaV6,
+  manifestSchemaV7,
+  manifestSchemaV8,
+  manifestSchemaV9,
+} from './schemas/manifest.js';
+export type {
+  Manifest,
+  ManifestV4,
+  ManifestV5,
+  ManifestV6,
+  ManifestV7,
+  ManifestV8,
+  ManifestV9,
+} from './schemas/manifest.js';
+export { LATEST_SCHEMA_VERSION, latestSchema, patchMetaSchema } from './schemas/manifest.js';
+export type { Latest, PatchMeta } from './schemas/manifest.js';
 
 export {
   supportBaselineEntrySchema,
@@ -203,6 +227,77 @@ export type {
 } from './schemas/runes.js';
 
 export {
+  summonerPairExportSchema,
+  summonerContextEntrySchema,
+  summonerExportSchema,
+  summonerRecommendDataSchema,
+  summonerPairPickSchema,
+  summonerRecommendationResultSchema,
+} from './schemas/summoners.js';
+export type {
+  SummonerPairExport,
+  SummonerContextEntry,
+  SummonerExport,
+  SummonerRecommendData,
+  SummonerPairPick,
+  SummonerRecommendationResult,
+} from './schemas/summoners.js';
+
+export {
+  starterBundleItemSchema,
+  starterBundlePickSchema,
+  starterContextEntrySchema,
+  starterChampionExportSchema,
+  starterRoleExportSchema,
+  starterRecommendDataSchema,
+  starterPickSchema,
+  starterRecommendationResultSchema,
+} from './schemas/starters.js';
+export type {
+  StarterBundleItem,
+  StarterBundlePick,
+  StarterContextEntry,
+  StarterChampionExport,
+  StarterRoleExport,
+  StarterRecommendData,
+  StarterPick,
+  StarterRecommendationResult,
+} from './schemas/starters.js';
+
+export {
+  setupModeSchema,
+  setupDataSourceSchema,
+  setupPageSourceSchema,
+  setupExpertEvidenceSchema,
+  setupProfileEvidenceSchema,
+  setupEvidenceSchema,
+  setupRunePageSchema,
+  setupBroaderStatisticSchema,
+  setupRuneResultSchema,
+  setupSpellPickSchema,
+  setupSpellsResultSchema,
+  setupStarterSourceSchema,
+  setupStarterPickSchema,
+  setupStartersResultSchema,
+} from './schemas/setup.js';
+export type {
+  SetupMode,
+  SetupDataSource,
+  SetupPageSource,
+  SetupExpertEvidence,
+  SetupProfileEvidence,
+  SetupEvidence,
+  SetupRunePage,
+  SetupBroaderStatistic,
+  SetupRuneResult,
+  SetupSpellPick,
+  SetupSpellsResult,
+  SetupStarterSource,
+  SetupStarterPick,
+  SetupStartersResult,
+} from './schemas/setup.js';
+
+export {
   profileIdSchema,
   profileOptionsSchema,
   profileConfigEntrySchema,
@@ -211,6 +306,7 @@ export {
   profileGameSchema,
   profileMasteryEntrySchema,
   profileFavoritesSchema,
+  profileFavoritesByRoleSchema,
   profileExportSchema,
   profileIndexEntrySchema,
   profileIndexSchema,
@@ -225,6 +321,7 @@ export type {
   ProfileGame,
   ProfileMasteryEntry,
   ProfileFavorites,
+  ProfileFavoritesByRole,
   ProfileExport,
   ProfileIndexEntry,
   ProfileIndex,

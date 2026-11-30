@@ -4,19 +4,38 @@ Severity: S1 blocker, S2 major, S3 minor, S4 cosmetic. Status: OPEN, INVESTIGATI
 
 ## Open
 
-| ID    | Sev | Area | Title                                                                                                                                                                              | Status | Found by/date              | Ticket |
-| ----- | --- | ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | -------------------------- | ------ |
-| B-072 | S3  | etl  | Riot API error redaction kept an 8-character PUUID prefix in public workflow logs (D-078 point 9)                                                                                  | FIXED  | review/2026-11-17          | –      |
-| B-071 | S1  | etl  | Scheduled ETL refresh never saves progress: the unbudgeted `matches --refresh` step hits the 360-minute timeout and the B-070 guard refuses the snapshot                           | FIXED  | Devin/2026-11-17           | –      |
-| B-067 | S4  | etl  | `check-key` prints `undefined` for the league name                                                                                                                                 | FIXED  | Devin/2026-11-12           | –      |
-| B-068 | S4  | docs | "512 MiB release-asset cap" was a self-imposed 25% headroom rule, not a GitHub limit (real cap: 2 GiB/file)                                                                        | FIXED  | external review/2026-11-12 | –      |
-| B-069 | S2  | etl  | `profile-sync` marked every match `invalid`: Riot renamed `spell1Id`/`spell2Id` to `summoner1Id`/`summoner2Id` in newer game versions; `extractProfileGame` required the old names | FIXED  | Devin/2026-11-13           | –      |
-| B-070 | S1  | etl  | Corrupt `DraftOrb.sqlite.gz` published by a timeout-cancelled run broke every ETL refresh (`integrity_check` errors)                                                               | FIXED  | Devin/2026-11-15           | –      |
+| ID    | Sev | Area           | Title                                                                                                                                                                                                                                                        | Status | Found by/date              | Ticket  |
+| ----- | --- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------ | -------------------------- | ------- |
+| B-091 | S3  | shared         | `gameStateSchema.kills` was `nonnegative` but SPECS §8.2/`stateBucket` treat it as a signed team kill diff — the first real producer (BL-042a LCD mapper) emitted `-3` and failed schema validation                                                          | FIXED  | Devin Review/PR #218       | BL-042a |
+| B-090 | S3  | etl            | Local `data/DraftOrb.sqlite` is a 0-byte file (with stale `-shm`/`-wal`); database content lives only in the private state releases, so local ETL commands see an empty DB until `pnpm etl pull --db` restores it                                            | OPEN   | Devin/2026-11-28           | BL-043a |
+| B-089 | S3  | desktop        | Header "Baseline ranking" pill is unconditional: once a validated backtest report ships (D-133 `matchup.enabled`), the pill keeps claiming baseline ranking while matchup layers are active — needs to be driven by the same report gate as `matchupEnabled` | FIXED  | Devin Review/PR #194       | –       |
+| B-088 | S3  | desktop        | Setup loaders (`setup-runes`, `setup-spells`, `setup-starters`) served stale cache files dropped by a same-patch refresh: the download keeps the patch directory and no loader checked the current manifest's file list                                      | FIXED  | Devin Review/PR #179       | BL-031b |
+| B-087 | S3  | engine         | `recommendStarters` ranked the cross-role `global` level as a peer of the champion/role levels, so a Jungle pet could displace role-specific Top bundles; slots now fill narrowest-level first                                                               | FIXED  | Devin Review/PR #179       | BL-031b |
+| B-086 | S3  | engine         | `recommendStarters`/`recommendSummoners` filled display slots by shrunk score before the D-102 evidence gate, so thin picks could push sufficient ones out and the setup screen reported insufficient data despite a usable recommendation                   | FIXED  | Devin Review/PR #179       | BL-031b |
+| B-083 | S2  | etl            | `etl pull --db` crashes on the current database: `gunzipSync` cannot return the ~5.6 GB `DraftOrb.sqlite` buffer (`length` out of range, max 2,147,483,647); needs streaming decompression instead of loading the asset into memory                          | FIXED  | Devin/2026-11-27           | –       |
+| B-082 | S3  | engine+desktop | Setup rune path counted every expert page as sufficient: thin pages (`lowData` or below the D-102 distinct-player gate) suppressed the D-103 broader-statistic fallback, and pre-D-102 (manifest v5) rune exports were accepted as evidence-compliant        | FIXED  | Devin Review/PR #173       | BL-030a |
+| B-081 | S3  | engine         | `recommendProfileRunes`/`recommendProfileSpells` filtered profile games to `role === 'SUPPORT'` only, so the "my data" setup path silently returned nothing for TOP/JUNGLE (D-097 scope)                                                                     | FIXED  | Devin/2026-11-28           | BL-030a |
+| B-081 | S3  | desktop        | Pool editor repo-file actions gave no visible feedback: the status message rendered at the top of the modal while the transfer buttons sit at the bottom, so a successful "Export to repo file" looked like a no-op                                          | FIXED  | owner/2026-11-27           | –       |
+| B-079 | S3  | etl            | ETL end-to-end on Windows is unverified (AUDIT §5j): the Windows CI job proves install + `pnpm check` + better-sqlite3 prebuilt, but no ticket runs the real pipeline there                                                                                  | OPEN   | Devin/2026-11-26           | BL-003  |
+| B-078 | S4  | etl            | `aggregate.test.ts` timed out twice at the 15s vitest limit on `windows-latest` CI (plus a vitest worker RPC timeout); passed on rerun with no code change — suspected slow-runner flake                                                                     | FIXED  | Devin/2026-11-26           | BL-026  |
+| B-080 | S3  | desktop        | Matchup layers pinned off: the backtest report is not part of the aggregate archive, so `PickScreen` cannot drive `matchupEnabled` from `backtest-draft.json` yet                                                                                            | FIXED  | Devin/2026-11-26           | BL-014  |
+| B-077 | S4  | docs           | SETUP.md is stale in two spots: `pnpm etl pull` is listed under "Planned" although it is implemented (`commands/pull.ts`), and the badge section implies `profile-sync` writes `data/public/profiles/` without the required `--publish` flag                 | FIXED  | Devin/2026-11-26           | BL-026  |
+| B-076 | S2  | etl            | `publish-public` packed patch files the manifest does not cover (`champions.bootstrap.json`/`champions.derived.json`), so `verifyArchive` rejected every release archive                                                                                     | FIXED  | Devin/2026-11-26           | #149    |
+| B-075 | S4  | desktop        | `loadPickData` zod-validates only the files `RecommendData` needs; every other manifest file is `JSON.parse`d without a schema check                                                                                                                         | FIXED  | review/2026-11-25          | BL-009  |
+| B-074 | S3  | desktop        | Pick screen "Blind pick" switch could never change recommendations: engine ORs `blindPick` with unknown lane roles, so the flag is unobservable                                                                                                              | FIXED  | review/2026-11-25          | BL-009  |
+| B-073 | S2  | desktop        | Aggregate download-at-launch failed with `TypeError: Failed to fetch`: GitHub release assets send no CORS headers, so the webview `fetch` is blocked                                                                                                         | FIXED  | Devin/2026-11-21           | BL-010b |
+| B-072 | S3  | etl            | Riot API error redaction kept an 8-character PUUID prefix in public workflow logs (D-078 point 9)                                                                                                                                                            | FIXED  | review/2026-11-17          | –       |
+| B-071 | S1  | etl            | Scheduled ETL refresh never saves progress: the unbudgeted `matches --refresh` step hits the 360-minute timeout and the B-070 guard refuses the snapshot                                                                                                     | FIXED  | Devin/2026-11-17           | –       |
+| B-067 | S4  | etl            | `check-key` prints `undefined` for the league name                                                                                                                                                                                                           | FIXED  | Devin/2026-11-12           | –       |
+| B-068 | S4  | docs           | "512 MiB release-asset cap" was a self-imposed 25% headroom rule, not a GitHub limit (real cap: 2 GiB/file)                                                                                                                                                  | FIXED  | external review/2026-11-12 | –       |
+| B-069 | S2  | etl            | `profile-sync` marked every match `invalid`: Riot renamed `spell1Id`/`spell2Id` to `summoner1Id`/`summoner2Id` in newer game versions; `extractProfileGame` required the old names                                                                           | FIXED  | Devin/2026-11-13           | –       |
+| B-070 | S1  | etl            | Corrupt `DraftOrb.sqlite.gz` published by a timeout-cancelled run broke every ETL refresh (`integrity_check` errors)                                                                                                                                         | FIXED  | Devin/2026-11-15           | –       |
 
 ## Duplicate bug IDs (not renumbered)
 
-Three IDs each label two distinct bugs (per owner instruction, IDs are never renumbered; the duplicates are documented here):
+Four IDs each label two distinct bugs (per owner instruction, IDs are never renumbered; the duplicates are documented here):
 
+- **B-081**: FIXED in the Fixed section — "Pool editor repo-file actions gave no visible feedback" (desktop) — and also FIXED in the Fixed section — "Profile setup functions ignored non-SUPPORT games" (engine, BL-030a).
 - **B-026**: two FIXED entries in the Fixed section — "`blindSafety` approximates `pickShare(e)` with roleProb (no pick-rate export)" and "Engine `shrink()` returns NaN for empty contexts with zero prior strength".
 - **B-027**: FIXED in the Fixed section — "Recommendation constants injectable via `RecommendConfig`" — and also FIXED in the Fixed section — "Transient enrichment failures become permanent gaps (no retry on duplicates)".
 - **B-035**: FIXED in the Fixed section — "Export removes static catalogs and role-derivation snapshots" — and also FIXED in the Fixed section — "Export review findings (role-prob rounding, empty builds, publish cleanup, static catalogs)".
@@ -37,6 +56,75 @@ Review notes that predate the bug log live in [Review history](#review-history) 
 ```
 
 ## Fixed
+
+### B-089 — Header "Baseline ranking" pill ignored the matchup flag — FIXED
+
+- Severity / Area: S3 / desktop (header pill, D-133, follow-up of B-080/PR #194)
+- Steps to reproduce: ship a validated `backtest-draft.json` (D-133 `matchup.enabled` for the drafted role); the header kept showing "Baseline ranking" while `PickScreen` scored with matchup layers.
+- Expected / Actual: expected the pill to disappear once matchup layers are active (D-133: the label "disappears only when `matchup.enabled`"); actual it was unconditional.
+- Fix (commit/ticket): `PickScreen` reports `matchupConfig !== null` through `onMatchupEnabledChange` (state lives in `App`, forwarded via `AppShell` — AppShell stays hook-free); `Header` renders the pill only when `matchupEnabled !== true`. Fail-safe: unresolved/absent report reports baseline. Regression test: `AppShell.test.ts` covers enabled/disabled/default.
+
+### B-080 — Matchup layers pinned off: backtest report missing from aggregate archive — FIXED
+
+- Severity / Area: S3 / etl + desktop (BL-014, D-133, PR #194)
+- Steps to reproduce: run the desktop app on a published aggregate release; `PickScreen` always computed `matchupEnabled: false` because `backtest-draft.json` was never packed into `public-exports.tar.gz` / the state release assets.
+- Expected / Actual: expected the report-driven matchup flag (D-133) to activate once a validating report exists; actual the file never reached the desktop data cache.
+- Fix (commit/ticket): `publish-public` packs `backtest-draft.json` at the archive root when present and adds a conditional `/backtest-draft.json` manifest entry; desktop `aggregates.ts` keeps it in `ROOT_FILES`; new `data/backtest-report.ts` ports the web `matchupConfigFromReport` gate (validationStatus/roles/holdoutPatch/shrinkageK) with a manifest-gated loader that refuses stale cached copies; `PickScreen` passes `matchupEnabled`/`matchupShrinkK` to `recommend`. Regression tests: `publish-public.test.ts` (+3) and `backtest-report.test.ts` (10). Follow-up logged as B-089 (header pill not yet report-driven).
+
+### B-083 — `etl pull --db` crashed on the ~5.6 GB database (gunzipSync buffer limit) — FIXED
+
+- Severity / Area: S2 / etl (`commands/pull.ts`, PR #193)
+- Steps to reproduce: `pnpm etl pull --db` against a state release whose `DraftOrb.sqlite.gz` decompresses to ~5.6 GB.
+- Expected / Actual: expected the database to download and decompress; actual `gunzipSync(readFileSync(asset))` exceeded the Node Buffer limit (2,147,483,647 bytes) and threw `ERR_OUT_OF_RANGE`/`length` out of range.
+- Fix (commit/ticket): new `gunzip-file.ts` streams `createReadStream` → `createGunzip` → `pipeline` → `createWriteStream` into a sibling `.partial-<pid>-<counter>` temp file, then `renameSync` into place (atomic, same filesystem); failures remove the temp file so a corrupt asset never lands at the destination. `pull.ts` awaits `gunzipFile(dbAsset, dbPath)` inside a `CliError` with release-tag context. Regression tests: `gunzip-file.test.ts` — SQLite round-trip opened via better-sqlite3, 64 MiB sha256-verified multi-chunk payload, overwrite, corrupt-gzip cleanup, missing-source cleanup.
+
+### B-081 — Pool editor repo-file actions gave no visible feedback — FIXED
+
+- Severity / Area: S3 / desktop (pool editor modal)
+- Steps to reproduce: open the champion pool editor with a repo folder set, click "Export to repo file" (or Import).
+- Expected / Actual: expected a visible confirmation next to the buttons; actual the single status line rendered at the top of the modal while the transfer buttons sit at the bottom, so a successful export looked like a no-op.
+- Fix (commit/ticket): `PoolEditorMessage` gained a `scope` (`form` | `transfer` | `footer`) so each message renders next to the action that produced it: capacity warnings under `PoolAddForm`, repo/JSON feedback inside `PoolTransferSection` (new `message` prop + shared `PoolMessage` component), save errors above the footer buttons. Regression tests: `pool-editor-state.test.ts` (full-role rejection is scoped `form`) and `pool-transfer-section.test.ts` (message renders next to the repo actions).
+
+### B-082 — Thin expert rune pages suppressed the D-103 fallback; legacy rune exports trusted — FIXED
+
+- Severity / Area: S3 / engine + desktop (`setup.ts`, `setup-runes.ts`, BL-030a, PR #173 review)
+- Steps to reproduce: pick a champion whose rune export has only thin pages (every page `lowData` or below `evidenceMinDistinctPlayers`), or run the desktop app on a manifest-v5 offline cache whose rune files predate the D-102 evidence mechanism.
+- Expected / Actual: expected thin pages to be labeled `insufficientData` with the labeled D-103 champion-role-win-rate fallback when nothing is sufficient, and pre-evidence exports to degrade honestly; actual `expertPages` hardcoded `insufficientData: false` and `recommendRunes.dataAvailable` stayed true whenever any context matched, while `loadRuneExport` accepted v5-cache figures that cannot satisfy the reported `minDistinctPlayers`/`playerWeightCap` rules.
+- Suspected cause: the setup path normalized `recommendRunes` output without honoring its `lowData` flag or the per-page `players` count, and the desktop loader had no evidence-era gate on the cached manifest.
+- Fix (commit/ticket): `expertPages` marks a page insufficient when `lowData`, when `players` is absent, or when `players < evidenceMinDistinctPlayers` (fail-closed); `dataAvailable` now requires at least one sufficient page and the D-103 `broaderStatistic` surfaces otherwise. `loadRuneExport` returns null for manifests below schema v6 (first D-102 layout, BL-013a), so legacy figures degrade to the labeled fallback. SPECS §18.5 corrected: expert pages carry `nEff`/`players`/`pickShare`, `games` is profile-only.
+
+### B-081 — Profile setup functions ignored non-SUPPORT games — FIXED
+
+- Severity / Area: S3 / engine (`profile-setup.ts`, BL-030a)
+- Steps to reproduce: call `recommendProfileRunes`/`recommendProfileSpells` for a TOP or JUNGLE champion with profile games recorded in that role.
+- Expected / Actual: expected the profile's own games in the picked role to count; actual both `buildWeightedGames` and `aggregateSetup` hardcoded `game.role !== 'SUPPORT'`, so every non-SUPPORT game was dropped and the picks came back empty/insufficient.
+- Suspected cause: T-097 implemented the profile setup path while profile scope was still Support-only (pre-D-097).
+- Fix (commit/ticket): both functions take an explicit `role: Role` parameter (callers pass `input.userRole`); `SetupRunesData`/profile fallback levels unchanged — TOP/JUNGLE matchup contexts remain support-shaped, logged as D-135 PROPOSED.
+
+### B-076 — `publish-public` shipped files the manifest does not cover — FIXED
+
+- Severity / Area: S2 / etl + desktop (public aggregates download, D-111)
+- Steps to reproduce: `pnpm etl publish-public`, then launch the desktop app with an empty data cache (`ensureData` -> `downloadAggregates` -> `verifyArchive` in `apps/desktop/ui/src/data/aggregates.ts`).
+- Expected / Actual: expected the archive to contain exactly the manifest-covered files; actual `collectPublishFiles` walked the whole patch dir, so internal role-derivation snapshots (`champions.bootstrap.json`, `champions.derived.json` — internal state, not listed per DATA_MODEL.md) were packed, and `verifyArchive` failed closed with `archive file not covered by the manifest: 16.22/champions.bootstrap.json`. Fresh installs showed "Failed to load data: No aggregate data cached yet".
+- Environment (OS, Node version, patch): macOS, Tauri/WebView, patch 16.22, `data-latest` asset generatedAt 2026-11-19.
+- Suspected cause: `collectPublishFiles` packed the patch tree instead of the manifest-covered set.
+- Fix (commit/ticket): `collectPublishFiles` now packs `latest.json`, the patch `manifest.json` and only the `manifest.files` entries, and fails when a listed file is missing; regression tests in `publish-public.test.ts`; issue #149.
+
+### B-074 — Pick screen "Blind pick" switch could never change recommendations — FIXED
+
+- Severity / Area: S3 / desktop (BL-009, PR #142 review)
+- Steps to reproduce: open the Pick tab, toggle "Blind pick" with all enemy lane roles known, then with some unknown.
+- Expected / Actual: expected the switch to change scores/reasons; actual `recommend.ts` computes `blindApplies = input.blindPick || !laneEnemiesKnown`, so the flag is already implied when it could matter and contributes an empty opponent map (term 0) when all lane roles are known — the toggle was unobservable. SPECS §5 sanctions the same OR semantics, so the gap is spec-level; recorded as D-125 PROPOSED.
+- Fix (commit/ticket): the dead control was removed from `PickScreen` and `DraftInput.blindPick` is sent as `false`; `apps/web` keeps its identical dead toggle (frozen, D-121). Engine semantics await the D-125 owner decision.
+
+### B-073 — Aggregate download failed in the webview: release assets have no CORS headers — FIXED
+
+- Severity / Area: S2 / desktop (BL-010b)
+- Steps to reproduce: launch the desktop app with network access; `ensureData()` in `apps/desktop/ui/src/data/aggregates.ts` fetches `https://github.com/kiritoc/draftorb/releases/download/data-latest/aggregates.tar.gz`.
+- Expected / Actual: expected the tarball to download; actual `TypeError: Failed to fetch`. Probes showed `api.github.com` reachable (it sends `Access-Control-Allow-Origin: *`) while the release-asset host `release-assets.githubusercontent.com` sends none, so Chromium blocks the response. Node-based tests could not catch it because Node `fetch` ignores CORS.
+- Environment (OS, Node version, patch): Windows 11, Tauri/WebView2, patch 16.22.
+- Suspected cause: GitHub release asset downloads redirect to a host without CORS headers; CSP was already correct.
+- Fix (commit/ticket): requests inside the webview now go through `tauri-plugin-http` (Rust-side fetch, no CORS), scoped by `src-tauri/capabilities/default.json` to the release hosts; decision D-124. The plain-browser path keeps native `fetch`.
 
 ### B-072 — Riot API error redaction kept an 8-character PUUID prefix — FIXED
 

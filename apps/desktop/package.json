@@ -11,12 +11,13 @@
     "typecheck": "tsc --noEmit",
     "build:rust": "cargo build --release --manifest-path src-tauri/Cargo.toml",
     "bench": "tsx scripts/bench.ts",
-    "gen:icon": "tsx scripts/gen-icon.ts"
+    "bench:recommend": "tsx scripts/bench-recommend.ts"
   },
   "dependencies": {
     "@draftorb/engine": "workspace:*",
     "@draftorb/shared": "workspace:*",
     "@tauri-apps/api": "2.12.4",
+    "@tauri-apps/plugin-http": "^2.9.0",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
     "zod": "^4.6.7"

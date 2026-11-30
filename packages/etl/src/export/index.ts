@@ -16,13 +16,19 @@ import type Database from 'better-sqlite3';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { DEFAULT_CONFIG, type RankWeightingConfig } from '@draftorb/engine';
+import { DEFAULT_CONFIG, MINIMAL_ROLES, type RankWeightingConfig } from '@draftorb/engine';
 import {
   LATEST_SCHEMA_VERSION,
   championTagsMapSchema,
   itemClassesExportSchema,
   stateScaleExportSchema,
   manifestSchema,
+  manifestSchemaV4,
+  manifestSchemaV5,
+  manifestSchemaV6,
+  manifestSchemaV7,
+  manifestSchemaV8,
+  manifestSchemaV9,
   type ChampionTagsMap,
   type Latest,
   type Manifest,
@@ -31,12 +37,15 @@ import {
 } from '@draftorb/shared';
 import { latestPatch, PATCH_PATTERN } from '../aggregate';
 import { readAggregateSnapshot } from '../aggregate-meta';
+import { RANKED_SOLO_QUEUE_ID } from '../matches';
 import { comparePatches } from '../matches-store';
 import { defaultManualDataDir, defaultPublicDataDir } from '../config/paths';
 import { loadItemClasses } from '../item-classes';
 import { buildManifest } from './manifest.js';
 import { buildRuneFiles } from './runes.js';
 import { buildBuildFiles } from './builds.js';
+import { buildSummonerFiles, type SummonerCtxRow as SummonerExportRow } from './summoners.js';
+import { buildStarterFiles, type StarterCtxRow as StarterExportRow } from './starters.js';
 import {
   buildTableFile,
   TABLE_SPECS,
@@ -47,7 +56,7 @@ import {
   type LaneVsRow,
 } from './role-tables.js';
 import { roleProbFile, type RoleProbRow } from './role-prob.js';
-import { pickRateFile } from './pick-rate.js';
+import { pickRateFile, pickRateSamplesFile } from './pick-rate.js';
 import type { ItemBuildRow } from './builds.js';
 import type { RuneCtxRow } from './runes.js';
 import {
@@ -64,7 +73,10 @@ import {
   writeFileAtomic,
 } from './io.js';
 
-export const EXPORT_ROLES: readonly Role[] = ['SUPPORT'];
+/** Roles exported with the full role directory (D-097): SUPPORT, TOP and
+ *  JUNGLE. ADC/MID (`MINIMAL_ROLES`, engine config) get `baseline.json` only —
+ *  champion-level statistics, no pair/lane/rune/build files (BL-024). */
+export const EXPORT_ROLES: readonly Role[] = ['SUPPORT', 'TOP', 'JUNGLE'];
 
 export interface ExportOptions {
   config?: RankWeightingConfig;
@@ -96,11 +108,29 @@ function all<T>(db: Database.Database, sql: string, params: readonly unknown[] =
   return (params.length === 0 ? statement.all() : statement.all(...params)) as T[];
 }
 
+/** Published manifest shapes the pointer guard accepts, newest first: the
+ *  current schema, then the frozen v9 layout from before the BL-062 v10
+ *  `queueId` bump, then the frozen v8 layout from before the BL-043b v9
+ *  bump, then the frozen v7 layout from before the BL-031a v8 bump, then
+ *  the frozen v6 layout from before the BL-052 v7 bump, then the frozen v5
+ *  layout from before the BL-013a v6 bump, then the frozen v4 layout from
+ *  before the BL-024 v5 bump. */
+const PUBLISHED_MANIFEST_SCHEMAS = [
+  manifestSchema,
+  manifestSchemaV9,
+  manifestSchemaV8,
+  manifestSchemaV7,
+  manifestSchemaV6,
+  manifestSchemaV5,
+  manifestSchemaV4,
+] as const;
+
 /** Latest-patch pointer already published in `publicDir`, or undefined when
  *  `latest.json` is absent or does not validate against latestSchema.
  *  `intact` is true only when the manifest the pointer references exists,
- *  validates against manifestSchema, and names the same patch: a dangling
- *  pointer (e.g. after a partial restore) must not block recovery exports. */
+ *  validates against a known manifest schema, and names the same patch: a
+ *  dangling or malformed pointer (e.g. after a partial restore) must not
+ *  block recovery exports. */
 function readPublishedPointer(publicDir: string): { patch: string; intact: boolean } | undefined {
   const latestPath = join(publicDir, 'latest.json');
   if (!existsSync(latestPath)) {
@@ -120,8 +150,14 @@ function readPublishedPointer(publicDir: string): { patch: string; intact: boole
   let intact = false;
   try {
     if (existsSync(manifestPath)) {
-      const manifest = manifestSchema.safeParse(JSON.parse(readFileSync(manifestPath, 'utf8')));
-      intact = manifest.success && manifest.data.patch === latest.patch;
+      const json: unknown = JSON.parse(readFileSync(manifestPath, 'utf8'));
+      for (const schema of PUBLISHED_MANIFEST_SCHEMAS) {
+        const manifest = schema.safeParse(json);
+        if (manifest.success) {
+          intact = manifest.data.patch === latest.patch;
+          break;
+        }
+      }
     }
   } catch {
     intact = false;
@@ -140,7 +176,9 @@ export function exportJson(db: Database.Database, options: ExportOptions = {}): 
     );
   }
   const exportMinGames = config.exportMinGames;
-  const roles = options.roles ?? EXPORT_ROLES;
+  const roles = options.roles ?? [...EXPORT_ROLES, ...MINIMAL_ROLES];
+  const minimalRoles = roles.filter((role) => MINIMAL_ROLES.includes(role));
+  const fullLayoutRoles = roles.filter((role) => !MINIMAL_ROLES.includes(role));
   const maxFileBytes = options.maxFileBytes ?? MAX_FILE_BYTES;
   const now = options.now ?? (() => new Date());
 
@@ -196,13 +234,32 @@ export function exportJson(db: Database.Database, options: ExportOptions = {}): 
      FROM rune_ctx ORDER BY champion_id, my_role, rank_bucket, context_key, context_level`,
   );
 
+  const summonerRows = all<SummonerExportRow>(
+    db,
+    `SELECT champion_id AS championId, my_role AS myRole, rank_bucket AS rankBucket,
+           context_key AS contextKey, context_level AS contextLevel,
+           spell_pair AS spellPair,
+           wins_w AS winsW, games_w AS gamesW, games_w2 AS gamesW2, players AS players
+     FROM summoner_ctx ORDER BY champion_id, my_role, rank_bucket, context_key, context_level`,
+  );
+
+  const starterRows = all<StarterExportRow>(
+    db,
+    `SELECT champion_id AS championId, my_role AS myRole, rank_bucket AS rankBucket,
+           context_key AS contextKey, context_level AS contextLevel,
+           bundle_key AS bundleKey,
+           wins_w AS winsW, games_w AS gamesW, games_w2 AS gamesW2, players AS players
+     FROM starter_ctx ORDER BY champion_id, my_role, rank_bucket, context_key, context_level`,
+  );
+
   const buildRows = all<ItemBuildRow & { decisionKind: string }>(
     db,
     `SELECT champion_id AS championId, my_role AS myRole, slot_idx AS slotIdx,
            time_bucket AS timeBucket, state_bucket AS stateBucket,
            profile_key AS profileKey, lane_key AS laneKey,
            decision_kind AS decisionKind,
-           item_id AS itemId, wins_w AS winsW, games_w AS gamesW, games_w2 AS gamesW2
+           item_id AS itemId, wins_w AS winsW, games_w AS gamesW, games_w2 AS gamesW2,
+           players AS players
      FROM item_build ORDER BY champion_id, my_role, slot_idx, time_bucket, state_bucket, profile_key, lane_key`,
   );
   // Path rows (quest rewards, jungle pet upgrades) export to build-paths/,
@@ -240,15 +297,34 @@ export function exportJson(db: Database.Database, options: ExportOptions = {}): 
     );
   }
 
+  // --- Queue identity (BL-062, D-141, archived Data Policies B3) ---
+  // Aggregates are never filtered by queue_id either, so the manifest labels
+  // the queue the same way `region` labels the platform: the stored queue
+  // when unambiguous, the lowest queue_id when mixed, with a warning.
+  const queueRows = all<{ queueId: number }>(
+    db,
+    `SELECT DISTINCT queue_id AS queueId FROM matches ORDER BY queue_id`,
+  );
+  const firstQueue = queueRows[0];
+  const queueId = firstQueue?.queueId ?? RANKED_SOLO_QUEUE_ID;
+  if (queueRows.length > 1 && firstQueue !== undefined) {
+    warnings.push(
+      `export: database contains ${queueRows.length} queues (` +
+        `${queueRows.map((r) => r.queueId).join(', ')}); labelled as ${queueId}; aggregates combine all queues`,
+    );
+  }
+
   // --- Build file contents (compact JSON for data files; manifest uses null, 2) ---
   const filesToWrite: Array<{ relativePath: string; content: string }> = [];
 
   filesToWrite.push(roleProbFile(roleProbRows, exportMinGames));
   filesToWrite.push(pickRateFile(roleProbRows, exportMinGames));
+  filesToWrite.push(pickRateSamplesFile(roleProbRows, exportMinGames));
 
   for (const role of roles) {
+    filesToWrite.push(buildTableFile(TABLE_SPECS[0], baselineRows, role, exportMinGames));
+    if (minimalRoles.includes(role)) continue;
     filesToWrite.push(
-      buildTableFile(TABLE_SPECS[0], baselineRows, role, exportMinGames),
       buildTableFile(TABLE_SPECS[1], allyPairRows, role, exportMinGames),
       buildTableFile(TABLE_SPECS[2], enemyPairRows, role, exportMinGames),
       buildTableFile(TABLE_SPECS[3], laneVsRows, role, exportMinGames),
@@ -256,7 +332,12 @@ export function exportJson(db: Database.Database, options: ExportOptions = {}): 
     );
   }
 
-  const runeResult = buildRuneFiles(runeRows, roles, exportMinGames);
+  const runeResult = buildRuneFiles(
+    runeRows,
+    fullLayoutRoles,
+    exportMinGames,
+    config.evidenceMinDistinctPlayers,
+  );
   filesToWrite.push(...runeResult.files);
   const skippedRunePages = runeResult.skippedRunePages;
   if (skippedRunePages > 0) {
@@ -265,11 +346,41 @@ export function exportJson(db: Database.Database, options: ExportOptions = {}): 
     );
   }
 
+  const summonerResult = buildSummonerFiles(
+    summonerRows,
+    fullLayoutRoles,
+    exportMinGames,
+    config.evidenceMinDistinctPlayers,
+  );
+  filesToWrite.push(...summonerResult.files);
+  if (summonerResult.skippedSpellPairs > 0) {
+    warnings.push(
+      `export: skipped ${summonerResult.skippedSpellPairs} summoner row(s) with malformed spell_pair`,
+    );
+  }
+
+  const starterResult = buildStarterFiles(
+    starterRows,
+    fullLayoutRoles,
+    exportMinGames,
+    config.evidenceMinDistinctPlayers,
+  );
+  filesToWrite.push(...starterResult.files);
+  if (starterResult.skippedBundles > 0) {
+    warnings.push(
+      `export: skipped ${starterResult.skippedBundles} starter row(s) with malformed bundle_key`,
+    );
+  }
+
   filesToWrite.push(
-    ...buildBuildFiles(itemBuildRows, roles, exportMinGames, { championTags }).files,
-    ...buildBuildFiles(pathBuildRows, roles, exportMinGames, {
+    ...buildBuildFiles(itemBuildRows, fullLayoutRoles, exportMinGames, {
+      championTags,
+      minDistinctPlayers: config.evidenceMinDistinctPlayers,
+    }).files,
+    ...buildBuildFiles(pathBuildRows, fullLayoutRoles, exportMinGames, {
       subdirectory: 'build-paths',
       championTags,
+      minDistinctPlayers: config.evidenceMinDistinctPlayers,
     }).files,
   );
 
@@ -367,7 +478,9 @@ export function exportJson(db: Database.Database, options: ExportOptions = {}): 
       patch: targetPatch,
       generatedAt,
       region,
+      queueId,
       roles,
+      minimalRoles,
       files: written,
     });
     const manifestEntry = writeFile(tempDir, 'manifest.json', JSON.stringify(manifest, null, 2));

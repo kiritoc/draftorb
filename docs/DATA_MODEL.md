@@ -25,6 +25,8 @@ CREATE TABLE participants (
   keystone INTEGER, primary_style INTEGER, sub_style INTEGER,
   perks_json TEXT,            -- full rune selection + shards
   items_json TEXT,            -- final items
+  summoner1_id INTEGER,       -- match-v5 spell1Id (NULL until backfill-summoners, migration 022)
+  summoner2_id INTEGER,       -- match-v5 spell2Id / summoner2Id (NULL until backfill-summoners)
   kills INTEGER, deaths INTEGER, assists INTEGER,
   PRIMARY KEY (match_id, puuid)
 );
@@ -136,6 +138,7 @@ CREATE TABLE profile_games (
   perks_json TEXT,                   -- full rune page + stat shards
   items_json TEXT NOT NULL,          -- final items
   items_ordered_json TEXT,           -- build order from the match timeline; NULL when no timeline was fetched
+  starter_bundle_json TEXT,          -- net starter-window bundle [{itemId,count}] sorted by itemId (migration 023, BL-059); NULL until the timeline pass fills it — '[]' once checked with nothing recorded (backfill-profile-starters, BL-060)
   summoner1_id INTEGER NOT NULL,     -- match-v5 spell1Id
   summoner2_id INTEGER NOT NULL,     -- match-v5 spell2Id
   PRIMARY KEY (profile_id, match_id)
@@ -167,7 +170,9 @@ Rank buckets: every `rank_bucket` column and every exported `bucket` field uses 
 - `lane_vs(my_champion_id, my_role, opp1_id, opp2_id, rank_bucket, wins_w, games_w, games_w2)` (D-021; `opp*_id` = enemy lane-group champions in `laneGroup(my_role).enemies` order — SUPPORT: `[SUPPORT, ADC]`, ADC: `[ADC, SUPPORT]` — and `lane_full.partner_id` = `laneGroup(my_role).allies[0]`; the engine looks rows up in this order, so T-017 must export it; `opp2_id` NULL for 1v1 lane groups). SQLite PRIMARY KEY treats NULLs as distinct; uniqueness is enforced by the unique expression index `idx_lane_vs_unique` (migration 005) on `COALESCE(opp2_id, -1)`, so two rows with the same key and a NULL `opp2_id` conflict (-1 is never a valid champion id).
 - `lane_full(my_champion_id, my_role, partner_id, opp1_id, opp2_id, rank_bucket, wins_w, games_w, games_w2)` (D-021; `partner_id` = ally lane partner, NULL for 1v1 lane groups (TOP, MID, JUNGLE)). Uniqueness is enforced by the unique expression index `idx_lane_full_unique` (migration 005) on `COALESCE(partner_id, -1)` and `COALESCE(opp2_id, -1)`, with the same NULL handling.
 - `rune_ctx(champion_id, my_role, rank_bucket, context_key, context_level, perks_hash, perks_json, wins_w, games_w, games_w2, players)` (`context_key` = D-021 back-off level, SPECS §8.1; `context_level` = back-off hierarchy: lane contexts increment as slots drop (3-slot=1, 2-slot=2, 1-slot=3), damage mix=4, global=5; `rank_bucket` = user rank bucket, weighted by `expertWeight` (games below the bucket excluded, above boosted up to `wMax`, migration 011); experts = in-window `champion_games >= minChampGames` or `mastery_points >= minMasteryPoints`)
-- `item_build(champion_id, my_role, slot_idx, time_bucket, state_bucket, profile_key, lane_key, decision_kind, item_id, wins_w, games_w, games_w2)` (D-022/D-082 Phase B; `decision_kind` = `item` for purchased completed/boots/starter items, `path` for first acquisitions of `quest_reward`/`jungle_path` items — path rows never occupy item slots; `slot_idx` = completed-item index derived by net replay of raw events (undo/sold/destroyed net out), 0 = starting purchases within `starterWindowSeconds`; `time_bucket` = 5-min purchase bucket; `state_bucket` = `ahead|even|behind` — time-normalized z-score vs `item_state_scale` gold sd (`stateBucketMode`, falls back to absolute thresholds without scale); `profile_key` = threat-weighted enemy damage mix `AD|AP|mixed|unknown` computed AT PURCHASE TIME from `kill_events` + `ownedItemsAt` (`unknown` when the match has no kill events); `lane_key` = `lane:` + influence-sorted lane-context slots, empty outside the `lane` phase; exports add `laneArch` = archetype of the most influential slot for backoff)
+- `summoner_ctx(champion_id, my_role, rank_bucket, context_key, context_level, spell_pair, wins_w, games_w, games_w2, players)` (BL-031a, migration 022; same back-off hierarchy and evidence fields as `rune_ctx`; `spell_pair` = unordered normalized `"minId:maxId"` summoner spell pair from `participants.summoner1_id/summoner2_id` — NULL pairs skipped until `etl backfill-summoners` fills them)
+- `starter_ctx(champion_id, my_role, rank_bucket, context_key, context_level, bundle_key, wins_w, games_w, games_w2, players)` (BL-031a, migration 022; aggregates the net starter bundles in `participant_starters` — D-086 bundle half; `champion_id`/`my_role` NULL only on cross-role `global` rows, `context_level` 1 = exact lane `lane:<slots>`, 2 = champion, 3 = role, 4 = global; `bundle_key` = engine `starterBundleKey` output `"itemId:count,..."`)
+- `item_build(champion_id, my_role, slot_idx, time_bucket, state_bucket, profile_key, lane_key, decision_kind, item_id, wins_w, games_w, games_w2, players)` (D-022/D-082 Phase B, D-102, D-106 role quests BL-043b; `decision_kind` = `item` for purchased completed/boots/starter/quest-slot items, `path` for first acquisitions of `quest_reward`/`jungle_path` items — path rows never occupy item slots; `slot_idx` = completed-item index derived by net replay of raw events (undo/sold/destroyed net out), 0 = starting purchases within `starterWindowSeconds`, 1..6 = completed items (boots included except for ADC); `slot_idx = 7` (`ITEM_QUEST_SLOT_IDX`) is the dedicated role-quest slot: ADC `boots`-class purchases (D-106 7th slot, excluded from the ADC completed index) and SUPPORT control-ward purchases (item 3340, `CONTROL_WARD_ITEM_IDS`, SUPPORT role only — other roles' ward buys stay invisible as consumables); MID free tier-3 boots and TOP Teleport quest are unmeasurable from stored data and unmodeled (BL-043a audit, D-145); `time_bucket` = 5-min purchase bucket; `state_bucket` = `ahead|even|behind` — time-normalized z-score vs `item_state_scale` gold sd (`stateBucketMode`, falls back to absolute thresholds without scale); `profile_key` = threat-weighted enemy damage mix `AD|AP|mixed|unknown` computed AT PURCHASE TIME from `kill_events` + `ownedItemsAt` (`unknown` when the match has no kill events); `lane_key` = `lane:` + influence-sorted lane-context slots, empty outside the `lane` phase (quest-slot rows are always `mid` phase, so `lane_key` is always empty for them); `players` = distinct expert puuids behind the row, like `rune_ctx.players`; exports add `laneArch` = archetype of the most influential slot for backoff and `questSlot: true` on contexts with `slotIdx >= 7`)
 
 Adding a role means data only: no schema or code change. Migration 004 (T-011.b) creates these tables.
 
@@ -176,26 +181,30 @@ Adding a role means data only: no schema or code change. Migration 004 (T-011.b)
 Validated by one zod schema family parameterized by role (`packages/shared`, T-002.b). The role is carried by the file path, not by a column in the rows (the SQLite tables keep `my_role`). The web app loads only the roles listed in `manifest.json`. Keep each file < 5 MB gzip.
 
 ```
-manifest.json          // { patch, generatedAt, region, rankBuckets: [the 8 §3 buckets, not 10 tiers], roles: ["SUPPORT"], files[], schemaVersion }
+manifest.json          // { patch, generatedAt, region, queueId, rankBuckets: [the 8 §3 buckets, not 10 tiers], roles: ["SUPPORT", "TOP", "JUNGLE"], files[], schemaVersion }
 champions.json         // id, name, icon, roles
 items.json             // item catalog (from Data Dragon)
 runes.json             // rune tree catalog (from Data Dragon)
 role-prob.json         // Global across roles, independent of manifest.roles: { [championId]: { SUPPORT: 0.92, ... } }. Sparse roles with games only; absent roles are 0. Probabilities sum to 1 (tolerance 1e-6). Gated-in rows use stored `role_prob.prob` and are renormalized per champion; an unknown exported role fails the export with a role-prob.json error.
 pick-rate.json         // Global across roles, independent of manifest.roles (B-026, D-052): { [role]: { [championId]: share } }, share of that role's picks. Computed from `role_prob.games_w` per (champion, role), gated per cell by `n_eff >= exportMinGames`, renormalized per role to sum 1 (tolerance 1e-6, largest share absorbs the residual). Optional for consumers: exports without it keep the roleProb approximation in `blindSafety`.
+pick-rate-samples.json // Global like pick-rate.json (BL-052, D-131): { [role]: { [championId]: n_eff } }, the effective sample (`games_w^2 / games_w2`) of the exact same gated `role_prob` rows behind each share, so the displayed percentage and its `n` always agree. Display-only: never an engine input.
 roles/<ROLE>/baseline.json    // [championId, bucket, wins_w, games_w, games_w2, games] (games = raw match count)
 roles/<ROLE>/ally-pairs.json  // [championId, allyId, otherRole, bucket, wins_w, games_w, games_w2]
 roles/<ROLE>/enemy-pairs.json // [championId, enemyId, otherRole, bucket, wins_w, games_w, games_w2]
 roles/<ROLE>/lane-vs.json     // [championId, opp1Id, opp2Id, bucket, wins_w, games_w, games_w2]
 roles/<ROLE>/lane-full.json   // [championId, partnerId, opp1Id, opp2Id, bucket, wins_w, games_w, games_w2]
 roles/<ROLE>/runes/<championId>.json  // contexts (rankBucket, contextKey, contextLevel) -> top pages
-roles/<ROLE>/builds/<championId>.json // item build stats (decision_kind='item' rows only)
+roles/<ROLE>/summoners/<championId>.json // contexts -> top spell pairs (BL-031a)
+roles/<ROLE>/starters/<championId>.json  // champion contexts -> top starter bundles (BL-031a)
+roles/<ROLE>/starters.json           // role/global fallback starter bundles (BL-031a)
+roles/<ROLE>/builds/<championId>.json // item build stats (decision_kind='item' rows only; role-quest slots marked questSlot, D-106)
 roles/<ROLE>/build-paths/<championId>.json // path decisions (quest rewards, jungle pet upgrades)
 item-classes.json       // generated+override item taxonomy { patch, items: { id: { cls, laneFamily? } } }
 state-scale.json        // { patch, buckets: [{ timeBucket, sampleCount, goldSd }] } for time-normalized state buckets
 patch-meta.json          // patch-catalog state of the last aggregate run (D-055): { patch, patchIndex, currentPatchIndex, patchesMaxIndex, aggregatedAt }; absent until `aggregate` records it
 ```
 
-Every exported row carries `games_w2` so the engine can compute `n_eff` (SPECS §3). Rows, including rune global-context rows, are exported only when `n_eff >= exportMinGames` (default 10), and `exportMinGames <= minGames`. Rune and build `pickShare` values use each context's raw `games_w` total before this gate and are rounded once. Size budget: `lane-*` and `*-pairs` files are the largest; size is `zlib.gzipSync(content).length` vs `MAX_FILE_BYTES` (5 MB gzip); oversize files are returned in `ExportResult.warnings`.
+Every exported row carries `games_w2` so the engine can compute `n_eff` (SPECS §3). Rows, including rune global-context rows, are exported only when `n_eff >= exportMinGames` (default 10), `exportMinGames <= minGames`, and the D-102 evidence rule holds (`players >= evidenceMinDistinctPlayers`; aggregation already capped each player's weight at `evidencePlayerWeightCap`). Rune pages and build items carry `players` (distinct expert players) next to separate `winrate` and `pickShare` fields. Rune and build `pickShare` values use each context's raw `games_w` total of the rows present at export (before the export gates) and are rounded once; rows suppressed at aggregation by `evidenceMinDistinctPlayers` are absent from that total (D-132). Size budget: `lane-*` and `*-pairs` files are the largest; size is `zlib.gzipSync(content).length` vs `MAX_FILE_BYTES` (5 MB gzip); oversize files are returned in `ExportResult.warnings`.
 
 Pair tuple roles are the paired champion's `other_role`, not the row owner's `my_role`. Rune contexts remain separate by `rank_bucket`; each exported context includes that bucket so rank-weighted rune statistics are not combined. Manifest schema version 3 adds `rankBucket` to rune contexts.
 
@@ -205,7 +214,9 @@ The exporter builds in a unique dot-prefixed temp directory, renames any previou
 
 Manual files (committed, hand-written, zod-validated): `data/manual/champion-tags.json`, `data/manual/item-tags.json`, `data/manual/gameplans/*.md`.
 
-`schemaVersion` is bumped once for this role-keyed layout, and again whenever a JSON format changes; the web app checks it and shows a clear error on mismatch. The exporter warns if an explicit patch differs from the latest stored patch or if data spans multiple platforms; `region` labels the manifest and does not filter aggregate data.
+`schemaVersion` is bumped once for this role-keyed layout, and again whenever a JSON format changes; the web app checks it and shows a clear error on mismatch. The exporter warns if an explicit patch differs from the latest stored patch or if data spans multiple platforms; `region` labels the manifest and does not filter aggregate data. `queueId` (schema version 10, BL-062) labels the match queue the same way: it is read from the distinct `matches.queue_id` values (lowest id when mixed, with a warning; 420 = ranked solo/duo when the table is empty) and does not filter aggregate data either. The archived Riot Data Policies require published aggregates to identify their queues (report B3, D-141); before v10 the export carried no queue identity.
+
+Exported roles (D-097, BL-011, BL-024): `SUPPORT`, `TOP` and `JUNGLE` get the full role directory layout above; `ADC`/`MID` are minimal roles and get `roles/<ROLE>/baseline.json` only — champion-level win rate (pick share lives in the global `pick-rate.json` + `pick-rate-samples.json` and is shown on cards for every role, D-131), no pair/lane/rune/build files. `manifest.roles` lists all five roles and `manifest.minimalRoles` (added in schema version 5; the manifest is currently version 10) marks the baseline-only subset, so the UI can tell a minimal export from a missing file. Item build entries gained `players` in schema version 6 (D-102, BL-013a); `pick-rate-samples.json` is new in schema version 7 (D-131, BL-052), which carries both changes; schema version 8 adds the `summoners/` and `starters` files (BL-031a); schema version 9 adds the optional `questSlot: true` marker on build contexts at the dedicated role-quest slot (D-106, BL-043b — v8 manifests stay loadable via the frozen `manifestSchemaV8`); schema version 10 adds `queueId` to the manifest (BL-062 — v9 manifests stay loadable via the frozen `manifestSchemaV9`). `TOP`/`JUNGLE` are 1v1 lane groups, so their `lane-full.json` stays empty. `pnpm etl sample-report [patch]` prints, for every file under `roles/<ROLE>/`, the row count and the min/median/max `n_eff` (`games_w^2 / games_w2`); it reads the published export, so it works on `pnpm etl pull` data too. **UI role enablement rule (D-126):** a role appears selectable only when at least 50 distinct champions have a `baseline.json` row with `n_eff >= minGames` in the DIAMOND bucket; the UI computes this at load time from the downloaded files (BL-050), so a minimal role becomes selectable on the same coverage rule once its baseline export is thick enough.
 
 Core scoring and engine contracts are unchanged (SPECS §14, D-045). The exported JSON format changes described above do not alter `n_eff` thresholds or D-021..D-027 semantics.
 
@@ -245,16 +256,15 @@ profiles/<id>.json                   // one file per configured profile
 
 ```json
 {
-  "schemaVersion": 1,
+  "schemaVersion": 3,
   "id": "kiritoctoc-euw1",
   "riotId": { "gameName": "KiriToc", "tagLine": "Toc", "platform": "EUW1" },
   "label": "KiriToc's picks",
   "syncedAt": 1730000000,
   "gameCount": 412,
   "favorites": {
-    "combined": [23, 143],
-    "recency": [23, 143],
-    "mastery": [999]
+    "SUPPORT": { "combined": [23, 143], "recency": [23, 143], "mastery": [999] },
+    "TOP": { "combined": [98, 999], "recency": [98], "mastery": [999] }
   },
   "games": [
     {
@@ -275,6 +285,10 @@ profiles/<id>.json                   // one file per configured profile
       },
       "items": [2055, 3865],
       "itemsOrdered": [3858, 2055, 3865],
+      "starterItems": [
+        { "itemId": 3340, "count": 1 },
+        { "itemId": 3858, "count": 1 }
+      ],
       "summonerSpells": [4, 7]
     }
   ],
@@ -284,7 +298,7 @@ profiles/<id>.json                   // one file per configured profile
 
 Anonymization rules (D-069, enforced by the exporter and covered by tests): export ONLY champion ids, role, ally ADC and enemy ADC/support champion ids, enemy team champion ids, rune page ids, summoner spell ids, item ids in build order, win/loss and the game day (`createdAtDay` = unix days). NEVER export other players' names, Riot IDs or puuids, and no match ids. The profile owner's own Riot ID appears only in the `riotId`/`label` block — the owner's explicit, documented choice.
 
-Caps: at most the last 180 days and at most `profileMaxGames` (default 500, ETL config) games per profile; `favorites` and all statistics are computed over the exported set. All files are validated by shared zod schemas before writing; the web app validates again on load. `favorites` follows D-074 (top 15 by recency-weighted Support games in the last 90 days union top 5 by mastery). `itemsOrdered` is `null` when the match timeline was not fetched.
+Caps: at most the last 180 days and at most `profileMaxGames` (default 500, ETL config) games per profile; `favorites` and all statistics are computed over the exported set. All files are validated by shared zod schemas before writing; the web app validates again on load. `favorites` follows D-074 per role (BL-057, schema v2): a partial record keyed by role — top 15 by recency-weighted games in that role over the last 90 days union top 5 by mastery points; only roles present in the exported games get an entry, and the mastery top-N is role-agnostic so it joins every role's `combined`. Schema v1 exports (`favorites` as a single SUPPORT-scoped list) are still accepted: readers normalize them to `{ SUPPORT: favorites }`. Schema v2 exports predate per-game starter bundles: readers normalize them to v3 with `starterItems` absent. `itemsOrdered` is `null` when the match timeline was not fetched. `starterItems` (v3, BL-059/D-139) is the net starter-window bundle recorded by `profile-sync`: the same `starterBundleKey` item set the aggregate path stores in `participant_starters`, computed from the same match timeline with undo/sold/destroyed netted within `starterWindowSeconds` (45 s); it is `null` when no timeline was fetched or the window recorded no purchases, and absent in v1/v2 exports — readers treat absent and `null` identically (no recorded bundle). Games stored before migration 023 keep `NULL` until re-synced.
 
 Personalized entries produced by `personalize` (engine output, not stored) may carry an optional baseline win rate and rank bucket used by the badge delta (D-080) — additive optional fields; whether they bump the result schema version is decided by the implementing ticket, as in D-054.
 

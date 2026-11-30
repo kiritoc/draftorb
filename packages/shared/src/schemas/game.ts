@@ -28,7 +28,7 @@ export const gameStateSchema = z
     allies: z.array(playerStateSchema).max(4),
     enemies: z.array(playerStateSchema).max(5),
     goldDiff: z.number().optional(),
-    kills: z.number().int().nonnegative().optional(),
+    kills: z.number().int().optional(),
     towers: z.number().int().nonnegative().optional(),
     dragons: z.number().int().nonnegative().optional(),
   })

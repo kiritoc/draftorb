@@ -212,6 +212,35 @@ describe('mapLcuSessionJson', () => {
     expect(draft?.bans[0]).toBe(100);
   });
 
+  it('maps a session in the captured client shape (B-115)', () => {
+    // Hand-built after public captures: nested action groups, `theirTeam`,
+    // lower-case or upper-case positions. No identifiers from a real capture.
+    const snapshot = mapLcuSessionJson({
+      localPlayerCellId: 0,
+      myTeam: [
+        { cellId: 0, championId: 412, assignedPosition: 'utility' },
+        { cellId: 1, championId: 64, assignedPosition: 'JUNGLE' },
+      ],
+      theirTeam: [
+        { cellId: 5, championId: 91 },
+        { cellId: 6, championId: 202 },
+      ],
+      actions: [
+        [{ type: 'ban', completed: true, championId: 777 }],
+        [
+          { type: 'ban', completed: true, championId: 888 },
+          { type: 'ban', completed: false, championId: 999 },
+        ],
+        [{ type: 'pick', completed: true, championId: 412 }],
+      ],
+    });
+    expect(snapshot).not.toBeNull();
+    expect(snapshot?.bans).toEqual([777, 888]);
+    expect(snapshot?.enemies).toHaveLength(2);
+    expect(snapshot?.userRole).toBe('SUPPORT');
+    expect(snapshot?.allies[0]?.role).toBe('JUNGLE');
+  });
+
   it('returns null for payloads that are not session-shaped', () => {
     for (const bad of [null, 42, 'x', [], { myTeam: 'nope' }, { actions: {} }]) {
       expect(mapLcuSessionJson(bad)).toBeNull();

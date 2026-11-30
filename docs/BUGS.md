@@ -6,6 +6,7 @@ Severity: S1 blocker, S2 major, S3 minor, S4 cosmetic. Status: OPEN, INVESTIGATI
 
 | ID    | Sev | Area           | Title                                                                                                                                                                                                                                                                  | Status | Found by/date              | Ticket  |
 | ----- | --- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | -------------------------- | ------- |
+| B-115 | S2  | desktop        | The LCU session schema did not match the champ-select payload seen in public captures (nested `actions`, `theirTeam`, position letter case), so a real session was expected to fail validation and auto-fill nothing                                                   | FIXED  | review batch/2026-11-30    | TS-18   |
 | B-114 | S2  | engine         | `recommendRunes` ranked pages by shrunk score before the D-102 evidence gate (B-086 was fixed for spells and starters only), so thin pages could push a sufficient page out of the top pages and the setup screen reported insufficient data                           | FIXED  | review batch/2026-11-30    | TS-16   |
 | B-113 | S2  | desktop        | After a role switch the pick screen ranked the new role with the previous role's dataset until the new load finished, with no loading indicator                                                                                                                        | FIXED  | review batch/2026-11-30    | TS-19   |
 | B-112 | S2  | desktop        | A same-patch aggregate refresh was not atomic: an interrupted write left a cache mixing two releases that passed every consistency check                                                                                                                               | FIXED  | review batch/2026-11-30    | TS-20   |
@@ -119,6 +120,15 @@ Review notes that predate the bug log live in [Review history](#review-history) 
 - Fix (commit/ticket): not fixed in the 2026-11-30 review batch (the files are the batch's instructions and are not edited). The owner removes `fable-instructions/` (or formats it) before pushing. Until then the batch gate is "no new failure compared with the baseline": typecheck, lint and tests green, and Prettier warns on these three files only.
 
 ## Fixed
+
+### B-115 — LCU session schema did not match the real champ-select payload — FIXED
+
+- Severity / Area: S2 / desktop (`apps/desktop/ui/src/lcu/lcu-types.ts`, `lcu-map.ts`; D-144 item 6)
+- Steps to reproduce: feed `mapLcuSessionJson` a session shaped like public captures of `GET /lol-champ-select/v1/session`: `actions` as an array of action groups, enemies under `theirTeam`, `assignedPosition` such as `"utility"` or `"top"`.
+- Expected / Actual: expected a snapshot; actual the flat `actions` schema rejected nested groups (every poll -> `lcu-session-invalid`), `theirTeam` was stripped (no enemy ever filled) and lower-case positions mapped to no role.
+- Environment: reproduced with hand-built fixtures (macOS, Node 26). Not verified against a real client: no real capture exists in the repository.
+- Suspected cause: the schema was written against hand-made fixtures.
+- Fix (commit/ticket): `actions` accepts a flat array or an array of groups and is flattened; `theirTeam` is declared and preferred over `enemyTeam`; `POSITION_TO_ROLE` lookups upper-case the position first. Ban rule, local-player strategy and `LcuDraftSnapshot` shape unchanged; no identifier fields declared. D-144 item 6 Update (ACCEPTED, owner 2026-11-30); the `live-client-map.ts` vocabulary comment corrected. Regression tests: `lcu-map.test.ts` "maps a session in the captured client shape (B-115)" and `lcu-client.test.ts` "maps a session with nested action groups to a snapshot (B-115)"; the existing fixtures and the `{ actions: {} }` rejection still pass. Owner follow-up: one real, redacted champ-select capture would turn this tolerant schema into a verified one.
 
 ### B-114 — `recommendRunes` lacked the B-086 evidence-first ordering — FIXED
 

@@ -161,12 +161,13 @@ export function recommend(
     : new Map<Role, readonly BlindOpponent[]>();
 
   // D-088: per-slot pair main effects are candidate-independent, so they are
-  // computed once per draft when the flag is enabled.
+  // computed once per draft when the flag is enabled, over the roleProb
+  // candidates only so the pool never changes score(c) (D-024, B-141).
   const knownSlots = layersOn ? [...allySlots, ...enemySlots] : [];
   const pairEffects =
     layersOn && config.pairMainEffectAdjust
       ? pairMainEffects(
-          candidateSet.candidates,
+          candidateSet.roleCandidates,
           knownSlots,
           allyPairIdx,
           enemyPairIdx,

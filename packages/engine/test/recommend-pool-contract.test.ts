@@ -5,6 +5,7 @@
 
 import { describe, it, expect } from 'vitest';
 import type { BaselineTable, ChampionId, Role } from '@draftorb/shared';
+import { DEFAULT_CONFIG } from '../src/config.js';
 import { recommend } from '../src/recommend.js';
 import {
   BOT_ROLE_PROB,
@@ -148,51 +149,59 @@ describe('recommend: pool invariance property (D-024)', () => {
     };
   }
 
-  it('scores, reasons and relative order never change with any pool (100 seeded drafts)', () => {
-    const champions: ChampionId[] = [1, 2, 3, 4, 5, 6, 10, 200, 201];
-    const roleProb = asRoleProb({
-      '1': { SUPPORT: 1 },
-      '2': { SUPPORT: 1 },
-      '3': { SUPPORT: 0.5, MID: 0.5 },
-      '4': { TOP: 1 },
-      '5': { SUPPORT: 1 },
-      '6': { JUNGLE: 1 },
-      '10': { ADC: 1 },
-      '200': { SUPPORT: 1 },
-      '201': { ADC: 1 },
-    });
-    for (let seed = 1; seed <= 100; seed++) {
-      const rnd = lcg(seed);
-      const baselines: BaselineTable = champions.map((c) => [
-        c,
-        'DIAMOND',
-        20 + Math.floor(rnd() * 20),
-        50,
-        0.1,
-        50,
-      ]);
-      const enemyPairs = makeEnemyPairs(
-        [1, 2, 3, 4, 5].map((c) => ({
-          championId: c,
-          enemyId: 200,
-          role: 'SUPPORT' as Role,
-          ...HIGH_GAMES,
-          winsW: 10 + Math.floor(rnd() * 30),
-        })),
-      );
-      const data = makeData({ champions, baselines, roleProb, enemyPairs });
-      const enemies = rnd() < 0.5 ? [{ championId: 200, role: 'SUPPORT' as Role }] : [];
-      const blindPick = rnd() < 0.5;
-      const pool = [1, 2, 3, 4, 5, 6, 999].filter(() => rnd() < 0.5);
-      const base = recommend(makeInput({ enemies, blindPick }), data).recommendations;
-      const pooled = recommend(makeInput({ enemies, blindPick, pool }), data).recommendations;
-      for (const rec of base) {
-        const other = pooled.find((r) => r.championId === rec.championId);
-        expect(other?.score).toBe(rec.score);
-        expect(other?.reasons).toEqual(rec.reasons);
+  it.each([false, true])(
+    'scores, reasons and relative order never change with any pool (100 seeded drafts, pairMainEffectAdjust %s)',
+    (pairMainEffectAdjust) => {
+      const config = { ...DEFAULT_CONFIG, pairMainEffectAdjust };
+      const champions: ChampionId[] = [1, 2, 3, 4, 5, 6, 10, 200, 201];
+      const roleProb = asRoleProb({
+        '1': { SUPPORT: 1 },
+        '2': { SUPPORT: 1 },
+        '3': { SUPPORT: 0.5, MID: 0.5 },
+        '4': { TOP: 1 },
+        '5': { SUPPORT: 1 },
+        '6': { JUNGLE: 1 },
+        '10': { ADC: 1 },
+        '200': { SUPPORT: 1 },
+        '201': { ADC: 1 },
+      });
+      for (let seed = 1; seed <= 100; seed++) {
+        const rnd = lcg(seed);
+        const baselines: BaselineTable = champions.map((c) => [
+          c,
+          'DIAMOND',
+          20 + Math.floor(rnd() * 20),
+          50,
+          0.1,
+          50,
+        ]);
+        const enemyPairs = makeEnemyPairs(
+          [1, 2, 3, 4, 5].map((c) => ({
+            championId: c,
+            enemyId: 200,
+            role: 'SUPPORT' as Role,
+            ...HIGH_GAMES,
+            winsW: 10 + Math.floor(rnd() * 30),
+          })),
+        );
+        const data = makeData({ champions, baselines, roleProb, enemyPairs });
+        const enemies = rnd() < 0.5 ? [{ championId: 200, role: 'SUPPORT' as Role }] : [];
+        const blindPick = rnd() < 0.5;
+        const pool = [1, 2, 3, 4, 5, 6, 999].filter(() => rnd() < 0.5);
+        const base = recommend(makeInput({ enemies, blindPick }), data, config).recommendations;
+        const pooled = recommend(
+          makeInput({ enemies, blindPick, pool }),
+          data,
+          config,
+        ).recommendations;
+        for (const rec of base) {
+          const other = pooled.find((r) => r.championId === rec.championId);
+          expect(other?.score).toBe(rec.score);
+          expect(other?.reasons).toEqual(rec.reasons);
+        }
+        const baseIds = ids(base);
+        expect(ids(pooled).filter((id) => baseIds.includes(id))).toEqual(baseIds);
       }
-      const baseIds = ids(base);
-      expect(ids(pooled).filter((id) => baseIds.includes(id))).toEqual(baseIds);
-    }
-  });
+    },
+  );
 });

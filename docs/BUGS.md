@@ -6,6 +6,7 @@ Severity: S1 blocker, S2 major, S3 minor, S4 cosmetic. Status: OPEN, INVESTIGATI
 
 | ID    | Sev | Area           | Title                                                                                                                                                                                                                                                                  | Status | Found by/date              | Ticket  |
 | ----- | --- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | -------------------------- | ------- |
+| B-141 | S3  | engine         | With `pairMainEffectAdjust` on, pair main effects were averaged over a candidate set that includes pool-only champions, so the pool changed `score(c)` and reasons (D-024)                                                                                             | FIXED  | review batch/2026-11-30    | TS-36   |
 | B-140 | S4  | engine         | `recommendItems` said "won more often" for every data pick including negative-score picks and avoid entries, returned every non-picked item when `avoidItems` was 0, and documented complete lists                                                                     | FIXED  | review batch/2026-11-30    | TS-51   |
 | B-139 | S3  | engine         | Item `pickShare` at back-off levels that merge several contexts was a capped sum of per-context shares, so common items reported 100 %                                                                                                                                 | FIXED  | review batch/2026-11-30    | TS-37   |
 | B-138 | S3  | engine         | The item recommender's `slotIdx` was one lower than the ETL `slot_idx`, so every completed-item lookup read the previous slot and starters were offered at any game time                                                                                               | FIXED  | review batch/2026-11-30    | TS-35   |
@@ -146,6 +147,15 @@ Review notes that predate the bug log live in [Review history](#review-history) 
 - Fix (commit/ticket): not fixed in the 2026-11-30 review batch (the files are the batch's instructions and are not edited). The owner removes `fable-instructions/` (or formats it) before pushing. Until then the batch gate is "no new failure compared with the baseline": typecheck, lint and tests green, and Prettier warns on these three files only.
 
 ## Fixed
+
+### B-141 — pairMainEffectAdjust let the pool change score(c) — FIXED
+
+- Severity / Area: S3 / engine (`recommend.ts` `recommend`, `recommend-pool.ts` `buildCandidateSet`)
+- Steps to reproduce: `pairMainEffectAdjust: true`, one known enemy with pair rows, add an off-role champion with a pair row to the pool.
+- Expected / Actual: expected identical scores with and without the pool (D-024); actual every candidate's score and `deltaPp` moved.
+- Environment: seeded property test (macOS, Node 26). Latent: the flag is PROPOSED and off by default (D-088); only the backtest enables it, without a pool.
+- Suspected cause: `pairMainEffects` received `candidateSet.candidates`, which includes pool champions.
+- Fix (commit/ticket): `CandidateSet.roleCandidates` holds the roleProb-threshold set before pool ids are added; `recommend` averages main effects over it. D-088 Update names that set. No golden change (flag off in every golden). Regression test: `recommend-pool-contract.test.ts` seeded invariance property now runs with `pairMainEffectAdjust` false and true.
 
 ### B-140 — recommendItems: false reason, avoidItems 0 returned everything, wrong docs — FIXED
 

@@ -1064,6 +1064,8 @@ dependent through the opponent distribution). Update:
 `packages/engine/src/{config,recommend,recommend-terms}.ts`, tests in
 `recommend-terms.test.ts` / `recommend-pairs.test.ts`.
 
+Update (2026-11-30, B-141): "the candidate set" above means the roleProb-threshold candidates only (`CandidateSet.roleCandidates`), before pool champions are added. Averaging over pool-only champions let the pool change `score(c)` and reasons, which breaks the accepted D-024 invariant. Without a pool the two sets are identical, so the D-023 backtest is unaffected.
+
 ### D-089 — Personalization blend in log-odds space (`blendMode`) — ACCEPTED (owner, 2026-11-27), implemented by BL-033
 
 Review finding F5: `personalizedScore = (1-trust)*metaNorm + trust*p` mixed

@@ -86,3 +86,18 @@ describe('unreadable settings file (B-175)', () => {
     expect(invokeCommand).toHaveBeenCalledWith('save_app_file', expect.anything());
   });
 });
+
+describe('undecodable settings file (B-175 review)', () => {
+  beforeEach(() => invokeCommand.mockReset());
+
+  it('resets like corrupt content and keeps saves allowed', async () => {
+    invokeCommand.mockRejectedValueOnce(
+      'invalid content: cannot read settings.json: stream did not contain valid UTF-8',
+    );
+    const loaded = await loadSettings();
+    expect(loaded).toEqual({ settings: DEFAULT_SETTINGS, notice: strings.settingsReset });
+    invokeCommand.mockResolvedValueOnce(undefined);
+    await persistThemeChoice('dark', loaded.settings);
+    expect(invokeCommand).toHaveBeenCalledWith('save_app_file', expect.anything());
+  });
+});

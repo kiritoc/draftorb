@@ -67,7 +67,12 @@ export async function loadSettings(): Promise<ParsedSettings> {
       : memorySettings;
     settingsUnreadable = false;
     return parseSettings(raw);
-  } catch {
+  } catch (error) {
+    // Undecodable bytes are corrupt content: reset, saves stay allowed.
+    if (isInvalidContentError(error)) {
+      settingsUnreadable = false;
+      return parseSettings('{');
+    }
     settingsUnreadable = true;
     return {
       settings: { ...DEFAULT_SETTINGS },
@@ -75,6 +80,14 @@ export async function loadSettings(): Promise<ParsedSettings> {
       unreadable: true,
     };
   }
+}
+
+/**
+ * True for the shell's "file read but not UTF-8" error (`app_files.rs`
+ * `INVALID_CONTENT_PREFIX`): corrupt content, not a transient read failure.
+ */
+export function isInvalidContentError(error: unknown): boolean {
+  return typeof error === 'string' && error.startsWith('invalid content: ');
 }
 
 /** Persists an explicit theme choice and returns the stored settings. */

@@ -59,6 +59,31 @@ describe('unreadable pool file (B-175)', () => {
   });
 });
 
+describe('pool save guard ownership (B-175 review)', () => {
+  beforeEach(() => invokeCommand.mockReset());
+
+  it('a probe read never lifts the guard set by the editor read', async () => {
+    invokeCommand.mockRejectedValueOnce('locked by another process');
+    expect((await loadPool()).unreadable).toBe(true);
+    invokeCommand.mockResolvedValueOnce('');
+    expect(await loadPool({ probe: true })).toEqual({ pool: emptyPool() });
+    await expect(savePool(emptyPool())).rejects.toThrow();
+    expect(invokeCommand).not.toHaveBeenCalledWith('save_app_file', expect.anything());
+  });
+
+  it('treats undecodable content as corrupt, not unreadable: saves stay allowed', async () => {
+    invokeCommand.mockRejectedValueOnce(
+      'invalid content: cannot read pool.json: stream did not contain valid UTF-8',
+    );
+    const loaded = await loadPool();
+    expect(loaded.unreadable).toBeUndefined();
+    expect(loaded.notice).toBe(strings.poolReset);
+    invokeCommand.mockResolvedValueOnce(undefined);
+    await savePool(emptyPool());
+    expect(invokeCommand).toHaveBeenCalledWith('save_app_file', expect.anything());
+  });
+});
+
 describe('repo pool', () => {
   beforeEach(() => invokeCommand.mockReset());
   const pool = setChampionRoles(emptyPool(), 7, ['TOP']).pool;

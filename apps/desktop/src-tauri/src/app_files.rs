@@ -15,13 +15,22 @@ fn check_name(name: &str) -> Result<(), String> {
     }
 }
 
+/// Error prefix for a file that was read but is not valid UTF-8: corrupt
+/// content, not a read failure, so the frontend resets it instead of
+/// blocking saves (B-175 review).
+pub const INVALID_CONTENT_PREFIX: &str = "invalid content: ";
+
 /// Returns the file content; `""` when the file does not exist; `Err` when it
-/// exists but cannot be read (the frontend then shows its "reset" notice).
+/// exists but cannot be read, or (prefixed with `INVALID_CONTENT_PREFIX`) when
+/// its bytes are not UTF-8.
 pub fn load_from(dir: &Path, name: &str) -> Result<String, String> {
     check_name(name)?;
     match fs::read_to_string(dir.join(name)) {
         Ok(text) => Ok(text),
         Err(e) if e.kind() == ErrorKind::NotFound => Ok(String::new()),
+        Err(e) if e.kind() == ErrorKind::InvalidData => {
+            Err(format!("{INVALID_CONTENT_PREFIX}cannot read {name}: {e}"))
+        }
         Err(e) => Err(format!("cannot read {name}: {e}")),
     }
 }
@@ -84,7 +93,8 @@ mod tests {
         let dir = temp_dir("non-utf8");
         fs::create_dir_all(&dir).unwrap();
         fs::write(dir.join("settings.json"), [0xff, 0xfe]).unwrap();
-        assert!(load_from(&dir, "settings.json").is_err());
+        let err = load_from(&dir, "settings.json").unwrap_err();
+        assert!(err.starts_with(INVALID_CONTENT_PREFIX), "{err}");
         let _ = fs::remove_dir_all(&dir);
     }
 

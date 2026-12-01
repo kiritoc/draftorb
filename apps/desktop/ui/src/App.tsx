@@ -107,7 +107,8 @@ export function App() {
   const repoFolder = settings?.repoFolder;
   const settingsLoaded = settings !== null;
   const refreshPoolSync = useCallback(async () => {
-    const program = await loadPool();
+    // Probe read: the pick screen's own load owns the pool save guard (B-175).
+    const program = await loadPool({ probe: true });
     const repo = repoFolder === undefined ? null : await readRepoPool(repoFolder);
     setPoolNotice(program.notice);
     setPoolSync(poolSyncStatus(program.pool, repo));

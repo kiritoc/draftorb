@@ -6,6 +6,7 @@ Severity: S1 blocker, S2 major, S3 minor, S4 cosmetic. Status: OPEN, INVESTIGATI
 
 | ID    | Sev | Area           | Title                                                                                                                                                                                                                                                                  | Status | Found by/date              | Ticket  |
 | ----- | --- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | -------------------------- | ------- |
+| B-147 | S3  | desktop        | Escape in the champion picker inside the pool editor also closed the whole editor, discarding unsaved edits                                                                                                                                                            | FIXED  | review batch/2026-11-30    | TS-44   |
 | B-146 | S3  | desktop        | The pick screen rendered two `PoolEditor` instances at different tree positions, so unsaved pool edits (and the dropped-champions notice) were lost when the screen switched from loading/error/no-role to ready                                                       | FIXED  | review batch/2026-11-30    | TS-43   |
 | B-145 | S3  | desktop        | Rune and rune-tree icons used the versioned Data Dragon path, which returns 403, so every icon on the setup screen fell back to an initial letter                                                                                                                      | FIXED  | review batch/2026-11-30    | TS-42   |
 | B-144 | S4  | desktop        | The Live Client poller forked a second timer chain when `stop()` then `start()` ran during an in-flight poll, exceeding `intervalMs` and undercutting the D-147 backoff                                                                                                | FIXED  | review batch/2026-11-30    | TS-41   |
@@ -152,6 +153,15 @@ Review notes that predate the bug log live in [Review history](#review-history) 
 - Fix (commit/ticket): not fixed in the 2026-11-30 review batch (the files are the batch's instructions and are not edited). The owner removes `fable-instructions/` (or formats it) before pushing. Until then the batch gate is "no new failure compared with the baseline": typecheck, lint and tests green, and Prettier warns on these three files only.
 
 ## Fixed
+
+### B-147 — Escape in the pool editor's champion picker closed the whole editor — FIXED
+
+- Severity / Area: S3 / desktop (`components/ChampionPicker.tsx` keydown listener, `components/PoolEditor.tsx` `handleCancel`)
+- Steps to reproduce: in Edit pool, add champions, open the add-form champion picker, press Escape to dismiss the list.
+- Expected / Actual: expected only the list to close; actual the modal `<dialog>` also received its native `cancel` for the same key press, `handleCancel` closed the editor and the next open reset the working copy.
+- Environment: code path read; unit test of the extracted handler (macOS, Node 26). WebView2 dialog cancel behaviour not run.
+- Suspected cause: the picker's document `keydown` listener never called `preventDefault()`.
+- Fix (commit/ticket): exported `closePickerOnEscape(event, close)` cancels Escape and closes the list; the listener (only registered while the list is open) uses it, so Escape with a closed list still closes the editor. No dirty-check added to `PoolEditor`. Regression test: `components/champion-picker.test.ts`.
 
 ### B-146 — Two PoolEditor instances lost unsaved edits on a pick-screen branch switch — FIXED
 

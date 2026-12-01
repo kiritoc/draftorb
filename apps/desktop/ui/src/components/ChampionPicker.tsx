@@ -39,6 +39,21 @@ interface PickerOption {
   readonly id: ChampionId | null;
 }
 
+/**
+ * Escape while the list is open closes only the list (B-147): the key press
+ * is cancelled so a surrounding modal `<dialog>` (the pool editor) does not
+ * also get a close request. Escape with the list closed still reaches it.
+ */
+export function closePickerOnEscape(
+  event: Pick<KeyboardEvent, 'key' | 'preventDefault'>,
+  close: () => void,
+): boolean {
+  if (event.key !== 'Escape') return false;
+  event.preventDefault();
+  close();
+  return true;
+}
+
 export function ChampionPicker({
   value,
   onChange,
@@ -66,11 +81,11 @@ export function ChampionPicker({
       }
     };
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
+      closePickerOnEscape(event, () => {
         setOpen(false);
         setQuery('');
         buttonRef.current?.focus();
-      }
+      });
     };
     document.addEventListener('pointerdown', onPointerDown);
     document.addEventListener('keydown', onKeyDown);

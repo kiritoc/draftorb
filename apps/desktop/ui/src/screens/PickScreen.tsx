@@ -60,6 +60,7 @@ import type { LcuPollState } from '../lcu/lcu-client';
 import { createLcuPoller } from '../lcu/lcu-poller';
 import { describeLcuStatus } from '../lcu/lcu-status';
 import { PickRecommendations } from '../components/PickRecommendations';
+import { PickScreenFrame } from '../components/PickScreenFrame';
 import { PoolEditor } from '../components/PoolEditor';
 import { strings } from '../strings';
 
@@ -542,206 +543,225 @@ export function PickScreen({
     return dropped;
   };
 
+  // B-146: the only PoolEditor; PickScreenFrame keeps its tree position the
+  // same in every branch so a load finishing never discards unsaved edits.
+  const poolEditor = (
+    <PoolEditor
+      open={poolEditorOpen}
+      onClose={() => setPoolEditorOpen(false)}
+      pool={poolConfig}
+      champions={champions}
+      iconVersion={iconVersion}
+      repoFolder={repoFolder}
+      onSave={async (next) => {
+        setPoolDropped(await persistPool(next));
+      }}
+      onPoolChanged={onPoolChanged}
+    />
+  );
+
   if (noEligibleRole || loadError !== null || pickData === null) {
     return (
-      <div className="space-y-4">
-        {noEligibleRole ? (
-          <p role="status" className="text-slate-600 dark:text-slate-300">
-            {strings.noEligibleRole}
-          </p>
-        ) : loadError !== null ? (
-          <p className="text-red-600 dark:text-red-400">{strings.loadFailed(loadError)}</p>
-        ) : (
-          <p className="text-slate-500 dark:text-slate-400">{strings.loading}</p>
-        )}
-        <button
-          type="button"
-          onClick={() => setPoolEditorOpen(true)}
-          className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm text-slate-700 hover:bg-slate-100 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-700"
-        >
-          {strings.editPool}
-        </button>
-        <PoolEditor
-          open={poolEditorOpen}
-          onClose={() => setPoolEditorOpen(false)}
-          pool={poolConfig}
-          champions={champions}
-          iconVersion={iconVersion}
-          repoFolder={repoFolder}
-          onSave={async (next) => {
-            setPoolDropped(await persistPool(next));
-          }}
-          onPoolChanged={onPoolChanged}
-        />
-        {poolDropped.length > 0 && (
-          <p
-            role="status"
-            className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-500/40 dark:bg-amber-900/30 dark:text-amber-200"
-          >
-            {strings.poolDroppedNotice}{' '}
-            {poolDropped.map((id) => championName(champions, id)).join(', ')}
-          </p>
-        )}
-      </div>
+      <PickScreenFrame
+        ready={false}
+        editor={poolEditor}
+        notice={
+          poolDropped.length > 0 && (
+            <p
+              role="status"
+              className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-500/40 dark:bg-amber-900/30 dark:text-amber-200"
+            >
+              {strings.poolDroppedNotice}{' '}
+              {poolDropped.map((id) => championName(champions, id)).join(', ')}
+            </p>
+          )
+        }
+        body={
+          <>
+            {noEligibleRole ? (
+              <p role="status" className="text-slate-600 dark:text-slate-300">
+                {strings.noEligibleRole}
+              </p>
+            ) : loadError !== null ? (
+              <p className="text-red-600 dark:text-red-400">{strings.loadFailed(loadError)}</p>
+            ) : (
+              <p className="text-slate-500 dark:text-slate-400">{strings.loading}</p>
+            )}
+            <button
+              type="button"
+              onClick={() => setPoolEditorOpen(true)}
+              className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm text-slate-700 hover:bg-slate-100 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-700"
+            >
+              {strings.editPool}
+            </button>
+          </>
+        }
+      />
     );
   }
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center gap-4">
-        <label className="flex items-center gap-2 text-sm text-slate-600 dark:text-slate-300">
-          {strings.rankLabel}
-          <select
-            value={userRank}
-            onChange={(event) => setUserRank(event.target.value as Rank)}
-            className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-slate-800 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200"
-          >
-            {rankSchema.options.map((rank) => (
-              <option key={rank} value={rank}>
-                {rank}
-              </option>
-            ))}
-          </select>
-        </label>
-        <button
-          type="button"
-          onClick={() => setPoolEditorOpen(true)}
-          className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm text-slate-700 hover:bg-slate-100 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-700"
-        >
-          {strings.editPool}
-        </button>
-      </div>
-
-      {pickData.minimal && (
-        <p className="text-xs text-slate-500 dark:text-slate-400">{strings.pickMinimalNote}</p>
-      )}
-
-      {recommendError !== null && (
-        <p className="text-sm text-red-600 dark:text-red-400">
-          {strings.loadFailed(recommendError)}
-        </p>
-      )}
-
-      <DraftEntryBar
-        champions={champions}
-        iconVersion={iconVersion}
-        targets={entryTargets}
-        activeIndex={activeIndex}
-        onActiveIndex={setActiveIndex}
-        bans={bans}
-        excludedIds={blockedChampionIds}
-        activeRole={roleEditable ? activeSlot?.role : undefined}
-        roleEditable={roleEditable}
-        onPick={applyEntryPick}
-        onSetRole={applyEntryRole}
-        onAddBan={(championId) => {
-          const next = addBan(draftFieldsRef.current.bans, championId, usedChampionIds);
-          if (next !== null) commitDraft({ bans: next });
-        }}
-        onRemoveBan={(championId) => {
-          commitDraft({ bans: removeBan(draftFieldsRef.current.bans, championId) });
-          applyLcuAuto(markLcuBanRemoved(lcuAutoRef.current, championId));
-        }}
-        autoBanIds={autoBanIds}
-      />
-
-      <LcuStatusBar
-        status={lcuStatus}
-        detectedRole={lcuDetectedRole}
-        currentRole={role}
-        onUseRole={onRoleChange}
-        autoActive={hasLcuAutoFields(lcuAuto)}
-        confirmed={lcuAuto.confirmed}
-        onConfirm={() => applyLcuAuto(confirmLcuAutoFill())}
-        onResume={() => applyLcuAuto(resumeLcuAutoFill(lcuAutoRef.current))}
-      />
-
-      <div className="grid gap-6 lg:grid-cols-2">
-        <section className="space-y-4">
-          <h2 className="text-sm font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-            {strings.yourTeam}
-          </h2>
-          <div className="grid grid-cols-2 gap-4">
-            <DraftSlot
-              label={strings.userSlot}
-              slot={user}
-              onChange={(next, aspect) => {
-                commitDraft({ user: next });
-                markSlotManual(lcuSlotKey('user'), aspect);
-              }}
-              champions={championsForSlot(champions, blockedChampionIds, user.championId)}
-              showRole={false}
-              autoFields={lcuSlotAutoFlags(lcuAuto, lcuSlotKey('user'))}
-              iconVersion={iconVersion}
-            />
-            {allies.map((slot, index) => (
-              <DraftSlot
-                key={`ally-${index}`}
-                label={strings.allySlot(index + 1)}
-                slot={slot}
-                onChange={(next, aspect) => {
-                  commitDraft({
-                    allies: draftFieldsRef.current.allies.map((s, i) => (i === index ? next : s)),
-                  });
-                  markSlotManual(lcuSlotKey('ally', index), aspect);
-                }}
-                champions={championsForSlot(champions, blockedChampionIds, slot.championId)}
-                autoFields={lcuSlotAutoFlags(lcuAuto, lcuSlotKey('ally', index))}
-                iconVersion={iconVersion}
-              />
-            ))}
+    <PickScreenFrame
+      ready
+      editor={poolEditor}
+      body={
+        <>
+          <div className="flex flex-wrap items-center gap-4">
+            <label className="flex items-center gap-2 text-sm text-slate-600 dark:text-slate-300">
+              {strings.rankLabel}
+              <select
+                value={userRank}
+                onChange={(event) => setUserRank(event.target.value as Rank)}
+                className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-slate-800 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200"
+              >
+                {rankSchema.options.map((rank) => (
+                  <option key={rank} value={rank}>
+                    {rank}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button
+              type="button"
+              onClick={() => setPoolEditorOpen(true)}
+              className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm text-slate-700 hover:bg-slate-100 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-700"
+            >
+              {strings.editPool}
+            </button>
           </div>
-        </section>
 
-        <section className="space-y-4">
-          <h2 className="text-sm font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-            {strings.enemyTeam}
-          </h2>
-          <div className="grid grid-cols-2 gap-4">
-            {enemies.map((slot, index) => (
-              <DraftSlot
-                key={`enemy-${index}`}
-                label={strings.enemySlot(index + 1)}
-                slot={slot}
-                onChange={(next, aspect) => {
-                  commitDraft({
-                    enemies: draftFieldsRef.current.enemies.map((s, i) => (i === index ? next : s)),
-                  });
-                  markSlotManual(lcuSlotKey('enemy', index), aspect);
-                }}
-                champions={championsForSlot(champions, blockedChampionIds, slot.championId)}
-                roleView={enemyViews[index] ?? null}
-                autoFields={lcuSlotAutoFlags(lcuAuto, lcuSlotKey('enemy', index))}
-                iconVersion={iconVersion}
-              />
-            ))}
+          {pickData.minimal && (
+            <p className="text-xs text-slate-500 dark:text-slate-400">{strings.pickMinimalNote}</p>
+          )}
+
+          {recommendError !== null && (
+            <p className="text-sm text-red-600 dark:text-red-400">
+              {strings.loadFailed(recommendError)}
+            </p>
+          )}
+
+          <DraftEntryBar
+            champions={champions}
+            iconVersion={iconVersion}
+            targets={entryTargets}
+            activeIndex={activeIndex}
+            onActiveIndex={setActiveIndex}
+            bans={bans}
+            excludedIds={blockedChampionIds}
+            activeRole={roleEditable ? activeSlot?.role : undefined}
+            roleEditable={roleEditable}
+            onPick={applyEntryPick}
+            onSetRole={applyEntryRole}
+            onAddBan={(championId) => {
+              const next = addBan(draftFieldsRef.current.bans, championId, usedChampionIds);
+              if (next !== null) commitDraft({ bans: next });
+            }}
+            onRemoveBan={(championId) => {
+              commitDraft({ bans: removeBan(draftFieldsRef.current.bans, championId) });
+              applyLcuAuto(markLcuBanRemoved(lcuAutoRef.current, championId));
+            }}
+            autoBanIds={autoBanIds}
+          />
+
+          <LcuStatusBar
+            status={lcuStatus}
+            detectedRole={lcuDetectedRole}
+            currentRole={role}
+            onUseRole={onRoleChange}
+            autoActive={hasLcuAutoFields(lcuAuto)}
+            confirmed={lcuAuto.confirmed}
+            onConfirm={() => applyLcuAuto(confirmLcuAutoFill())}
+            onResume={() => applyLcuAuto(resumeLcuAutoFill(lcuAutoRef.current))}
+          />
+
+          <div className="grid gap-6 lg:grid-cols-2">
+            <section className="space-y-4">
+              <h2 className="text-sm font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                {strings.yourTeam}
+              </h2>
+              <div className="grid grid-cols-2 gap-4">
+                <DraftSlot
+                  label={strings.userSlot}
+                  slot={user}
+                  onChange={(next, aspect) => {
+                    commitDraft({ user: next });
+                    markSlotManual(lcuSlotKey('user'), aspect);
+                  }}
+                  champions={championsForSlot(champions, blockedChampionIds, user.championId)}
+                  showRole={false}
+                  autoFields={lcuSlotAutoFlags(lcuAuto, lcuSlotKey('user'))}
+                  iconVersion={iconVersion}
+                />
+                {allies.map((slot, index) => (
+                  <DraftSlot
+                    key={`ally-${index}`}
+                    label={strings.allySlot(index + 1)}
+                    slot={slot}
+                    onChange={(next, aspect) => {
+                      commitDraft({
+                        allies: draftFieldsRef.current.allies.map((s, i) =>
+                          i === index ? next : s,
+                        ),
+                      });
+                      markSlotManual(lcuSlotKey('ally', index), aspect);
+                    }}
+                    champions={championsForSlot(champions, blockedChampionIds, slot.championId)}
+                    autoFields={lcuSlotAutoFlags(lcuAuto, lcuSlotKey('ally', index))}
+                    iconVersion={iconVersion}
+                  />
+                ))}
+              </div>
+            </section>
+
+            <section className="space-y-4">
+              <h2 className="text-sm font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                {strings.enemyTeam}
+              </h2>
+              <div className="grid grid-cols-2 gap-4">
+                {enemies.map((slot, index) => (
+                  <DraftSlot
+                    key={`enemy-${index}`}
+                    label={strings.enemySlot(index + 1)}
+                    slot={slot}
+                    onChange={(next, aspect) => {
+                      commitDraft({
+                        enemies: draftFieldsRef.current.enemies.map((s, i) =>
+                          i === index ? next : s,
+                        ),
+                      });
+                      markSlotManual(lcuSlotKey('enemy', index), aspect);
+                    }}
+                    champions={championsForSlot(champions, blockedChampionIds, slot.championId)}
+                    roleView={enemyViews[index] ?? null}
+                    autoFields={lcuSlotAutoFlags(lcuAuto, lcuSlotKey('enemy', index))}
+                    iconVersion={iconVersion}
+                  />
+                ))}
+              </div>
+            </section>
           </div>
-        </section>
-      </div>
 
-      <PickRecommendations
-        role={role}
-        poolIds={poolIds}
-        poolConfig={poolConfig}
-        champions={champions}
-        iconVersion={iconVersion}
-        profileLoad={profileLoad}
-        baselineIndex={baselineIndex}
-        rankBucket={rankBucket}
-        pickRate={pickData.data.pickRate}
-        pickRateSamples={pickData.pickRateSamples}
-        userChampionId={user.championId}
-        recommendations={recommendations}
-        poolRecommendations={poolRecommendations}
-        poolUnavailable={poolUnavailable}
-        insufficientData={insufficientData}
-        resetKey={draftInput}
-        repoFolder={repoFolder}
-        onSavePool={persistPool}
-        editorOpen={poolEditorOpen}
-        onEditorOpenChange={setPoolEditorOpen}
-        onPoolChanged={onPoolChanged}
-      />
-    </div>
+          <PickRecommendations
+            role={role}
+            poolIds={poolIds}
+            champions={champions}
+            iconVersion={iconVersion}
+            profileLoad={profileLoad}
+            baselineIndex={baselineIndex}
+            rankBucket={rankBucket}
+            pickRate={pickData.data.pickRate}
+            pickRateSamples={pickData.pickRateSamples}
+            userChampionId={user.championId}
+            recommendations={recommendations}
+            poolRecommendations={poolRecommendations}
+            poolUnavailable={poolUnavailable}
+            insufficientData={insufficientData}
+            resetKey={draftInput}
+            poolDropped={poolDropped}
+            onEditorOpenChange={setPoolEditorOpen}
+          />
+        </>
+      }
+    />
   );
 }

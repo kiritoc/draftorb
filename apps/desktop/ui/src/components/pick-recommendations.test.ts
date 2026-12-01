@@ -9,8 +9,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 
-import type { Champion, PoolConfig, Recommendation } from '@draftorb/shared';
-import { emptyPool, setChampionRoles } from '../pool/pool-model';
+import type { Champion, Recommendation } from '@draftorb/shared';
 import { PickRecommendations, type PickRecommendationsProps } from './PickRecommendations';
 
 const champions: Champion[] = [
@@ -31,7 +30,6 @@ const rec = (championId: number, rank: number, poolRank?: number): Recommendatio
 const base: PickRecommendationsProps = {
   role: 'SUPPORT',
   poolIds: [],
-  poolConfig: emptyPool(),
   champions,
   profileLoad: { kind: 'none', reason: 'noFolder' },
   userChampionId: null,
@@ -40,8 +38,7 @@ const base: PickRecommendationsProps = {
   poolUnavailable: [],
   insufficientData: [],
   resetKey: 'draft',
-  onSavePool: async () => [],
-  editorOpen: false,
+  poolDropped: [],
   onEditorOpenChange: () => {},
 };
 
@@ -58,10 +55,8 @@ describe('PickRecommendations', () => {
   });
 
   it('shows From your pool above Best overall when the role pool is non-empty', () => {
-    const poolConfig: PoolConfig = setChampionRoles(emptyPool(), 89, ['SUPPORT']).pool;
     const markup = render({
       poolIds: [89],
-      poolConfig,
       poolRecommendations: [rec(89, 4, 1)],
     });
     expect(markup.indexOf('From your pool')).toBeLessThan(markup.indexOf('Best overall'));
@@ -69,9 +64,17 @@ describe('PickRecommendations', () => {
     expect(markup).toContain('Hide my pool');
   });
 
-  it('always renders the pool editor (closed by default)', () => {
-    expect(render()).not.toContain('Champion pool editor');
-    expect(render({ editorOpen: true })).toContain('Champion pool editor');
+  it('does not render the pool editor (B-146: PickScreen owns the only one)', () => {
+    const legacyProps = { ...base, editorOpen: true } as PickRecommendationsProps;
+    expect(renderToStaticMarkup(createElement(PickRecommendations, legacyProps))).not.toContain(
+      'Champion pool editor',
+    );
+  });
+
+  it('renders the dropped-champions notice from poolDropped (B-146)', () => {
+    expect(render({ poolDropped: [16] })).toContain(
+      'Removed champions no longer in the game data: Soraka',
+    );
   });
 
   it('renders thin-data champions as unavailable cards with the broader statistic (BL-017)', () => {

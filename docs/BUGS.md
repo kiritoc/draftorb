@@ -6,6 +6,7 @@ Severity: S1 blocker, S2 major, S3 minor, S4 cosmetic. Status: OPEN, INVESTIGATI
 
 | ID    | Sev | Area           | Title                                                                                                                                                                                                                                                                  | Status | Found by/date              | Ticket  |
 | ----- | --- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | -------------------------- | ------- |
+| B-146 | S3  | desktop        | The pick screen rendered two `PoolEditor` instances at different tree positions, so unsaved pool edits (and the dropped-champions notice) were lost when the screen switched from loading/error/no-role to ready                                                       | FIXED  | review batch/2026-11-30    | TS-43   |
 | B-145 | S3  | desktop        | Rune and rune-tree icons used the versioned Data Dragon path, which returns 403, so every icon on the setup screen fell back to an initial letter                                                                                                                      | FIXED  | review batch/2026-11-30    | TS-42   |
 | B-144 | S4  | desktop        | The Live Client poller forked a second timer chain when `stop()` then `start()` ran during an in-flight poll, exceeding `intervalMs` and undercutting the D-147 backoff                                                                                                | FIXED  | review batch/2026-11-30    | TS-41   |
 | B-143 | S3  | desktop        | Settings writes used a render-time snapshot, so of two overlapping changes one was lost (including the LCU kill switch), and write failures were unhandled or silent                                                                                                   | FIXED  | review batch/2026-11-30    | TS-40   |
@@ -151,6 +152,15 @@ Review notes that predate the bug log live in [Review history](#review-history) 
 - Fix (commit/ticket): not fixed in the 2026-11-30 review batch (the files are the batch's instructions and are not edited). The owner removes `fable-instructions/` (or formats it) before pushing. Until then the batch gate is "no new failure compared with the baseline": typecheck, lint and tests green, and Prettier warns on these three files only.
 
 ## Fixed
+
+### B-146 — Two PoolEditor instances lost unsaved edits on a pick-screen branch switch — FIXED
+
+- Severity / Area: S3 / desktop (`screens/PickScreen.tsx`, `components/PickRecommendations.tsx`)
+- Steps to reproduce: during "Loading…" or the no-cache message, open Edit pool, import JSON or tick roles, wait for the pick data to load.
+- Expected / Actual: expected the open editor to keep the working copy; actual the dialog re-opened from the stored pool and the textarea content was gone, without a message. The dropped-champions notice was duplicated in two states and lost the same way.
+- Environment: element-tree unit test (macOS, Node 26); no DOM test environment, so state preservation itself is not exercised.
+- Suspected cause: one editor in the status branch of `PickScreen`, another inside `PickRecommendations`; a branch change unmounted one and mounted the other.
+- Fix (commit/ticket): `PickScreen` owns the only `PoolEditor` and one `poolDropped` state; new hook-free `PickScreenFrame` renders every branch with the same root `<div>`, a keyed body fragment and the editor at a fixed child index. `PickRecommendations` no longer renders the editor and takes `poolDropped` as a prop. `PoolEditor` unchanged; no visual change. Regression tests: `pick-screen-frame.test.ts` (root type and editor index identical across branches), `pick-recommendations.test.ts` "does not render the pool editor" and "renders the dropped-champions notice from poolDropped".
 
 ### B-145 — Rune icon URL used a versioned path that returns 403 — FIXED
 

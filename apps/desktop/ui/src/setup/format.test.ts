@@ -16,6 +16,7 @@ import {
   pageSourceLabel,
   pageStatsText,
   pickStatsText,
+  runePageReactKey,
   starterItemsLabel,
   starterSourceLabel,
 } from './format';
@@ -173,5 +174,17 @@ describe('starterItemsLabel', () => {
 
   it('falls back to a labeled id for uncatalogued items', () => {
     expect(starterItemsLabel([{ itemId: 9999, count: 1 }], catalog)).toBe('Item 9999');
+  });
+});
+
+describe('runePageReactKey (B-149)', () => {
+  it('rune page key separates pages that share keystone and styles', () => {
+    expect(runePageReactKey(page({ perkIds: [8010] }))).not.toBe(
+      runePageReactKey(page({ perkIds: [8009] })),
+    );
+    expect(runePageReactKey(page({ statShardIds: [5001] }))).not.toBe(
+      runePageReactKey(page({ statShardIds: [5005] })),
+    );
+    expect(runePageReactKey(page())).toBe(runePageReactKey(page()));
   });
 });

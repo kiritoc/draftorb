@@ -20,7 +20,7 @@ import type { SetupRunePage, SetupRuneResult } from '@draftorb/shared';
 
 import type { RuneIconInfo } from '../data/runes';
 import { runeIconUrl } from '../data/runes';
-import { dataSourceLabel, pageSourceLabel, pageStatsText } from '../setup/format';
+import { dataSourceLabel, pageSourceLabel, pageStatsText, runePageReactKey } from '../setup/format';
 import { strings } from '../strings';
 import { BroaderStatisticBlock, setupEvidenceText } from './SetupEvidence';
 
@@ -147,12 +147,7 @@ export function SetupRunePages({
       {result.pages.length > 0 ? (
         <ol className="grid grid-cols-1 gap-4 md:grid-cols-3">
           {result.pages.map((page, index) => (
-            <RunePageCard
-              key={`${page.primaryStyleId}-${page.subStyleId}-${page.keystoneId}`}
-              page={page}
-              rank={index + 1}
-              icons={icons}
-            />
+            <RunePageCard key={runePageReactKey(page)} page={page} rank={index + 1} icons={icons} />
           ))}
         </ol>
       ) : (

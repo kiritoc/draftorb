@@ -14,7 +14,7 @@ import {
   createReadStream,
   createWriteStream,
   existsSync,
-  mkdirSync,
+  mkdtempSync,
   readFileSync,
   rmSync,
   statSync,
@@ -32,6 +32,7 @@ import { defaultPublicDataDir, resolveDbPath } from '../config/paths';
 import {
   DB_ASSET_NAME,
   EXPORTS_ASSET_NAME,
+  fetchRepoVisibility,
   ghReady,
   listStateReleases,
   parseOriginOwner,
@@ -39,6 +40,7 @@ import {
   selectStateReleasesToPrune,
 } from '../state-release';
 import { createTarGz } from '../tar-create';
+import { assertPrivate } from './check-state-private';
 import { execGh, log, originRemoteUrl, walkFiles, type Command } from './shared';
 
 const USAGE = 'publish [--db] [--vacuum] [--repo=owner/name] [--note=text] [--keep=N]';
@@ -72,7 +74,8 @@ function parsePublishArgs(args: string[]): PublishOptions {
   }
   const keepRaw = parsed.values.keep;
   const keepText = typeof keepRaw === 'string' ? keepRaw : undefined;
-  const keep = keepText === undefined ? 8 : Number.parseInt(keepText, 10);
+  // Strict digits only (B-171): parseInt accepted "8x".
+  const keep = keepText === undefined ? 8 : /^\d+$/.test(keepText) ? Number(keepText) : NaN;
   if (!Number.isInteger(keep) || keep < 0) {
     throw new UsageError(`Invalid --keep value "${keepRaw}".\nUsage: etl ${USAGE}`);
   }
@@ -116,6 +119,8 @@ async function runPublish(args: string[]): Promise<void> {
   if (!ready.ok) throw new CliError(ready.problem ?? 'gh CLI is not ready.');
 
   const repo = resolveStateRepo(options.repo, process.env, parseOriginOwner(originRemoteUrl()));
+  // The database holds player data: never upload it to a non-private repo (D-078, D-122, B-171).
+  if (options.withDb) assertPrivate(repo, fetchRepoVisibility(repo));
 
   const tag = stateTag();
   const existing = listStateReleases(repo).map((r) => r.tag);
@@ -123,8 +128,8 @@ async function runPublish(args: string[]): Promise<void> {
     throw new CliError(`Release tag ${tag} already exists; retry in a second.`);
   }
 
-  const workDir = join(tmpdir(), `draftorb-publish-${Date.now()}`);
-  mkdirSync(workDir, { recursive: true });
+  // Unpredictable, owner-only temp directory for the database backup (B-171).
+  const workDir = mkdtempSync(join(tmpdir(), 'draftorb-publish-'));
   const assets: string[] = [];
   try {
     // 1. exports tarball

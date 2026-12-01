@@ -6,6 +6,7 @@ Severity: S1 blocker, S2 major, S3 minor, S4 cosmetic. Status: OPEN, INVESTIGATI
 
 | ID    | Sev | Area           | Title                                                                                                                                                                                                                                                                  | Status | Found by/date              | Ticket       |
 | ----- | --- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | -------------------------- | ------------ |
+| B-171 | S3  | etl            | `pnpm etl publish` used a predictable temp directory for the database backup, accepted `--keep=8x`, and uploaded the database without checking that the state repo is private                                                                                          | FIXED  | review batch/2026-11-30    | TS-64 item 3 |
 | B-170 | S3  | etl            | `pnpm etl matches --dry-run` printed full player puuids                                                                                                                                                                                                                | FIXED  | review batch/2026-11-30    | TS-64 item 2 |
 | B-169 | S4  | etl            | `ingestMatches` reported players never reached after a budget or early stop as processed                                                                                                                                                                               | FIXED  | review batch/2026-11-30    | TS-64 item 1 |
 | B-168 | S4  | etl            | The rune export ordered `statShardIds` offense/defense/flex while the profile export used defense/flex/offense                                                                                                                                                         | FIXED  | review batch/2026-11-30    | TS-63        |
@@ -185,6 +186,15 @@ Review notes that predate the bug log live in [Review history](#review-history) 
 - Fix (commit/ticket): not fixed in the 2026-11-30 review batch (the files are the batch's instructions and are not edited). The owner removes `fable-instructions/` (or formats it) before pushing. Until then the batch gate is "no new failure compared with the baseline": typecheck, lint and tests green, and Prettier warns on these three files only.
 
 ## Fixed
+
+### B-171 — publish: predictable temp dir, lenient --keep, no privacy check before DB upload — FIXED
+
+- Severity / Area: S3 / etl (`commands/publish.ts` `parsePublishArgs`, `runPublish`)
+- Steps to reproduce: `pnpm etl publish --db --repo=<public repo>`; or `--keep=8x`.
+- Expected / Actual: expected a refusal before any upload to a non-private repo (D-078, D-122), an unpredictable temp path and a usage error for `8x`; actual the backup was written under `draftorb-publish-<Date.now()>` in the shared temp dir, `parseInt` accepted `8x`, and only `check-state-private` (a separate command) checked visibility.
+- Environment: unit tests with `gh` mocked (macOS, Node 26).
+- Suspected cause: the command predates the privacy check and `pull.ts`'s `mkdtempSync` pattern.
+- Fix (commit/ticket): `mkdtempSync(join(tmpdir(), 'draftorb-publish-'))`; `--keep` must match `/^\d+$/` (0 stays valid); with `--db`, `assertPrivate(repo, fetchRepoVisibility(repo))` runs before any work or `gh release create`. Regression tests: new `commands/publish.test.ts` ("rejects a non-numeric --keep such as 8x", "refuses to upload the database to a repository that is not private"). The temp-dir change has no unit test (it would need a filesystem mock).
 
 ### B-170 — matches --dry-run printed puuids — FIXED
 

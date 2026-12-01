@@ -6,6 +6,7 @@ Severity: S1 blocker, S2 major, S3 minor, S4 cosmetic. Status: OPEN, INVESTIGATI
 
 | ID    | Sev | Area           | Title                                                                                                                                                                                                                                                                  | Status | Found by/date              | Ticket  |
 | ----- | --- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | -------------------------- | ------- |
+| B-163 | S4  | desktop        | A schema-valid but out-of-range profile `syncedAt` made `syncedDate` throw during render, blanking the app                                                                                                                                                             | FIXED  | review batch/2026-11-30    | TS-57   |
 | B-162 | S4  | shared         | Table schemas accepted rows with `wins_w > games_w`, and with matchup layers off the engine returned that unclamped `p0` as a score above 1                                                                                                                            | FIXED  | review batch/2026-11-30    | TS-56   |
 | B-161 | S4  | engine         | Level thresholds, priors and fed-enemy thresholds were literals in logic; the L3 value was duplicated by `hardCounterDeltaPp` and `BASELINE_PRIOR_WINRATE` was unused                                                                                                  | FIXED  | review batch/2026-11-30    | TS-55   |
 | B-160 | S4  | engine         | Engine tie-breaks used `localeCompare` with the host collation, and lint covered neither locale-sensitive APIs in the engine nor Date/Math.random in `packages/shared`                                                                                                 | FIXED  | review batch/2026-11-30    | TS-54   |
@@ -177,6 +178,15 @@ Review notes that predate the bug log live in [Review history](#review-history) 
 - Fix (commit/ticket): not fixed in the 2026-11-30 review batch (the files are the batch's instructions and are not edited). The owner removes `fable-instructions/` (or formats it) before pushing. Until then the batch gate is "no new failure compared with the baseline": typecheck, lint and tests green, and Prettier warns on these three files only.
 
 ## Fixed
+
+### B-163 — Out-of-range profile syncedAt crashed the app at render — FIXED
+
+- Severity / Area: S4 / desktop (`profile/profile-export.ts` `syncedDate`; called by `describeProfileLoad` and `RecordBadge` during render)
+- Steps to reproduce: a profile export with `syncedAt` above 8.64e12 (for example microseconds) while a repo folder is set.
+- Expected / Actual: expected a fallback label; actual `toISOString()` threw `RangeError: Invalid time value` and, with no error boundary, the window went blank on every launch.
+- Environment: unit test (macOS, Node 26); needs a faulty export.
+- Suspected cause: `profileExportSchema.syncedAt` has no upper bound and `syncedDate` was not total.
+- Fix (commit/ticket): `syncedDate` returns the new string `profileSyncedUnknown` ("unknown date") when the date is invalid or past year 9999. The shared schema is not tightened (the ETL uses it). Regression test: `profile/profile-export.test.ts` "returns a fallback instead of throwing for an out-of-range syncedAt (B-163)".
 
 ### B-162 — Table schemas accepted wins_w > games_w; score could exceed 1 — FIXED
 

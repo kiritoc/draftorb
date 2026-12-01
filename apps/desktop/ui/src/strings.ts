@@ -217,6 +217,7 @@ export const strings = {
     `${label} · synced ${date} · ${gameCount} games in the export`,
   profileLoaded: (label: string, gameCount: number, date: string) =>
     `${label} · ${gameCount} games · synced ${date}`,
+  profileSyncedUnknown: 'unknown date',
   profileMissing: 'No profile export found in data/public/profiles/ (run pnpm etl pull)',
   profileNoFolder: 'Set the repo folder to load your personal record',
   profileInvalid: (file: string, reason: string) => `Profile export ${file} is unusable: ${reason}`,

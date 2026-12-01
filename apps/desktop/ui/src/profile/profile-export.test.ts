@@ -95,6 +95,14 @@ describe('profile status text', () => {
     expect(syncedDate(1794900000)).toBe('2026-11-17');
   });
 
+  it('returns a fallback instead of throwing for an out-of-range syncedAt (B-163)', () => {
+    expect(syncedDate(1e16)).toBe('unknown date');
+    const profile = { ...makeProfile([]), syncedAt: 1e16 };
+    expect(describeProfileLoad({ kind: 'loaded', profile })).toBe(
+      "KiriToc's picks · 0 games · synced unknown date",
+    );
+  });
+
   it('describes loaded, missing and no-folder states', () => {
     const profile = makeProfile([]);
     expect(describeProfileLoad({ kind: 'loaded', profile })).toBe(

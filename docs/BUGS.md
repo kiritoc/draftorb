@@ -6,6 +6,7 @@ Severity: S1 blocker, S2 major, S3 minor, S4 cosmetic. Status: OPEN, INVESTIGATI
 
 | ID    | Sev | Area           | Title                                                                                                                                                                                                                                                                  | Status | Found by/date              | Ticket  |
 | ----- | --- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | -------------------------- | ------- |
+| B-142 | S4  | engine         | `PersonalizedEntry` / `PersonalizeResult` were hand-written in the engine although the shared package defines the same contract, and no test parsed engine output with the shared schema                                                                               | FIXED  | review batch/2026-11-30    | TS-38   |
 | B-141 | S3  | engine         | With `pairMainEffectAdjust` on, pair main effects were averaged over a candidate set that includes pool-only champions, so the pool changed `score(c)` and reasons (D-024)                                                                                             | FIXED  | review batch/2026-11-30    | TS-36   |
 | B-140 | S4  | engine         | `recommendItems` said "won more often" for every data pick including negative-score picks and avoid entries, returned every non-picked item when `avoidItems` was 0, and documented complete lists                                                                     | FIXED  | review batch/2026-11-30    | TS-51   |
 | B-139 | S3  | engine         | Item `pickShare` at back-off levels that merge several contexts was a capped sum of per-context shares, so common items reported 100 %                                                                                                                                 | FIXED  | review batch/2026-11-30    | TS-37   |
@@ -147,6 +148,15 @@ Review notes that predate the bug log live in [Review history](#review-history) 
 - Fix (commit/ticket): not fixed in the 2026-11-30 review batch (the files are the batch's instructions and are not edited). The owner removes `fable-instructions/` (or formats it) before pushing. Until then the batch gate is "no new failure compared with the baseline": typecheck, lint and tests green, and Prettier warns on these three files only.
 
 ## Fixed
+
+### B-142 — Personalize output types duplicated the shared schema types — FIXED
+
+- Severity / Area: S4 / engine (`personalize.ts`), shared (`schemas/personalized.ts`)
+- Steps to reproduce: change a field on one side only; it compiles and ships unvalidated.
+- Expected / Actual: expected one definition (CONVENTIONS: types live in `packages/shared`); actual two packages exported a type named `PersonalizedEntry`.
+- Environment: code reading; no wrong output today (fields matched).
+- Suspected cause: the engine interfaces predate the shared schema.
+- Fix (commit/ticket): the engine re-exports the shared `PersonalizedEntry` and aliases `PersonalizeResult` to the shared `PersonalizedResult` (names kept for the frozen `apps/web`, D-121). Guard tests: `packages/engine/test/personalize.test.ts` parses a sufficient-data, an insufficient-data and a `rankNorm` result with `personalizedResultSchema` (these passed before the change too: the types matched).
 
 ### B-141 — pairMainEffectAdjust let the pool change score(c) — FIXED
 

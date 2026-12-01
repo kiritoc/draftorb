@@ -6,6 +6,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  personalizedResultSchema,
   PROFILE_EXPORT_SCHEMA_VERSION,
   type ProfileExport,
   type ProfileGame,
@@ -100,6 +101,7 @@ describe('personalize: fallback levels and shrinkage', () => {
   it('matches L1 when ally ADC and enemy support align', () => {
     const games = [1, 2, 3].map(() => makeGame());
     const result = personalize([rec(1, 1, 0.55)], makeProfile(games), L1_CONTEXT, data, NOW_MS);
+    expect(() => personalizedResultSchema.parse(result)).not.toThrow();
     const entry = must(result.entries[0]);
     expect(entry.fallbackLevel).toBe(1);
     expect(entry.insufficientData).toBe(false);
@@ -210,6 +212,7 @@ describe('personalize: fallback levels and shrinkage', () => {
     expect(champ2.insufficientData).toBe(true);
     expect(champ2.nEff).toBe(0);
     expect(champ2.personalizedScore).toBe(0); // metaNorm for rank 2 of 2
+    expect(() => personalizedResultSchema.parse(result)).not.toThrow();
   });
 });
 
@@ -228,6 +231,16 @@ describe('personalize: ordering, trust and purity', () => {
       NOW_MS,
     );
     expect(result.entries.map((e) => e.championId)).toEqual([1, 2]);
+    expect(() => personalizedResultSchema.parse(result)).not.toThrow();
+    const rankNorm = personalize(
+      [rec(1, 1, 0.5), rec(2, 2, 0.5)],
+      makeProfile(games),
+      EMPTY_CONTEXT,
+      data,
+      NOW_MS,
+      RANKNORM_CONFIG,
+    );
+    expect(() => personalizedResultSchema.parse(rankNorm)).not.toThrow();
     expect(must(result.entries[0]).rank).toBe(1);
     expect(must(result.entries[0]).personalizedScore).toBeGreaterThan(
       must(result.entries[1]).personalizedScore,

@@ -1,8 +1,8 @@
 /**
  * @draftorb/shared — Personalized-list output schemas (D-072/D-080, SPECS §18.2).
  *
- * Mirrors the engine's `PersonalizeResult`: one entry per overall-list
- * champion with the shrunk profile win rate, fallback level and the
+ * Single definition of the engine's `personalize` output (B-142): one
+ * entry per overall-list champion with the shrunk profile win rate, fallback level and the
  * optional rank-bucket baseline comparison (`deltaVsBaselinePp`, D-080).
  * The baseline fields are null whenever the champion's baseline row has no
  * weighted evidence or fails the baseline gate — a prior-only 50% is never

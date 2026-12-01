@@ -122,6 +122,7 @@ export const strings = {
   poolRepoNeedFolder: 'Set the repo folder in Settings to use the repo pool file',
   poolDirtyExport: 'Save the pool before exporting it to the repo file',
   poolSaveFailed: (detail: string) => `Could not save the pool: ${detail}`,
+  settingsSaveFailed: (detail: string) => `Could not save the settings: ${detail}`,
   poolDroppedNotice: 'Removed champions no longer in the game data:',
   winProbability: 'win',
   inPoolTag: 'In your pool',

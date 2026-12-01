@@ -6,6 +6,7 @@ Severity: S1 blocker, S2 major, S3 minor, S4 cosmetic. Status: OPEN, INVESTIGATI
 
 | ID    | Sev | Area           | Title                                                                                                                                                                                                                                                                  | Status | Found by/date              | Ticket  |
 | ----- | --- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | -------------------------- | ------- |
+| B-143 | S3  | desktop        | Settings writes used a render-time snapshot, so of two overlapping changes one was lost (including the LCU kill switch), and write failures were unhandled or silent                                                                                                   | FIXED  | review batch/2026-11-30    | TS-40   |
 | B-142 | S4  | engine         | `PersonalizedEntry` / `PersonalizeResult` were hand-written in the engine although the shared package defines the same contract, and no test parsed engine output with the shared schema                                                                               | FIXED  | review batch/2026-11-30    | TS-38   |
 | B-141 | S3  | engine         | With `pairMainEffectAdjust` on, pair main effects were averaged over a candidate set that includes pool-only champions, so the pool changed `score(c)` and reasons (D-024)                                                                                             | FIXED  | review batch/2026-11-30    | TS-36   |
 | B-140 | S4  | engine         | `recommendItems` said "won more often" for every data pick including negative-score picks and avoid entries, returned every non-picked item when `avoidItems` was 0, and documented complete lists                                                                     | FIXED  | review batch/2026-11-30    | TS-51   |
@@ -148,6 +149,15 @@ Review notes that predate the bug log live in [Review history](#review-history) 
 - Fix (commit/ticket): not fixed in the 2026-11-30 review batch (the files are the batch's instructions and are not edited). The owner removes `fable-instructions/` (or formats it) before pushing. Until then the batch gate is "no new failure compared with the baseline": typecheck, lint and tests green, and Prettier warns on these three files only.
 
 ## Fixed
+
+### B-143 — Settings writes lost overlapping changes and hid write failures — FIXED
+
+- Severity / Area: S3 / desktop (`App.tsx` `saveFolder`, `changeLcuEnabled`, `changeTheme`; `settings.ts` `saveRepoFolder`; `SettingsScreen.tsx` `save`)
+- Steps to reproduce: click Save for the repo folder, untick the LCU box before `check_repo_folder` returns; or make `save_app_file` reject.
+- Expected / Actual: expected both changes stored and a visible message on a failed write; actual the folder write landed last without `lcuEnabled` (also dropped in memory), a failed folder write was an unhandled rejection, and failed LCU/theme writes were swallowed by `.catch(() => {})`.
+- Environment: unit tests (macOS, Node 26); no DOM test environment, App/SettingsScreen wiring checked by typecheck, lint and build only.
+- Suspected cause: each handler serialized the `settings` captured at render time and replaced state wholesale.
+- Fix (commit/ticket): refactor R3: `createSettingsStore` serializes updates on one promise chain starting from the latest stored value; a rejected change keeps the value and the queue continues. `saveRepoFolder` returns `{ settings: current, error: "Could not save the settings: <detail>" }` on a failed write (both paths). `App.tsx` routes the three handlers through the store and shows failures as the app notice (restoring the stored value after the optimistic theme change); `SettingsScreen.save` catches. New string `settingsSaveFailed`. Regression tests: `settings-store.test.ts` "overlapping updates keep both fields", "a rejected write keeps the stored value and the queue usable"; `repo-folder.test.ts` failed-write cases for set and clear.
 
 ### B-142 — Personalize output types duplicated the shared schema types — FIXED
 

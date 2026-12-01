@@ -75,7 +75,15 @@ export async function persistThemeChoice(
   return next;
 }
 
-/** Validates and stores the repo folder; an empty value clears it. The old value is kept on error. */
+function errorDetail(error: unknown): string {
+  if (typeof error === 'string') return error;
+  return error instanceof Error ? error.message : String(error);
+}
+
+/**
+ * Validates and stores the repo folder; an empty value clears it. The old
+ * value is kept on error, including a failed write (B-143): never rejects.
+ */
 export async function saveRepoFolder(
   current: Settings,
   input: string,
@@ -83,8 +91,7 @@ export async function saveRepoFolder(
   const folder = input.trim();
   if (folder === '') {
     const { repoFolder: _removed, ...rest } = current;
-    await saveSettings(rest);
-    return { settings: rest };
+    return saveOrKeep(current, rest);
   }
   if (!isTauri()) return { settings: current, error: strings.repoFolderDesktopOnly };
   try {
@@ -92,9 +99,24 @@ export async function saveRepoFolder(
   } catch (error) {
     return { settings: current, error: typeof error === 'string' ? error : String(error) };
   }
-  const next: Settings = { ...current, repoFolder: folder };
-  await saveSettings(next);
+  return saveOrKeep(current, { ...current, repoFolder: folder });
+}
+
+async function saveOrKeep(
+  current: Settings,
+  next: Settings,
+): Promise<{ settings: Settings; error?: string }> {
+  try {
+    await saveSettings(next);
+  } catch (error) {
+    return { settings: current, error: strings.settingsSaveFailed(errorDetail(error)) };
+  }
   return { settings: next };
+}
+
+/** Message for a rejected settings write (B-143). */
+export function settingsSaveError(error: unknown): string {
+  return strings.settingsSaveFailed(errorDetail(error));
 }
 
 /** Kill-switch read: absent or malformed settings mean LCU reading stays enabled (D-144). */
@@ -122,6 +144,33 @@ export async function setLiveClientEnabled(current: Settings, enabled: boolean):
   const next: Settings = { ...current, liveClientEnabled: enabled };
   await saveSettings(next);
   return next;
+}
+
+/**
+ * Serialized settings writer (B-143, refactor R3): each `update` runs after
+ * the previous one and receives the latest stored value, so overlapping
+ * changes from different controls never overwrite each other. A rejected
+ * change keeps the stored value and the queue keeps running.
+ */
+export interface SettingsStore {
+  get(): Settings;
+  update(change: (current: Settings) => Promise<Settings>): Promise<Settings>;
+}
+
+export function createSettingsStore(initial: Settings): SettingsStore {
+  let value = initial;
+  let tail: Promise<unknown> = Promise.resolve();
+  return {
+    get: () => value,
+    update(change) {
+      const run = tail.then(async () => {
+        value = await change(value);
+        return value;
+      });
+      tail = run.catch(() => undefined);
+      return run;
+    },
+  };
 }
 
 export async function saveSettings(settings: Settings): Promise<void> {

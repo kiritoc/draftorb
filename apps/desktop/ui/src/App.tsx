@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Role } from '@draftorb/shared';
 import { AppShell } from './components/AppShell';
 import { SplashScreen } from './components/SplashScreen';
@@ -13,13 +13,16 @@ import { loadPool } from './pool/pool-store';
 import { poolSyncStatus, type PoolSyncStatus } from './pool/pool-sync';
 import { readRepoPool } from './pool/repo-pool';
 import {
+  createSettingsStore,
   DEFAULT_SETTINGS,
   isLcuEnabled,
   loadSettings,
   persistThemeChoice,
   saveRepoFolder,
   setLcuEnabled,
+  settingsSaveError,
   type Settings,
+  type SettingsStore,
 } from './settings';
 import { isTauri } from './tauri';
 import { defaultRole } from './roles';
@@ -43,6 +46,9 @@ export function App() {
   const [screen, setScreen] = useState<ScreenId>('pick');
   const [role, setRole] = useState<Role>('SUPPORT');
   const [settings, setSettings] = useState<Settings | null>(null);
+  // B-143: every settings write goes through one queue that starts from the
+  // latest stored value; React state only mirrors it.
+  const settingsStore = useRef<SettingsStore>(createSettingsStore(DEFAULT_SETTINGS));
   const [notice, setNotice] = useState<string | undefined>();
   const [poolNotice, setPoolNotice] = useState<string | undefined>();
   const [poolSync, setPoolSync] = useState<PoolSyncStatus>({ kind: 'noFolder' });
@@ -66,6 +72,7 @@ export function App() {
 
   useEffect(() => {
     void loadSettings().then((loaded) => {
+      settingsStore.current = createSettingsStore(loaded.settings);
       setSettings(loaded.settings);
       setNotice(loaded.notice);
     });
@@ -121,14 +128,21 @@ export function App() {
     };
   }, [settingsLoaded, repoFolder]);
 
-  const saveFolder = useCallback(
-    async (value: string): Promise<string | undefined> => {
-      const result = await saveRepoFolder(settings ?? DEFAULT_SETTINGS, value);
-      setSettings(result.settings);
-      return result.error;
-    },
-    [settings],
-  );
+  const saveFolder = useCallback(async (value: string): Promise<string | undefined> => {
+    let error: string | undefined;
+    const stored = await settingsStore.current.update(async (current) => {
+      const result = await saveRepoFolder(current, value);
+      error = result.error;
+      return result.settings;
+    });
+    setSettings(stored);
+    return error;
+  }, []);
+
+  const reportSettingsWriteFailure = useCallback((error: unknown) => {
+    setNotice(settingsSaveError(error));
+    setSettings(settingsStore.current.get());
+  }, []);
 
   useEffect(() => {
     if (resolvedTheme === null) return;
@@ -139,20 +153,24 @@ export function App() {
   // the pick screen's poller re-reads it through props on every render.
   const changeLcuEnabled = useCallback(
     (enabled: boolean) => {
-      void setLcuEnabled(settings ?? DEFAULT_SETTINGS, enabled)
+      void settingsStore.current
+        .update((current) => setLcuEnabled(current, enabled))
         .then(setSettings)
-        .catch(() => {});
+        .catch(reportSettingsWriteFailure);
     },
-    [settings],
+    [reportSettingsWriteFailure],
   );
 
   const changeTheme = useCallback(
     (theme: ThemeSetting) => {
-      const next: Settings = { ...(settings ?? DEFAULT_SETTINGS), theme };
-      setSettings(next);
-      void persistThemeChoice(theme, next).catch(() => {});
+      // Optimistic: the theme applies at once; a failed write restores the stored value.
+      setSettings((current) => ({ ...(current ?? DEFAULT_SETTINGS), theme }));
+      void settingsStore.current
+        .update((current) => persistThemeChoice(theme, current))
+        .then(setSettings)
+        .catch(reportSettingsWriteFailure);
     },
-    [settings],
+    [reportSettingsWriteFailure],
   );
 
   // BL-055: confirmed reset — role back to the default eligible one, screens

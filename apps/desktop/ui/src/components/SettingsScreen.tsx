@@ -29,9 +29,13 @@ export function SettingsScreen({
   const [error, setError] = useState<string | undefined>();
 
   const save = async (value: string) => {
-    const result = await onSaveRepoFolder?.(value);
-    setError(result);
-    if (result === undefined) setDraft(value.trim());
+    try {
+      const result = await onSaveRepoFolder?.(value);
+      setError(result);
+      if (result === undefined) setDraft(value.trim());
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
   };
 
   return (

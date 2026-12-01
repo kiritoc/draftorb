@@ -6,6 +6,7 @@ Severity: S1 blocker, S2 major, S3 minor, S4 cosmetic. Status: OPEN, INVESTIGATI
 
 | ID    | Sev | Area           | Title                                                                                                                                                                                                                                                                  | Status | Found by/date              | Ticket  |
 | ----- | --- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | -------------------------- | ------- |
+| B-148 | S3  | desktop        | Holding Backspace on the ban target removed one ban per auto-repeat once the query was empty, and client-supplied bans removed that way were never restored                                                                                                            | FIXED  | review batch/2026-11-30    | TS-45   |
 | B-147 | S3  | desktop        | Escape in the champion picker inside the pool editor also closed the whole editor, discarding unsaved edits                                                                                                                                                            | FIXED  | review batch/2026-11-30    | TS-44   |
 | B-146 | S3  | desktop        | The pick screen rendered two `PoolEditor` instances at different tree positions, so unsaved pool edits (and the dropped-champions notice) were lost when the screen switched from loading/error/no-role to ready                                                       | FIXED  | review batch/2026-11-30    | TS-43   |
 | B-145 | S3  | desktop        | Rune and rune-tree icons used the versioned Data Dragon path, which returns 403, so every icon on the setup screen fell back to an initial letter                                                                                                                      | FIXED  | review batch/2026-11-30    | TS-42   |
@@ -153,6 +154,15 @@ Review notes that predate the bug log live in [Review history](#review-history) 
 - Fix (commit/ticket): not fixed in the 2026-11-30 review batch (the files are the batch's instructions and are not edited). The owner removes `fable-instructions/` (or formats it) before pushing. Until then the batch gate is "no new failure compared with the baseline": typecheck, lint and tests green, and Prettier warns on these three files only.
 
 ## Fixed
+
+### B-148 — Holding Backspace on the ban target deleted the ban list — FIXED
+
+- Severity / Area: S3 / desktop (`components/DraftEntryBar.tsx` `handleKeyDown`, `pick/draft-entry.ts`)
+- Steps to reproduce: on the ban target type "yas" and hold Backspace.
+- Expected / Actual: expected the query to clear and at most one ban per key press; actual every auto-repeat removed a ban (ten in a fraction of a second), and `markLcuBanRemoved` kept client bans removed until New game.
+- Environment: logic read; unit test of the extracted predicate (macOS, Node 26).
+- Suspected cause: no `event.repeat` guard on the Backspace branch.
+- Fix (commit/ticket): new `removesLastBanOnKey(key, repeat, query, activeIndex)` in `pick/draft-entry.ts`, used with `event.repeat`; a repeated Backspace falls through to the digit branch and does nothing. SPECS §BL-022 line now says one ban per key press, auto-repeat ignored. Regression test: `pick/draft-entry.test.ts` "removes the last ban only on a non-repeated Backspace".
 
 ### B-147 — Escape in the pool editor's champion picker closed the whole editor — FIXED
 

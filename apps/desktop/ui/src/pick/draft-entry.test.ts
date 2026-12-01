@@ -16,6 +16,7 @@ import {
   nextEmptyTarget,
   PICK_TARGETS,
   removeBan,
+  removesLastBanOnKey,
   targetIndexForDigit,
 } from './draft-entry';
 
@@ -107,5 +108,14 @@ describe('bans', () => {
     expect(removeBan([1, 2], 9)).toEqual([1, 2]);
     expect(lastBan([1, 2, 3])).toBe(3);
     expect(lastBan([])).toBeUndefined();
+  });
+});
+
+describe('removesLastBanOnKey (B-148)', () => {
+  it('removes the last ban only on a non-repeated Backspace', () => {
+    expect(removesLastBanOnKey('Backspace', false, '', BAN_TARGET)).toBe(true);
+    expect(removesLastBanOnKey('Backspace', true, '', BAN_TARGET)).toBe(false);
+    expect(removesLastBanOnKey('Backspace', false, 'a', BAN_TARGET)).toBe(false);
+    expect(removesLastBanOnKey('Backspace', false, '', 0)).toBe(false);
   });
 });

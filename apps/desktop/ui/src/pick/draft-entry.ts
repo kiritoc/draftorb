@@ -94,6 +94,19 @@ export function removeBan(bans: readonly ChampionId[], championId: ChampionId): 
   return bans.filter((id) => id !== championId);
 }
 
+/**
+ * Backspace with an empty query on the ban target removes the last ban,
+ * once per key press: an auto-repeated keydown never removes more (B-148).
+ */
+export function removesLastBanOnKey(
+  key: string,
+  repeat: boolean,
+  query: string,
+  activeIndex: number,
+): boolean {
+  return key === 'Backspace' && !repeat && query === '' && activeIndex === BAN_TARGET;
+}
+
 /** Most recently added ban, or undefined when the list is empty. */
 export function lastBan(bans: readonly ChampionId[]): ChampionId | undefined {
   return bans[bans.length - 1];

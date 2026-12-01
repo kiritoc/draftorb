@@ -35,6 +35,7 @@ import { isLowData, meetsEvidenceGate } from './levels.js';
 import { scoreContextChain } from './context-chain.js';
 import { toEquivalentCounts } from './weighting.js';
 import { computeEnemyDamageMix, contextKeys } from './runes-context.js';
+import { compareCodeUnits } from './compare.js';
 
 interface PairAgg {
   readonly summoner1Id: number;
@@ -182,7 +183,9 @@ export function recommendSummoners(
     .filter((e): e is SummonerContextEntry => e !== undefined)
     .map(aggregateContextPairs)
     .filter((c): c is ScoredContext => c !== null)
-    .sort((a, b) => a.contextLevel - b.contextLevel || a.contextKey.localeCompare(b.contextKey));
+    .sort(
+      (a, b) => a.contextLevel - b.contextLevel || compareCodeUnits(a.contextKey, b.contextKey),
+    );
 
   if (matched.length === 0) {
     return { ...base, pairs: [], dataAvailable: false };
@@ -208,7 +211,7 @@ export function recommendSummoners(
           Number(meetsEvidenceGate(a.agg.gamesE, a.agg.players, config)) ||
         b.score - a.score ||
         b.agg.pickShare - a.agg.pickShare ||
-        a.key.localeCompare(b.key),
+        compareCodeUnits(a.key, b.key),
     )
     .slice(0, Math.max(0, summonerConfig.topPairs));
 

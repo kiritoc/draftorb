@@ -6,6 +6,7 @@ Severity: S1 blocker, S2 major, S3 minor, S4 cosmetic. Status: OPEN, INVESTIGATI
 
 | ID    | Sev | Area           | Title                                                                                                                                                                                                                                                                  | Status | Found by/date              | Ticket  |
 | ----- | --- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | -------------------------- | ------- |
+| B-160 | S4  | engine         | Engine tie-breaks used `localeCompare` with the host collation, and lint covered neither locale-sensitive APIs in the engine nor Date/Math.random in `packages/shared`                                                                                                 | FIXED  | review batch/2026-11-30    | TS-54   |
 | B-159 | S4  | engine         | A `PersonalizeConfig` without `blendMode` silently used the legacy rankNorm blend although D-089 makes logit the default                                                                                                                                               | FIXED  | review batch/2026-11-30    | TS-53   |
 | B-158 | S4  | engine         | A reason's level used the raw `deltaPp` while the displayed delta and the counteredBy warning used the rounded one, so they disagreed at a threshold                                                                                                                   | FIXED  | review batch/2026-11-30    | TS-52   |
 | B-157 | S4  | desktop        | The BL-002 `report_metrics` spike command ships in production builds and every launch writes `%TEMP%/draftorb-spike-metrics.json`                                                                                                                                      | OPEN   | review batch/2026-11-30    | F-11    |
@@ -174,6 +175,15 @@ Review notes that predate the bug log live in [Review history](#review-history) 
 - Fix (commit/ticket): not fixed in the 2026-11-30 review batch (the files are the batch's instructions and are not edited). The owner removes `fable-instructions/` (or formats it) before pushing. Until then the batch gate is "no new failure compared with the baseline": typecheck, lint and tests green, and Prettier warns on these three files only.
 
 ## Fixed
+
+### B-160 — Engine tie-breaks depended on the host locale; purity lint gaps — FIXED
+
+- Severity / Area: S4 / engine (`runes.ts`, `summoners.ts`, `starters.ts`, `profile-setup.ts`), lint (`eslint.config.mjs`)
+- Steps to reproduce: run rune/summoner/starter/profile setup ranking with an exact tie on a `th`, `cs` or `sk` locale.
+- Expected / Actual: expected the same order on every machine; actual ten "deterministic" tie-breaks followed the runtime's default collation (under `th`, `"1:14"` vs `"11:4"` compare equal).
+- Environment: unit and lint-regression tests (macOS, Node 26); no difference for `fr` or `en`.
+- Suspected cause: `localeCompare` without a fixed collation; the lint blocks did not restrict it, and the shared block restricted imports only.
+- Fix (commit/ticket): new `packages/engine/src/compare.ts` `compareCodeUnits` (UTF-16 code-unit order) at all ten call sites; engine lint rejects `localeCompare` and `toLocale*` calls; the shared block gets the engine's `Date.now` / `Math.random` / argument-less `Date` rules (test files exempt, as in the engine). Exact-tie order can differ from the previous ICU order; goldens are unaffected. Regression tests: `packages/engine/test/compare.test.ts`, `packages/engine/test/lint-regression.test.ts` (localeCompare/toLocaleString), new `packages/shared/test/lint-regression.test.ts` (Math.random, Date.now).
 
 ### B-159 — Omitted blendMode selected the legacy blend — FIXED
 

@@ -44,6 +44,7 @@ import { isLowData, meetsEvidenceGate } from './levels.js';
 import { scoreContextChain } from './context-chain.js';
 import { toEquivalentCounts } from './weighting.js';
 import { selectLaneContextSlots } from './runes-context.js';
+import { compareCodeUnits } from './compare.js';
 
 interface BundleAgg {
   readonly items: readonly StarterBundleItem[];
@@ -227,7 +228,9 @@ export function recommendStarters(
     .filter((e): e is StarterContextEntry => e !== undefined)
     .map(aggregateContextBundles)
     .filter((c): c is ScoredContext => c !== null)
-    .sort((a, b) => a.contextLevel - b.contextLevel || a.contextKey.localeCompare(b.contextKey));
+    .sort(
+      (a, b) => a.contextLevel - b.contextLevel || compareCodeUnits(a.contextKey, b.contextKey),
+    );
 
   if (matched.length === 0) {
     return { ...base, bundles: [], dataAvailable: false };
@@ -256,7 +259,7 @@ export function recommendStarters(
         a.ctx.contextLevel - b.ctx.contextLevel ||
         b.score - a.score ||
         b.agg.pickShare - a.agg.pickShare ||
-        a.key.localeCompare(b.key),
+        compareCodeUnits(a.key, b.key),
     )
     .slice(0, Math.max(0, starterConfig.topBundles));
 

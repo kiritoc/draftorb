@@ -6,6 +6,7 @@ Severity: S1 blocker, S2 major, S3 minor, S4 cosmetic. Status: OPEN, INVESTIGATI
 
 | ID    | Sev | Area           | Title                                                                                                                                                                                                                                                                  | Status | Found by/date              | Ticket  |
 | ----- | --- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | -------------------------- | ------- |
+| B-164 | S4  | desktop        | A poll already in flight was still delivered after `stop()` or after the LCU / Live Client kill switch turned off                                                                                                                                                      | FIXED  | review batch/2026-11-30    | TS-59   |
 | B-163 | S4  | desktop        | A schema-valid but out-of-range profile `syncedAt` made `syncedDate` throw during render, blanking the app                                                                                                                                                             | FIXED  | review batch/2026-11-30    | TS-57   |
 | B-162 | S4  | shared         | Table schemas accepted rows with `wins_w > games_w`, and with matchup layers off the engine returned that unclamped `p0` as a score above 1                                                                                                                            | FIXED  | review batch/2026-11-30    | TS-56   |
 | B-161 | S4  | engine         | Level thresholds, priors and fed-enemy thresholds were literals in logic; the L3 value was duplicated by `hardCounterDeltaPp` and `BASELINE_PRIOR_WINRATE` was unused                                                                                                  | FIXED  | review batch/2026-11-30    | TS-55   |
@@ -178,6 +179,15 @@ Review notes that predate the bug log live in [Review history](#review-history) 
 - Fix (commit/ticket): not fixed in the 2026-11-30 review batch (the files are the batch's instructions and are not edited). The owner removes `fable-instructions/` (or formats it) before pushing. Until then the batch gate is "no new failure compared with the baseline": typecheck, lint and tests green, and Prettier warns on these three files only.
 
 ## Fixed
+
+### B-164 — In-flight poll delivered after stop() or after the kill switch flipped — FIXED
+
+- Severity / Area: S4 / desktop (`lcu/lcu-poller.ts`, `live-client/live-client-poller.ts` `pollOnce`, `stop`)
+- Steps to reproduce: turn the LCU kill switch off (or unmount the pick screen) while a poll is awaiting (up to the 8 s cap).
+- Expected / Actual: expected nothing more merged after the switch-off; actual one more snapshot reached `onState` and could be merged into the draft before the next tick reported `disabled`.
+- Environment: unit tests (macOS, Node 26).
+- Suspected cause: `isEnabled()` was read only before the poll and `stop()` only cleared the timer.
+- Fix (commit/ticket): a generation counter advanced by `stop()` (and by `start()` for the Live Client poller, shared with B-144) is captured before the await; afterwards a stale result is returned without `onState`, and a result arriving after the flag turned off emits `disabled`. `pollOnce` without `start()` still emits. Regression tests: "drops a pending result when the kill switch turns off (B-164)" and "does not deliver a pending result after stop() (B-164)" in both poller test files.
 
 ### B-163 — Out-of-range profile syncedAt crashed the app at render — FIXED
 

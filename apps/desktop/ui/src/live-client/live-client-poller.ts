@@ -74,15 +74,26 @@ export function createLiveClientPoller(options: LiveClientPollerOptions): LiveCl
     return state;
   };
 
+  /** Delivers a finished poll unless stop()/start() ran meanwhile or the kill switch turned off (B-164). */
+  const settle = (state: LcdPollState, gen: number): LcdPollState => {
+    if (gen !== generation) return state;
+    if (!options.isEnabled()) return emit({ kind: 'disabled' });
+    return emit(state);
+  };
+
   const pollOnce = async (): Promise<LcdPollState> => {
     if (!options.isEnabled()) return emit({ kind: 'disabled' });
     if (inFlight) return { kind: 'unavailable', reason: 'busy' };
     inFlight = true;
+    const gen = generation;
     try {
-      return emit(await poll(options.timeoutMs));
+      return settle(await poll(options.timeoutMs), gen);
     } catch (err) {
       // pollLiveClientGame never throws; this guards injected/test polls.
-      return emit({ kind: 'error', message: err instanceof Error ? err.message : String(err) });
+      return settle(
+        { kind: 'error', message: err instanceof Error ? err.message : String(err) },
+        gen,
+      );
     } finally {
       inFlight = false;
     }

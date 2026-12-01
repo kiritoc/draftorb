@@ -7,6 +7,7 @@
 import {
   COUNTERED_BY_WARNING,
   OFF_ROLE_WARNING,
+  roleSchema,
   type Champion,
   type Reason,
   type Recommendation,
@@ -37,16 +38,6 @@ export interface RecommendationCardProps {
   pickShare?: PickShareDisplay;
 }
 
-const LEVEL_LABEL: Record<number, string> = {
-  '-3': strings.reasonStrongCounter,
-  '-2': strings.reasonCounter,
-  '-1': strings.reasonWeakCounter,
-  '0': strings.reasonNeutral,
-  '1': strings.reasonWeakSynergy,
-  '2': strings.reasonSynergy,
-  '3': strings.reasonStrongSynergy,
-};
-
 const LEVEL_CLASS: Record<number, string> = {
   '-3': 'border-red-300 bg-red-50 text-red-700 dark:border-red-500/30 dark:bg-red-900/40 dark:text-red-300',
   '-2': 'border-red-300 bg-red-50 text-red-700 dark:border-red-500/30 dark:bg-red-900/40 dark:text-red-300',
@@ -69,18 +60,37 @@ export function warningText(warning: string, champions: Champion[]): string {
   if (code === COUNTERED_BY_WARNING && role !== undefined && championId !== undefined) {
     const id = Number(championId);
     if (Number.isSafeInteger(id) && id > 0) {
-      return strings.warningCounteredBy(role, championName(champions, id));
+      const parsedRole = roleSchema.safeParse(role);
+      const roleName = parsedRole.success ? strings.roleNames[parsedRole.data] : role;
+      return strings.warningCounteredBy(roleName, championName(champions, id));
     }
   }
   return warning;
 }
 
-/** Short badge label for a reason: comp/blind use their own names, the rest
- * take the first word of the level label ("weak synergy" -> "weak"). */
+/** Badge noun by reason type (D-153): the level sign never renames an ally synergy or an enemy matchup. */
 function reasonBadgeLabel(reason: Reason): string {
-  if (reason.type === 'comp') return strings.reasonComp;
-  if (reason.type === 'blind') return strings.reasonBlind;
-  return (LEVEL_LABEL[reason.level ?? 0] ?? strings.reasonNeutral).split(' ')[0] ?? '';
+  switch (reason.type) {
+    case 'comp':
+      return strings.reasonComp;
+    case 'blind':
+      return strings.reasonBlind;
+    case 'synergy':
+      return strings.reasonSynergy;
+    case 'counter':
+      return strings.reasonMatchup;
+    default:
+      return strings.reasonLane;
+  }
+}
+
+/** " with <ally>" / " vs <enemy>"; lane reasons mix allies and enemies, so they name no one. */
+function reasonChampionText(reason: Reason, champions: Champion[]): string | null {
+  const first = reason.with?.[0];
+  if (first == null) return null;
+  if (reason.type === 'synergy') return strings.reasonWith(championName(champions, first));
+  if (reason.type === 'counter') return strings.reasonVs(championName(champions, first));
+  return null;
 }
 
 export function RecommendationCard({
@@ -138,16 +148,14 @@ export function RecommendationCard({
       <div className="mb-3 flex flex-wrap gap-2 text-xs">
         {reasons.map((reason, index) => {
           const level = reason.level ?? 0;
-          const label = LEVEL_LABEL[level] ?? strings.reasonNeutral;
-          const withFirst = reason.with?.[0];
           return (
             <span
               key={index}
               className={`rounded border px-2 py-1 ${LEVEL_CLASS[level] ?? LEVEL_CLASS[0]}`}
-              title={`${label} · ${formatDeltaPp(reason.deltaPp)}`}
+              title={`${strings.reasonLevelTitle(level)} · ${formatDeltaPp(reason.deltaPp)}`}
             >
               {reasonBadgeLabel(reason)}
-              {withFirst != null && strings.reasonVs(championName(champions, withFirst))}
+              {reasonChampionText(reason, champions)}
               {reason.deltaPp != null && ` ${formatDeltaPp(reason.deltaPp)}`}
             </span>
           );

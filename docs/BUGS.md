@@ -6,6 +6,7 @@ Severity: S1 blocker, S2 major, S3 minor, S4 cosmetic. Status: OPEN, INVESTIGATI
 
 | ID    | Sev | Area           | Title                                                                                                                                                                                                                                                                  | Status | Found by/date              | Ticket  |
 | ----- | --- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | -------------------------- | ------- |
+| B-166 | S4  | desktop        | Recommendation reason badges took their word from the level sign and always said " vs ", so an ally synergy could read "counter vs <ally>"; the countered-by warning printed the raw role code                                                                         | FIXED  | review batch/2026-11-30    | TS-61   |
 | B-165 | S4  | desktop        | `parseTar` ignored a ustar prefix of exactly 155 bytes (no NUL terminator), so such an entry was read under a truncated name                                                                                                                                           | FIXED  | review batch/2026-11-30    | TS-60   |
 | B-164 | S4  | desktop        | A poll already in flight was still delivered after `stop()` or after the LCU / Live Client kill switch turned off                                                                                                                                                      | FIXED  | review batch/2026-11-30    | TS-59   |
 | B-163 | S4  | desktop        | A schema-valid but out-of-range profile `syncedAt` made `syncedDate` throw during render, blanking the app                                                                                                                                                             | FIXED  | review batch/2026-11-30    | TS-57   |
@@ -180,6 +181,15 @@ Review notes that predate the bug log live in [Review history](#review-history) 
 - Fix (commit/ticket): not fixed in the 2026-11-30 review batch (the files are the batch's instructions and are not edited). The owner removes `fable-instructions/` (or formats it) before pushing. Until then the batch gate is "no new failure compared with the baseline": typecheck, lint and tests green, and Prettier warns on these three files only.
 
 ## Fixed
+
+### B-166 — Reason badges ignored reason.type — FIXED
+
+- Severity / Area: S4 / desktop (`components/RecommendationCard.tsx`, `strings.ts`)
+- Steps to reproduce: matchup layers on (D-133); an ally synergy reason with a negative level, or an enemy counter reason with a positive level.
+- Expected / Actual: expected wording by reason type; actual "counter vs <ally>" / "synergy vs <enemy>", lane reasons named only `with[0]` (an ally for lane-full), and the warning showed "(MID)".
+- Environment: static-render unit tests (macOS, Node 26); scores unaffected.
+- Suspected cause: ported unchanged from the frozen web card.
+- Fix (commit/ticket): badge noun by `reason.type` (synergy with / matchup vs / lane / comp / blind), tooltip "favourable L<n>" / "unfavourable L<n>" / "neutral", warning role through `roleSchema` + `strings.roleNames`. Class B decision D-153 records the new wording for the owner; SPECS §5 sentence added. `apps/web` untouched. Regression tests: new `components/recommendation-card.test.ts`.
 
 ### B-165 — parseTar dropped a 155-byte ustar prefix — FIXED
 

@@ -144,14 +144,15 @@ export const strings = {
   warningCounteredBy: (role: string, name: string) => `countered by ${name} (${role})`,
   reasonComp: 'comp',
   reasonBlind: 'blind',
-  reasonNeutral: 'neutral',
-  reasonWeakSynergy: 'weak synergy',
+  // Reason badges (D-153): the noun follows the reason type; color and the
+  // signed delta carry the direction, the tooltip names the level.
   reasonSynergy: 'synergy',
-  reasonStrongSynergy: 'strong synergy',
-  reasonWeakCounter: 'weak counter',
-  reasonCounter: 'counter',
-  reasonStrongCounter: 'strong counter',
+  reasonMatchup: 'matchup',
+  reasonLane: 'lane',
+  reasonWith: (name: string) => ` with ${name}`,
   reasonVs: (name: string) => ` vs ${name}`,
+  reasonLevelTitle: (level: number) =>
+    level > 0 ? `favourable L${level}` : level < 0 ? `unfavourable L${-level}` : 'neutral',
   reasonInsufficientData: 'Not enough data',
   reasonUnknownChampion: 'Unknown champion',
   reasonPicked: 'Already picked',

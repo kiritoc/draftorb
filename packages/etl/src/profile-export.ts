@@ -88,10 +88,11 @@ function exportRunes(row: StoredGameRow): ProfileGame['runes'] {
       .map((selection) => selection.perk)
       .filter((perk): perk is number => typeof perk === 'number'),
   );
+  // In-game row order: offense, flex, defense (D-154, same as the rune export).
   const statShardIds = [
-    perks.statPerks?.defense,
-    perks.statPerks?.flex,
     perks.statPerks?.offense,
+    perks.statPerks?.flex,
+    perks.statPerks?.defense,
   ].filter((id): id is number => typeof id === 'number');
   return {
     keystoneId: row.keystone,

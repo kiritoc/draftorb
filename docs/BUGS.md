@@ -6,6 +6,7 @@ Severity: S1 blocker, S2 major, S3 minor, S4 cosmetic. Status: OPEN, INVESTIGATI
 
 | ID    | Sev | Area           | Title                                                                                                                                                                                                                                                                  | Status | Found by/date              | Ticket  |
 | ----- | --- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | -------------------------- | ------- |
+| B-168 | S4  | etl            | The rune export ordered `statShardIds` offense/defense/flex while the profile export used defense/flex/offense                                                                                                                                                         | FIXED  | review batch/2026-11-30    | TS-63   |
 | B-167 | S4  | desktop        | A nav aria-label, the rank option texts (raw enum codes such as GRANDMASTER) and the "pp" unit bypassed the `strings` module                                                                                                                                           | FIXED  | review batch/2026-11-30    | TS-62   |
 | B-166 | S4  | desktop        | Recommendation reason badges took their word from the level sign and always said " vs ", so an ally synergy could read "counter vs <ally>"; the countered-by warning printed the raw role code                                                                         | FIXED  | review batch/2026-11-30    | TS-61   |
 | B-165 | S4  | desktop        | `parseTar` ignored a ustar prefix of exactly 155 bytes (no NUL terminator), so such an entry was read under a truncated name                                                                                                                                           | FIXED  | review batch/2026-11-30    | TS-60   |
@@ -182,6 +183,15 @@ Review notes that predate the bug log live in [Review history](#review-history) 
 - Fix (commit/ticket): not fixed in the 2026-11-30 review batch (the files are the batch's instructions and are not edited). The owner removes `fable-instructions/` (or formats it) before pushing. Until then the batch gate is "no new failure compared with the baseline": typecheck, lint and tests green, and Prettier warns on these three files only.
 
 ## Fixed
+
+### B-168 — Stat-shard order differed between the rune and profile exports — FIXED
+
+- Severity / Area: S4 / etl (`export/runes.ts` `parseRunePage`, `profile-export.ts`), shared schema docs
+- Steps to reproduce: export the same rune page through `pnpm etl export` and `pnpm etl profile-sync`.
+- Expected / Actual: expected one array; actual `[offense, defense, flex]` vs `[defense, flex, offense]`, so pages could not be compared across sources and no consumer could tell which shard is which.
+- Environment: unit tests (macOS, Node 26).
+- Suspected cause: no documented order.
+- Fix (commit/ticket): both exporters write `[offense, flex, defense]` (in-game row order); JSDoc on the three shared schema fields, a `docs/DATA_MODEL.md` note and decision D-154. No engine change. Exported bytes change: re-export and re-run profile-sync. Regression tests: `export/runes.test.ts` "exports stat shards in offense, flex, defense order (B-168)"; `profile-export.test.ts` expectation updated to the new order.
 
 ### B-167 — UI text outside the strings module — FIXED
 

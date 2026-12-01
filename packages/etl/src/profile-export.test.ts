@@ -142,7 +142,8 @@ describe('buildProfileExport', () => {
     expect(game.itemsOrdered).toEqual([3858, 2055]);
     expect(game.runes?.keystoneId).toBe(8112);
     expect(game.runes?.perkIds).toEqual([8112, 9111]);
-    expect(game.runes?.statShardIds).toEqual([5001, 5008, 5008]);
+    // offense, flex, defense (B-168) for { defense: 5001, flex: 5008, offense: 5008 }.
+    expect(game.runes?.statShardIds).toEqual([5008, 5008, 5001]);
     db.close();
   });
 

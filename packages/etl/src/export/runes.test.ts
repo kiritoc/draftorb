@@ -116,6 +116,23 @@ describe('exportJson', () => {
     expect(result.files.map((f) => f.relativePath)).toContain('roles/TOP/runes/412.json');
   });
 
+  it('exports stat shards in offense, flex, defense order (B-168)', () => {
+    seed(suite.db, 'match', [{}]);
+    const perksJson = JSON.stringify({
+      statPerks: { offense: 5005, flex: 5008, defense: 5011 },
+      styles: [
+        { style: 8400, selections: [{ perk: 8439 }] },
+        { style: 8100, selections: [{ perk: 9111 }] },
+      ],
+    });
+    seed(suite.db, 'runeCtx', [supportRuneRow({ perksHash: 'shards', perksJson })]);
+    suite.exportOnce();
+    const runes = suite.readFile('roles/SUPPORT/runes/412.json') as {
+      contexts: Array<{ pages: Array<{ statShardIds: number[] }> }>;
+    };
+    expect(runes.contexts[0]?.pages[0]?.statShardIds).toEqual([5005, 5008, 5011]);
+  });
+
   it('suppresses rune pages below the configured distinct-player minimum (D-102)', () => {
     seed(suite.db, 'match', [{}]);
     seed(suite.db, 'runeCtx', [

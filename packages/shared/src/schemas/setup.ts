@@ -98,6 +98,7 @@ export const setupRunePageSchema = z
     subStyleId: z.number().int().positive(),
     /** Minor rune picks (`selectedPerkIds` in the expert export). */
     perkIds: z.array(z.number().int().positive()),
+    /** Stat shards in in-game row order: offense, flex, defense (D-154). */
     statShardIds: z.array(z.number().int().positive()),
     winRate: z.number().min(0).max(1).nullable(),
     nEff: z.number().nonnegative(),

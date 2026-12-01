@@ -58,6 +58,7 @@ export const runePageSchema = z
     subStyleId: z.number().int().positive(),
     keystoneId: z.number().int().positive(),
     selectedPerkIds: z.array(z.number().int().positive()),
+    /** Stat shards in in-game row order: offense, flex, defense (D-154). */
     statShardIds: z.array(z.number().int().positive()).optional(),
     winsWeighted: z.number().nonnegative().optional(),
     gamesWeighted: z.number().nonnegative().optional(),
@@ -76,6 +77,7 @@ export const runeContextPageSchema = z
     subStyleId: z.number().int().positive(),
     keystoneId: z.number().int().positive(),
     selectedPerkIds: z.array(z.number().int().positive()),
+    /** Stat shards in in-game row order: offense, flex, defense (D-154). */
     statShardIds: z.array(z.number().int().positive()).optional(),
     winsW: z.number().nonnegative(),
     gamesW: z.number().nonnegative(),
@@ -136,6 +138,7 @@ export const runePagePickSchema = z
     subStyleId: z.number().int().positive(),
     keystoneId: z.number().int().positive(),
     selectedPerkIds: z.array(z.number().int().positive()),
+    /** Stat shards in in-game row order: offense, flex, defense (D-154). */
     statShardIds: z.array(z.number().int().positive()).optional(),
     winRate: z.number().min(0).max(1),
     nEff: z.number().nonnegative(),

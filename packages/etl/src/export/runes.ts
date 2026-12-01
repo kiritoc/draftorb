@@ -66,9 +66,10 @@ function parseRunePage(perksJson: string): {
   const statPerks = obj.statPerks as
     { offense?: unknown; defense?: unknown; flex?: unknown } | undefined;
   const statShardIds: number[] = [];
+  // In-game row order: offense, flex, defense (D-154, same as the profile export).
   if (typeof statPerks?.offense === 'number') statShardIds.push(statPerks.offense);
-  if (typeof statPerks?.defense === 'number') statShardIds.push(statPerks.defense);
   if (typeof statPerks?.flex === 'number') statShardIds.push(statPerks.flex);
+  if (typeof statPerks?.defense === 'number') statShardIds.push(statPerks.defense);
   if (primaryStyleId <= 0 || subStyleId <= 0 || keystoneId <= 0) return null;
   return {
     primaryStyleId,

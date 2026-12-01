@@ -6,6 +6,7 @@ Severity: S1 blocker, S2 major, S3 minor, S4 cosmetic. Status: OPEN, INVESTIGATI
 
 | ID    | Sev | Area           | Title                                                                                                                                                                                                                                                                  | Status | Found by/date              | Ticket  |
 | ----- | --- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | -------------------------- | ------- |
+| B-165 | S4  | desktop        | `parseTar` ignored a ustar prefix of exactly 155 bytes (no NUL terminator), so such an entry was read under a truncated name                                                                                                                                           | FIXED  | review batch/2026-11-30    | TS-60   |
 | B-164 | S4  | desktop        | A poll already in flight was still delivered after `stop()` or after the LCU / Live Client kill switch turned off                                                                                                                                                      | FIXED  | review batch/2026-11-30    | TS-59   |
 | B-163 | S4  | desktop        | A schema-valid but out-of-range profile `syncedAt` made `syncedDate` throw during render, blanking the app                                                                                                                                                             | FIXED  | review batch/2026-11-30    | TS-57   |
 | B-162 | S4  | shared         | Table schemas accepted rows with `wins_w > games_w`, and with matchup layers off the engine returned that unclamped `p0` as a score above 1                                                                                                                            | FIXED  | review batch/2026-11-30    | TS-56   |
@@ -179,6 +180,15 @@ Review notes that predate the bug log live in [Review history](#review-history) 
 - Fix (commit/ticket): not fixed in the 2026-11-30 review batch (the files are the batch's instructions and are not edited). The owner removes `fable-instructions/` (or formats it) before pushing. Until then the batch gate is "no new failure compared with the baseline": typecheck, lint and tests green, and Prettier warns on these three files only.
 
 ## Fixed
+
+### B-165 — parseTar dropped a 155-byte ustar prefix — FIXED
+
+- Severity / Area: S4 / desktop (`data/aggregates.ts` `parseTar`)
+- Steps to reproduce: an archive entry whose ustar prefix fills all 155 bytes (the ETL writer `tar-create.ts` allows it).
+- Expected / Actual: expected the full name; actual the prefix was dropped (`indexOf(0)` returned -1) and `verifyArchive` rejected the archive as missing the file.
+- Environment: unit test (macOS, Node 26); unreachable with today's short archive paths.
+- Suspected cause: the prefix was applied only when a NUL was found, unlike the name field.
+- Fix (commit/ticket): a missing NUL means a full-length prefix. Regression test: `data/aggregates.test.ts` "reads an entry whose ustar prefix is exactly 155 bytes (B-165)" (the test `tarEntry` helper now writes the prefix field for names over 100 bytes).
 
 ### B-164 — In-flight poll delivered after stop() or after the kill switch flipped — FIXED
 

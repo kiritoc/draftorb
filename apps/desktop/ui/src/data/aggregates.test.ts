@@ -34,7 +34,10 @@ import {
 function tarEntry(name: string, data: string | Uint8Array): Buffer {
   const payload = typeof data === 'string' ? Buffer.from(data, 'utf8') : Buffer.from(data);
   const header = Buffer.alloc(512);
-  header.write(name.slice(0, 100), 0, 'utf8');
+  // Names over 100 bytes go into the ustar prefix field (offset 345, 155 bytes).
+  const cut = Buffer.byteLength(name) > 100 ? name.lastIndexOf('/') : -1;
+  header.write(cut === -1 ? name.slice(0, 100) : name.slice(cut + 1), 0, 'utf8');
+  if (cut !== -1) header.write(name.slice(0, cut), 345, 'utf8');
   header.write('0000644\0', 100, 'ascii');
   header.write('0000000\0', 108, 'ascii');
   header.write('0000000\0', 116, 'ascii');
@@ -140,6 +143,17 @@ describe('downloadAggregates', () => {
     expect(await cacheRead('16.22/champions.json')).toBe('[]');
     expect(await cacheRead('champion-tags.json')).toBe(TAGS);
     expect(await readCachedMeta()).toMatchObject({ patch: '16.22', schemaVersion: 1 });
+  });
+
+  it('reads an entry whose ustar prefix is exactly 155 bytes (B-165)', async () => {
+    const fullName = `16.22/${'a'.repeat(149)}/x.json`;
+    expect(Buffer.byteLength(fullName.slice(0, fullName.lastIndexOf('/')))).toBe(155);
+    const files = fixture();
+    files[fullName] = '{"long":true}';
+    files['16.22/manifest.json'] = manifestFor(files, '16.22');
+    mockFetch(makeTarball(files));
+    await downloadAggregates('https://example.test/x.tar.gz');
+    expect(await cacheRead(fullName)).toBe('{"long":true}');
   });
 
   it('rejects a sha256 mismatch and caches nothing', async () => {

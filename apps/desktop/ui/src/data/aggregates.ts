@@ -104,8 +104,10 @@ function parseTar(buf: Uint8Array): TarEntry[] {
     const size = parseOctal(header, 124, 12);
     const prefixBytes = header.subarray(345, 500);
     const prefixEnd = prefixBytes.indexOf(0);
-    if (prefixEnd > 0) {
-      name = `${new TextDecoder().decode(prefixBytes.subarray(0, prefixEnd))}/${name}`;
+    // A prefix filling all 155 bytes has no NUL terminator (B-165).
+    const prefixLength = prefixEnd === -1 ? prefixBytes.length : prefixEnd;
+    if (prefixLength > 0) {
+      name = `${new TextDecoder().decode(prefixBytes.subarray(0, prefixLength))}/${name}`;
     }
     offset += 512;
     if (name !== '' && !name.endsWith('/')) {

@@ -6,6 +6,7 @@ Severity: S1 blocker, S2 major, S3 minor, S4 cosmetic. Status: OPEN, INVESTIGATI
 
 | ID    | Sev | Area           | Title                                                                                                                                                                                                                                                                  | Status | Found by/date              | Ticket  |
 | ----- | --- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | -------------------------- | ------- |
+| B-150 | S3  | desktop        | On first launch the pick screen showed "no cache yet" as a red load failure for the whole launch download                                                                                                                                                              | FIXED  | review batch/2026-11-30    | TS-47   |
 | B-149 | S4  | desktop        | Expert rune pages used a React key of styles and keystone only, so two top pages differing in minor runes or stat shards got the same key                                                                                                                              | FIXED  | review batch/2026-11-30    | TS-46   |
 | B-148 | S3  | desktop        | Holding Backspace on the ban target removed one ban per auto-repeat once the query was empty, and client-supplied bans removed that way were never restored                                                                                                            | FIXED  | review batch/2026-11-30    | TS-45   |
 | B-147 | S3  | desktop        | Escape in the champion picker inside the pool editor also closed the whole editor, discarding unsaved edits                                                                                                                                                            | FIXED  | review batch/2026-11-30    | TS-44   |
@@ -155,6 +156,15 @@ Review notes that predate the bug log live in [Review history](#review-history) 
 - Fix (commit/ticket): not fixed in the 2026-11-30 review batch (the files are the batch's instructions and are not edited). The owner removes `fable-instructions/` (or formats it) before pushing. Until then the batch gate is "no new failure compared with the baseline": typecheck, lint and tests green, and Prettier warns on these three files only.
 
 ## Fixed
+
+### B-150 — No cache on first launch was shown as a red failure — FIXED
+
+- Severity / Area: S3 / desktop (`screens/PickScreen.tsx` load effect and status branch, `screens/SetupScreen.tsx`)
+- Steps to reproduce: first launch with no cache; open the pick screen while the launch download runs.
+- Expected / Actual: expected a neutral downloading message; actual red "Failed to load data: No aggregate data cached yet …" until the download finished.
+- Environment: unit test of the extracted view helper (macOS, Node 26); no DOM test environment.
+- Suspected cause: `loadPickData` returning null was stored in `loadError` and rendered through `strings.loadFailed`.
+- Fix (commit/ticket): new `pick/pick-load-view.ts` `pickLoadView` (precedence: no eligible role, error, no cache, ready/loading); no cache is `downloading` while `dataReadyNonce === 0` and the neutral `pickNoData` afterwards. `PickScreen` keeps a separate `noCache` state; `SetupScreen` uses the same helper. New string `dataDownloading` ("Downloading champion data…"). Regression test: `pick/pick-load-view.test.ts`.
 
 ### B-149 — Duplicate React keys for expert rune pages — FIXED
 

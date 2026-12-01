@@ -59,6 +59,7 @@ import { loadSetupRoles } from '../data/setup-roles';
 import { loadSetupRunes } from '../data/setup-runes';
 import { loadSetupSpells } from '../data/setup-spells';
 import { loadSetupStarters } from '../data/setup-starters';
+import { pickLoadView } from '../pick/pick-load-view';
 import type { ProfileLoad } from '../profile/profile-export';
 import { strings } from '../strings';
 
@@ -346,13 +347,22 @@ export function SetupScreen({
   }
 
   const selectedName = championId === null ? null : championName(champions, championId);
+  const loadView = pickLoadView({
+    noEligibleRole: false,
+    loadError: pickData === null ? loadError : null,
+    noCache: noData,
+    hasData: pickData !== null,
+    dataReadyNonce,
+  });
 
   return (
     <div className="space-y-6">
       <RoleSelector selected={role} enabledRoles={setupRoles ?? undefined} onSelect={setRole} />
 
-      {noData ? (
-        <p className="text-slate-600 dark:text-slate-300">{strings.pickNoData}</p>
+      {loadView === 'downloading' || loadView === 'noData' ? (
+        <p role="status" className="text-slate-600 dark:text-slate-300">
+          {loadView === 'downloading' ? strings.dataDownloading : strings.pickNoData}
+        </p>
       ) : loadError !== null && pickData === null ? (
         <p className="text-red-600 dark:text-red-400">{strings.loadFailed(loadError)}</p>
       ) : pickData === null ? (

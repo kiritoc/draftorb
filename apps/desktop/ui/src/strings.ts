@@ -58,6 +58,7 @@ export const strings = {
   pickPlaceholder: 'Setup and game screens coming in v2/v3',
   pickNoData: 'No aggregate data cached yet — the header shows why; restart DraftOrb to retry.',
   loading: 'Loading…',
+  dataDownloading: 'Downloading champion data…',
   loadFailed: (detail: string) => `Failed to load data: ${detail}`,
   championSearch: 'Search champion…',
   entrySearch: 'Quick champion entry',

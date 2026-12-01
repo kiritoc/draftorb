@@ -61,6 +61,7 @@ import { createLcuPoller } from '../lcu/lcu-poller';
 import { describeLcuStatus } from '../lcu/lcu-status';
 import { PickRecommendations } from '../components/PickRecommendations';
 import { PickScreenFrame } from '../components/PickScreenFrame';
+import { pickLoadView } from '../pick/pick-load-view';
 import { PoolEditor } from '../components/PoolEditor';
 import { strings } from '../strings';
 
@@ -131,6 +132,8 @@ export function PickScreen({
   const [matchupConfig, setMatchupConfig] = useState<MatchupConfig | null>(null);
   const [catalog, setCatalog] = useState<ChampionCatalog | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  // B-150: "nothing cached" is a state, not an error (first launch downloads).
+  const [noCache, setNoCache] = useState(false);
   const [iconVersion, setIconVersion] = useState<string | null>(null);
   const [poolConfig, setPoolConfig] = useState<PoolConfig>(emptyPool());
   const [poolEditorOpen, setPoolEditorOpen] = useState(false);
@@ -228,6 +231,7 @@ export function PickScreen({
       setLoadedPickData(null);
       setMatchupConfig(null);
       setLoadError(null);
+      setNoCache(false);
       return;
     }
     let cancelled = false;
@@ -239,10 +243,12 @@ export function PickScreen({
         const loaded = await loadPickData(role);
         if (cancelled) return;
         if (loaded === null) {
-          setLoadError(strings.pickNoData);
+          setLoadError(null);
+          setNoCache(true);
           return;
         }
         setLoadError(null);
+        setNoCache(false);
         setLoadedPickData({ role, data: loaded });
         void loadMatchupConfig(role)
           .then((config) => {
@@ -560,7 +566,15 @@ export function PickScreen({
     />
   );
 
-  if (noEligibleRole || loadError !== null || pickData === null) {
+  const loadView = pickLoadView({
+    noEligibleRole,
+    loadError,
+    noCache,
+    hasData: pickData !== null,
+    dataReadyNonce,
+  });
+
+  if (loadView !== 'ready' || pickData === null) {
     return (
       <PickScreenFrame
         ready={false}
@@ -578,12 +592,16 @@ export function PickScreen({
         }
         body={
           <>
-            {noEligibleRole ? (
+            {loadView === 'noEligibleRole' ? (
               <p role="status" className="text-slate-600 dark:text-slate-300">
                 {strings.noEligibleRole}
               </p>
-            ) : loadError !== null ? (
+            ) : loadView === 'error' && loadError !== null ? (
               <p className="text-red-600 dark:text-red-400">{strings.loadFailed(loadError)}</p>
+            ) : loadView === 'downloading' || loadView === 'noData' ? (
+              <p role="status" className="text-slate-600 dark:text-slate-300">
+                {loadView === 'downloading' ? strings.dataDownloading : strings.pickNoData}
+              </p>
             ) : (
               <p className="text-slate-500 dark:text-slate-400">{strings.loading}</p>
             )}

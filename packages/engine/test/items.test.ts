@@ -474,3 +474,38 @@ describe('recommendItems — full inventory (B-138)', () => {
     expect(result.dataAvailable).toBe(false);
   });
 });
+
+describe('recommendItems — merged pickShare (B-139)', () => {
+  it('merged-level pickShare is a weighted share', () => {
+    const row = (itemId: number, gamesW: number, total: number) => ({
+      itemId,
+      winsW: gamesW / 2,
+      gamesW,
+      gamesW2: gamesW,
+      winrate: 0.5,
+      pickShare: gamesW / total,
+    });
+    const contexts = [
+      bctx({ slotIdx: 2, stateBucket: 'ahead', items: [row(3047, 4, 10), row(3083, 6, 10)] }),
+      bctx({ slotIdx: 2, stateBucket: 'even', items: [row(3047, 5, 10), row(3083, 5, 10)] }),
+      bctx({ slotIdx: 2, stateBucket: 'behind', items: [row(3047, 9, 20), row(3083, 11, 20)] }),
+    ];
+    const result = recommendItems({
+      // Untagged enemies -> no damage-type signal -> 'mixed' profile.
+      state: gameState({
+        me: player(412, [3131]),
+        enemies: [player(1), player(3), player(5)],
+        time: 800,
+      }),
+      myRole: SUPPORT,
+      build: buildExport(contexts),
+      items: ITEMS,
+      itemClasses: CLASSES,
+      championTags: CHAMP_TAGS,
+    });
+    const x = [...result.picks, ...result.avoid].find((p) => p.itemId === 3047);
+    expect(x?.contextLevel).toBe('profileTime');
+    expect(x?.pickShare).toBeCloseTo(18 / 40, 6);
+    expect(x?.pickShare ?? 1).toBeLessThanOrEqual(0.5);
+  });
+});

@@ -6,6 +6,7 @@ Severity: S1 blocker, S2 major, S3 minor, S4 cosmetic. Status: OPEN, INVESTIGATI
 
 | ID    | Sev | Area           | Title                                                                                                                                                                                                                                                                  | Status | Found by/date              | Ticket  |
 | ----- | --- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | -------------------------- | ------- |
+| B-139 | S3  | engine         | Item `pickShare` at back-off levels that merge several contexts was a capped sum of per-context shares, so common items reported 100 %                                                                                                                                 | FIXED  | review batch/2026-11-30    | TS-37   |
 | B-138 | S3  | engine         | The item recommender's `slotIdx` was one lower than the ETL `slot_idx`, so every completed-item lookup read the previous slot and starters were offered at any game time                                                                                               | FIXED  | review batch/2026-11-30    | TS-35   |
 | B-137 | S4  | etl            | `pnpm etl sample-report` threw `RangeError: Maximum call stack size exceeded` when one role file had more rows than the spread-argument limit                                                                                                                          | FIXED  | review batch/2026-11-30    | TS-32   |
 | B-136 | S3  | etl            | `pnpm etl static` writes catalogs under Data Dragon's newest patch while `export` reads them under the database's latest patch, so the scheduled run fails `validate-export` when the two differ                                                                       | FIXED  | review batch/2026-11-30    | TS-31   |
@@ -144,6 +145,15 @@ Review notes that predate the bug log live in [Review history](#review-history) 
 - Fix (commit/ticket): not fixed in the 2026-11-30 review batch (the files are the batch's instructions and are not edited). The owner removes `fable-instructions/` (or formats it) before pushing. Until then the batch gate is "no new failure compared with the baseline": typecheck, lint and tests green, and Prettier warns on these three files only.
 
 ## Fixed
+
+### B-139 — Merged-level item pickShare was a capped sum of shares — FIXED
+
+- Severity / Area: S3 / engine (`items/recommend.ts` `mergeContexts`, `items/types.ts`)
+- Steps to reproduce: three slot contexts differing only in state bucket with item shares 0.40, 0.50 and 0.45; the `profileTime` level merges them.
+- Expected / Actual: expected 18/40 = 0.45; actual `min(1, 1.35)` = 1, an invented number (golden rule 8), also used as the sort tie-breaker.
+- Environment: unit test (macOS, Node 26). Not reachable from the shipped app.
+- Suspected cause: each export `pickShare` is relative to its own context total; the engine added them.
+- Fix (commit/ticket): `mergeContexts` recovers each context's total as `gamesW / pickShare` from any row with a positive share and sums them over every merged context; `pickShare` = merged item weight / summed total, omitted when no total is recoverable. No export or schema change. Regression test: `packages/engine/test/items.test.ts` "merged-level pickShare is a weighted share".
 
 ### B-138 — Item recommender slot index was off by one against the ETL slot_idx — FIXED
 

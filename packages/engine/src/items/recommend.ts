@@ -76,7 +76,16 @@ interface MergedItem {
   winsW: number;
   gamesW: number;
   gamesW2: number;
-  pickShareSum: number;
+}
+
+interface MergedContexts {
+  readonly items: Map<ItemId, MergedItem>;
+  /**
+   * Summed item-weight totals of every merged context, recovered as
+   * `gamesW / pickShare` from any row with `pickShare > 0` (the export
+   * computes the share before its row gate). 0 when no total is recoverable.
+   */
+  readonly totalGamesW: number;
 }
 
 function mergeContexts(
@@ -89,25 +98,26 @@ function mergeContexts(
       pickShare: number;
     }[];
   }[],
-): Map<ItemId, MergedItem> {
+): MergedContexts {
   const merged = new Map<ItemId, MergedItem>();
+  let totalGamesW = 0;
   for (const ctx of contexts) {
+    const shareRow = ctx.items.find((it) => it.pickShare > 0);
+    if (shareRow !== undefined) totalGamesW += shareRow.gamesW / shareRow.pickShare;
     for (const it of ctx.items) {
       const acc = merged.get(it.itemId) ?? {
         itemId: it.itemId,
         winsW: 0,
         gamesW: 0,
         gamesW2: 0,
-        pickShareSum: 0,
       };
       acc.winsW += it.winsW;
       acc.gamesW += it.gamesW;
       acc.gamesW2 += it.gamesW2;
-      acc.pickShareSum += it.pickShare;
       merged.set(it.itemId, acc);
     }
   }
-  return merged;
+  return { items: merged, totalGamesW };
 }
 
 function levelMatches(
@@ -217,7 +227,7 @@ export function recommendItems(input: RecommendItemsInput): ItemRecommendationRe
     for (const spec of ITEM_CONTEXT_LEVELS) {
       const matched = slotContexts.filter((c) => levelMatches(ctx, c, spec));
       if (matched.length === 0) continue;
-      const merged = mergeContexts(matched);
+      const { items: merged, totalGamesW } = mergeContexts(matched);
       // Level gate: total n_eff across merged items must clear minGames.
       let totalGamesE = 0;
       for (const m of merged.values()) {
@@ -254,7 +264,7 @@ export function recommendItems(input: RecommendItemsInput): ItemRecommendationRe
           winRate: est,
           nEff,
           lowData: nEff < itemsConfig.minGames,
-          pickShare: Math.min(1, m.pickShareSum),
+          ...(totalGamesW > 0 ? { pickShare: Math.min(1, m.gamesW / totalGamesW) } : {}),
           source: 'data',
           contextLevel: spec.level,
           reasons: pickReasons('data', ctx, cand.id, cand.name),

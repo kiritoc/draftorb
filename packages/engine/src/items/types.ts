@@ -26,7 +26,10 @@ export interface ItemPick {
   readonly nEff?: number;
   /** True when nEff < minGames: show with the low-data caveat. */
   readonly lowData: boolean;
-  /** Pick share inside the matched context (data source only). */
+  /**
+   * Item weight over the summed weight of every merged context at the
+   * matched level (data source only; absent when no total is recoverable).
+   */
   readonly pickShare?: number;
   readonly source: ItemPickSource;
   readonly contextLevel?: ItemContextLevel;

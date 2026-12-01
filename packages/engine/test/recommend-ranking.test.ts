@@ -215,3 +215,43 @@ describe('recommend: output contract and robustness', () => {
     expect(recommend(makeInput(), makeData({ champions: [] })).recommendations).toHaveLength(0);
   });
 });
+
+describe('recommend: score stays a probability on valid tables (B-162)', () => {
+  function lcg(seed: number): () => number {
+    let state = seed >>> 0;
+    return () => {
+      state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+      return state / 2 ** 32;
+    };
+  }
+
+  it.each([false, true])('0 <= score <= 1 with matchupEnabled %s (50 seeded tables)', (on) => {
+    for (let seed = 1; seed <= 50; seed++) {
+      const rnd = lcg(seed);
+      const champions = [1, 2, 3, 4, 5];
+      const baselines: BaselineTable = champions.map((c) => {
+        const games = 20 + Math.floor(rnd() * 200);
+        return [c, 'DIAMOND', Math.floor(rnd() * (games + 1)), games, games * 0.05, games];
+      });
+      const result = recommend(
+        makeInput({}),
+        makeData({
+          champions,
+          baselines,
+          roleProb: asRoleProb({
+            '1': { SUPPORT: 1 },
+            '2': { SUPPORT: 1 },
+            '3': { SUPPORT: 1 },
+            '4': { SUPPORT: 1 },
+            '5': { SUPPORT: 1 },
+          }),
+        }),
+        { ...DEFAULT_CONFIG, matchupEnabled: on },
+      );
+      for (const r of result.recommendations) {
+        expect(r.score).toBeGreaterThanOrEqual(0);
+        expect(r.score).toBeLessThanOrEqual(1);
+      }
+    }
+  });
+});

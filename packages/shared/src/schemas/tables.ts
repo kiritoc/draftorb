@@ -24,6 +24,19 @@ const WEIGHTS = [
   z.number().nonnegative(), // games_w2
 ] as const;
 
+/** Rounding slack for `wins_w <= games_w` (weights are exported rounded). */
+const WINS_W_TOLERANCE = 1e-6;
+const WINS_W_MESSAGE = 'wins_w must not exceed games_w (B-162)';
+
+/** True when the weighted wins at `winsIndex` do not exceed the weighted games after it. */
+function winsWithinGames(row: readonly unknown[], winsIndex: number): boolean {
+  const wins = row[winsIndex];
+  const games = row[winsIndex + 1];
+  return typeof wins === 'number' && typeof games === 'number'
+    ? wins <= games + WINS_W_TOLERANCE
+    : true;
+}
+
 // --- Legacy support-specific schemas (updated: rankBucket + gamesW2) ---
 
 export const supportBaselineEntrySchema = z
@@ -62,61 +75,71 @@ export type SupportPairTable = z.infer<typeof supportPairTableSchema>;
  * `insufficientData`. It is optional until ETL populates it (B-025); a missing
  * or 0 count is treated as unknown.
  */
-export const baselineEntrySchema = z.tuple([
-  championIdSchema,
-  rankBucketSchema,
-  ...WEIGHTS,
-  z.number().int().nonnegative().optional(), // games (raw match count)
-]);
+export const baselineEntrySchema = z
+  .tuple([
+    championIdSchema,
+    rankBucketSchema,
+    ...WEIGHTS,
+    z.number().int().nonnegative().optional(), // games (raw match count)
+  ])
+  .refine((row) => winsWithinGames(row, 2), { message: WINS_W_MESSAGE });
 export type BaselineEntry = z.infer<typeof baselineEntrySchema>;
 
 export const baselineTableSchema = z.array(baselineEntrySchema);
 export type BaselineTable = z.infer<typeof baselineTableSchema>;
 
-export const allyPairEntrySchema = z.tuple([
-  championIdSchema,
-  championIdSchema, // allyId
-  roleSchema, // ally role
-  rankBucketSchema,
-  ...WEIGHTS,
-]);
+export const allyPairEntrySchema = z
+  .tuple([
+    championIdSchema,
+    championIdSchema, // allyId
+    roleSchema, // ally role
+    rankBucketSchema,
+    ...WEIGHTS,
+  ])
+  .refine((row) => winsWithinGames(row, 4), { message: WINS_W_MESSAGE });
 export type AllyPairEntry = z.infer<typeof allyPairEntrySchema>;
 
 export const allyPairTableSchema = z.array(allyPairEntrySchema);
 export type AllyPairTable = z.infer<typeof allyPairTableSchema>;
 
-export const enemyPairEntrySchema = z.tuple([
-  championIdSchema,
-  championIdSchema, // enemyId
-  roleSchema, // enemy role
-  rankBucketSchema,
-  ...WEIGHTS,
-]);
+export const enemyPairEntrySchema = z
+  .tuple([
+    championIdSchema,
+    championIdSchema, // enemyId
+    roleSchema, // enemy role
+    rankBucketSchema,
+    ...WEIGHTS,
+  ])
+  .refine((row) => winsWithinGames(row, 4), { message: WINS_W_MESSAGE });
 export type EnemyPairEntry = z.infer<typeof enemyPairEntrySchema>;
 
 export const enemyPairTableSchema = z.array(enemyPairEntrySchema);
 export type EnemyPairTable = z.infer<typeof enemyPairTableSchema>;
 
-export const laneVsEntrySchema = z.tuple([
-  championIdSchema,
-  championIdSchema, // opp1Id
-  championIdSchema.nullable(), // opp2Id (null for 1v1 lane groups)
-  rankBucketSchema,
-  ...WEIGHTS,
-]);
+export const laneVsEntrySchema = z
+  .tuple([
+    championIdSchema,
+    championIdSchema, // opp1Id
+    championIdSchema.nullable(), // opp2Id (null for 1v1 lane groups)
+    rankBucketSchema,
+    ...WEIGHTS,
+  ])
+  .refine((row) => winsWithinGames(row, 4), { message: WINS_W_MESSAGE });
 export type LaneVsEntry = z.infer<typeof laneVsEntrySchema>;
 
 export const laneVsTableSchema = z.array(laneVsEntrySchema);
 export type LaneVsTable = z.infer<typeof laneVsTableSchema>;
 
-export const laneFullEntrySchema = z.tuple([
-  championIdSchema,
-  championIdSchema.nullable(), // partnerId (null for 1v1 lane groups)
-  championIdSchema, // opp1Id
-  championIdSchema.nullable(), // opp2Id (null for 1v1 lane groups)
-  rankBucketSchema,
-  ...WEIGHTS,
-]);
+export const laneFullEntrySchema = z
+  .tuple([
+    championIdSchema,
+    championIdSchema.nullable(), // partnerId (null for 1v1 lane groups)
+    championIdSchema, // opp1Id
+    championIdSchema.nullable(), // opp2Id (null for 1v1 lane groups)
+    rankBucketSchema,
+    ...WEIGHTS,
+  ])
+  .refine((row) => winsWithinGames(row, 5), { message: WINS_W_MESSAGE });
 export type LaneFullEntry = z.infer<typeof laneFullEntrySchema>;
 
 export const laneFullTableSchema = z.array(laneFullEntrySchema);

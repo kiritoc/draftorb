@@ -150,7 +150,7 @@ describe('shared schemas', () => {
   it('accepts a recommendation payload with new reason fields and game state', () => {
     const recommendation = {
       championId: 41,
-      score: 12.5,
+      score: 0.625,
       rank: 1,
       reasons: [
         { type: 'lane', with: [41, 34], level: 2, deltaPp: 1.5, n: 120.5, lowData: false },
@@ -188,7 +188,7 @@ describe('shared schemas', () => {
     expect(() =>
       recommendationSchema.parse({
         championId: 41,
-        score: 12.5,
+        score: 0.625,
         rank: 1,
         reasons: [{ type: 'synergy', with: 18 }],
         reliability: { nEff: 80, lowData: false },
@@ -200,7 +200,7 @@ describe('shared schemas', () => {
   it('recommendation accepts optional poolRank', () => {
     const rec = {
       championId: 41,
-      score: 12.5,
+      score: 0.625,
       rank: 1,
       poolRank: 1,
       reasons: [],

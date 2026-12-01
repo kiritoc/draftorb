@@ -6,6 +6,7 @@ Severity: S1 blocker, S2 major, S3 minor, S4 cosmetic. Status: OPEN, INVESTIGATI
 
 | ID    | Sev | Area           | Title                                                                                                                                                                                                                                                                  | Status | Found by/date              | Ticket  |
 | ----- | --- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | -------------------------- | ------- |
+| B-162 | S4  | shared         | Table schemas accepted rows with `wins_w > games_w`, and with matchup layers off the engine returned that unclamped `p0` as a score above 1                                                                                                                            | FIXED  | review batch/2026-11-30    | TS-56   |
 | B-161 | S4  | engine         | Level thresholds, priors and fed-enemy thresholds were literals in logic; the L3 value was duplicated by `hardCounterDeltaPp` and `BASELINE_PRIOR_WINRATE` was unused                                                                                                  | FIXED  | review batch/2026-11-30    | TS-55   |
 | B-160 | S4  | engine         | Engine tie-breaks used `localeCompare` with the host collation, and lint covered neither locale-sensitive APIs in the engine nor Date/Math.random in `packages/shared`                                                                                                 | FIXED  | review batch/2026-11-30    | TS-54   |
 | B-159 | S4  | engine         | A `PersonalizeConfig` without `blendMode` silently used the legacy rankNorm blend although D-089 makes logit the default                                                                                                                                               | FIXED  | review batch/2026-11-30    | TS-53   |
@@ -176,6 +177,15 @@ Review notes that predate the bug log live in [Review history](#review-history) 
 - Fix (commit/ticket): not fixed in the 2026-11-30 review batch (the files are the batch's instructions and are not edited). The owner removes `fable-instructions/` (or formats it) before pushing. Until then the batch gate is "no new failure compared with the baseline": typecheck, lint and tests green, and Prettier warns on these three files only.
 
 ## Fixed
+
+### B-162 — Table schemas accepted wins_w > games_w; score could exceed 1 — FIXED
+
+- Severity / Area: S4 / shared schemas (`schemas/tables.ts`, `schemas/reasons.ts`)
+- Steps to reproduce: a corrupt export with baseline row `[7,"DIAMOND",70,50,50,50]`.
+- Expected / Actual: expected the file to be rejected; actual it validated and, with matchup layers off (the desktop default), the champion ranked first with score 1.14 ("114 %").
+- Environment: unit tests (macOS, Node 26); needs a corrupt export (the ETL is the only producer).
+- Suspected cause: each weight was validated alone; `recommendationSchema.score` was unbounded.
+- Fix (commit/ticket): the baseline, ally-pair, enemy-pair, lane-vs and lane-full tuples refine `wins_w <= games_w + 1e-6`; `recommendationSchema.score` is bounded to [0, 1]. No `n_eff <= games` check (golden rows violate it by design) and no engine clamp (D-133 needs the layers-off score to equal the baseline). The desktop loader parses with these schemas, so a corrupt file is rejected whole. Two plain schema fixtures in `shared/test/index.test.ts` used score 12.5 and now use 0.625. Regression tests: `shared/test/recommend-data.test.ts` "weighted wins never exceed weighted games (B-162)"; `engine/test/recommend-ranking.test.ts` seeded property `0 <= score <= 1` with matchup layers on and off.
 
 ### B-161 — Engine thresholds hard-coded in logic; BASELINE_PRIOR_WINRATE unused — FIXED
 

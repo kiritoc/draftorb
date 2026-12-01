@@ -6,6 +6,7 @@ Severity: S1 blocker, S2 major, S3 minor, S4 cosmetic. Status: OPEN, INVESTIGATI
 
 | ID    | Sev | Area           | Title                                                                                                                                                                                                                                                                  | Status | Found by/date              | Ticket       |
 | ----- | --- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | -------------------------- | ------------ |
+| B-175 | S3  | desktop        | After the F-01 fix, an unreadable settings or pool file was treated as corrupt and replaced by defaults on the next save                                                                                                                                               | FIXED  | review batch/2026-11-30    | TS-65        |
 | B-174 | S4  | etl            | The Riot client option `logWarnings` was stored and never read                                                                                                                                                                                                         | FIXED  | review batch/2026-11-30    | TS-64 item 6 |
 | B-173 | S3  | etl            | Match-id redaction required 10 or more digits, so 9-digit ids on non-EUW platforms (for example `OC1_612345678`) reached logs                                                                                                                                          | FIXED  | review batch/2026-11-30    | TS-64 item 5 |
 | B-172 | S4  | etl            | `pnpm etl classify-items` ignored unknown flags (a typo such as `--chek` ran the write path) and did not validate its version argument                                                                                                                                 | FIXED  | review batch/2026-11-30    | TS-64 item 4 |
@@ -189,6 +190,15 @@ Review notes that predate the bug log live in [Review history](#review-history) 
 - Fix (commit/ticket): not fixed in the 2026-11-30 review batch (the files are the batch's instructions and are not edited). The owner removes `fable-instructions/` (or formats it) before pushing. Until then the batch gate is "no new failure compared with the baseline": typecheck, lint and tests green, and Prettier warns on these three files only.
 
 ## Fixed
+
+### B-175 — Unreadable settings or pool file was replaced by the next save — FIXED
+
+- Severity / Area: S3 / desktop (`settings.ts` `loadSettings`/`saveSettings`, `pool/pool-store.ts` `loadPool`/`savePool`)
+- Steps to reproduce: the settings or pool file is locked when the app starts (antivirus, sync client), then change a setting or save the pool.
+- Expected / Actual: expected the intact file to survive; actual defaults (or an empty pool) were written over it, dropping `repoFolder` and `lcuEnabled: false` (which re-enables League client reading).
+- Environment: unit tests (macOS, Node 26); reachable since Rust F-01 (B-096) made the shell report read errors.
+- Suspected cause: the `catch` branches returned the same result as corrupt content and nothing remembered the failed read.
+- Fix (commit/ticket): a failed read returns defaults with `unreadable: true` and new notices `settingsUnreadable` / `poolUnreadable`; while the flag is set, `saveSettings` / `savePool` reject with `settingsUnreadableSaveBlocked` / `poolUnreadableSaveBlocked` without calling `save_app_file`; the next successful read clears it. The rejection surfaces through the existing save-failure messages (B-143, the pool editor). D-155 PROPOSED. Regression tests: `settings-store.test.ts` and `pool/pool-store.test.ts` "unreadable … (B-175)".
 
 ### B-174 — Dead logWarnings option in the Riot client — FIXED
 

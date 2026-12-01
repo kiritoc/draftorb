@@ -6,7 +6,16 @@ vi.mock('./tauri', () => ({
   invokeCommand: (...a: unknown[]) => invokeCommand(...a),
 }));
 
-import { createSettingsStore, saveRepoFolder, setLcuEnabled, type Settings } from './settings';
+import {
+  createSettingsStore,
+  DEFAULT_SETTINGS,
+  loadSettings,
+  persistThemeChoice,
+  saveRepoFolder,
+  setLcuEnabled,
+  type Settings,
+} from './settings';
+import { strings } from './strings';
 
 const initial: Settings = { version: 1, theme: 'system' };
 
@@ -53,5 +62,27 @@ describe('createSettingsStore (B-143)', () => {
       lcuEnabled: true,
     });
     expect(store.get()).toEqual({ ...initial, lcuEnabled: true });
+  });
+});
+
+describe('unreadable settings file (B-175)', () => {
+  beforeEach(() => invokeCommand.mockReset());
+
+  it('returns defaults with an unreadable flag and leaves the file untouched until a read succeeds', async () => {
+    invokeCommand.mockRejectedValueOnce('locked by another process');
+    const loaded = await loadSettings();
+    expect(loaded).toEqual({
+      settings: DEFAULT_SETTINGS,
+      notice: strings.settingsUnreadable,
+      unreadable: true,
+    });
+    await expect(persistThemeChoice('dark', loaded.settings)).rejects.toThrow();
+    expect(invokeCommand).not.toHaveBeenCalledWith('save_app_file', expect.anything());
+
+    invokeCommand.mockResolvedValueOnce('{"version":1,"theme":"light"}');
+    expect((await loadSettings()).unreadable).toBeUndefined();
+    invokeCommand.mockResolvedValueOnce(undefined);
+    await persistThemeChoice('dark', { version: 1, theme: 'light' });
+    expect(invokeCommand).toHaveBeenCalledWith('save_app_file', expect.anything());
   });
 });

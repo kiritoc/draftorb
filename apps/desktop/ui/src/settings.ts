@@ -33,6 +33,8 @@ export const DEFAULT_SETTINGS: Settings = { version: 1, theme: 'system' };
 export interface ParsedSettings {
   settings: Settings;
   notice?: string;
+  /** The read itself failed (B-175): defaults are in use and the file is left untouched. */
+  unreadable?: true;
 }
 
 /** Never throws: anything unreadable falls back to defaults plus a notice. */
@@ -52,6 +54,10 @@ export function serializeSettings(settings: Settings): string {
 }
 
 let memorySettings = '';
+// Set when the last read of settings.json failed (not when it was corrupt):
+// writes are refused until a later read succeeds, so a transiently locked
+// file is never replaced by defaults (B-175, D-155).
+let settingsUnreadable = false;
 
 /** Settings live in the program's config dir (D-101); a plain browser keeps them in memory. */
 export async function loadSettings(): Promise<ParsedSettings> {
@@ -59,9 +65,15 @@ export async function loadSettings(): Promise<ParsedSettings> {
     const raw = isTauri()
       ? await invokeCommand<string>('load_app_file', { name: SETTINGS_FILE })
       : memorySettings;
+    settingsUnreadable = false;
     return parseSettings(raw);
   } catch {
-    return parseSettings('{');
+    settingsUnreadable = true;
+    return {
+      settings: { ...DEFAULT_SETTINGS },
+      notice: strings.settingsUnreadable,
+      unreadable: true,
+    };
   }
 }
 
@@ -174,6 +186,7 @@ export function createSettingsStore(initial: Settings): SettingsStore {
 }
 
 export async function saveSettings(settings: Settings): Promise<void> {
+  if (settingsUnreadable) throw new Error(strings.settingsUnreadableSaveBlocked);
   const raw = serializeSettings(settings);
   if (!isTauri()) {
     memorySettings = raw;

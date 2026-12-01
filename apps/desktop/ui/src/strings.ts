@@ -205,6 +205,10 @@ export const strings = {
   roleAutoClient: (role?: string) =>
     role === undefined ? 'Auto (client)' : `Auto ${role} (client)`,
   poolReset: 'Your pool was reset: the file was unreadable',
+  poolUnreadable:
+    'Your pool file could not be read; it was left untouched. Restart DraftOrb to try again.',
+  poolUnreadableSaveBlocked:
+    'the pool file could not be read at launch, so it is not overwritten; restart DraftOrb to try again',
   repoPoolInvalid: 'The repo pool file is invalid and was ignored',
   repoUnavailable: 'The repo pool file is only available in the desktop program',
   repoFolderLabel: 'Repo folder',
@@ -243,6 +247,10 @@ export const strings = {
   profileReasonSchema: 'unexpected format',
   personalRecordLabel: 'Personal record',
   settingsReset: 'Settings were reset: the file was unreadable',
+  settingsUnreadable:
+    'Settings could not be read; defaults are in use and your saved file was left untouched. Restart DraftOrb to try again.',
+  settingsUnreadableSaveBlocked:
+    'the settings file could not be read at launch, so it is not overwritten; restart DraftOrb to try again',
   // --- Setup screen: runes (BL-030b, SPECS §18.5, D-134) ---
   setupRunesTitle: (champion: string) => `Runes — ${champion}`,
   setupChampionLabel: 'Champion',

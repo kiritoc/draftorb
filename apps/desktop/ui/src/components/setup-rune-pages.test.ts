@@ -91,7 +91,6 @@ function render(res: SetupRuneResult, profileLabel?: string): string {
       roleName: 'Support',
       ...(profileLabel !== undefined ? { profileLabel } : {}),
       icons: ICONS,
-      iconVersion: null,
     }),
   );
 }
@@ -108,6 +107,12 @@ describe('SetupRunePages', () => {
     expect(html).toContain('Pick share 31.5%');
     expect(html).toContain('Phase Rush');
     expect(html).toContain('Based on: Lane context · level 1');
+  });
+
+  it('renders rune icons from the unversioned CDN path (B-145)', () => {
+    expect(render(result())).toContain(
+      'src="https://ddragon.leagueoflegends.com/cdn/img/perk-images/x.png"',
+    );
   });
 
   it('shows the profile data source with the profile label in myData mode', () => {

@@ -443,7 +443,6 @@ export function SetupScreen({
                   roleName={strings.roleNames[result.myRole]}
                   {...(profileLabel !== undefined ? { profileLabel } : {})}
                   icons={runeIcons}
-                  iconVersion={iconVersion}
                 />
               ) : null}
               {spellsError !== null ? (

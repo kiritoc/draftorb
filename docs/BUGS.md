@@ -6,6 +6,7 @@ Severity: S1 blocker, S2 major, S3 minor, S4 cosmetic. Status: OPEN, INVESTIGATI
 
 | ID    | Sev | Area           | Title                                                                                                                                                                                                                                                                  | Status | Found by/date              | Ticket  |
 | ----- | --- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | -------------------------- | ------- |
+| B-145 | S3  | desktop        | Rune and rune-tree icons used the versioned Data Dragon path, which returns 403, so every icon on the setup screen fell back to an initial letter                                                                                                                      | FIXED  | review batch/2026-11-30    | TS-42   |
 | B-144 | S4  | desktop        | The Live Client poller forked a second timer chain when `stop()` then `start()` ran during an in-flight poll, exceeding `intervalMs` and undercutting the D-147 backoff                                                                                                | FIXED  | review batch/2026-11-30    | TS-41   |
 | B-143 | S3  | desktop        | Settings writes used a render-time snapshot, so of two overlapping changes one was lost (including the LCU kill switch), and write failures were unhandled or silent                                                                                                   | FIXED  | review batch/2026-11-30    | TS-40   |
 | B-142 | S4  | engine         | `PersonalizedEntry` / `PersonalizeResult` were hand-written in the engine although the shared package defines the same contract, and no test parsed engine output with the shared schema                                                                               | FIXED  | review batch/2026-11-30    | TS-38   |
@@ -150,6 +151,15 @@ Review notes that predate the bug log live in [Review history](#review-history) 
 - Fix (commit/ticket): not fixed in the 2026-11-30 review batch (the files are the batch's instructions and are not edited). The owner removes `fable-instructions/` (or formats it) before pushing. Until then the batch gate is "no new failure compared with the baseline": typecheck, lint and tests green, and Prettier warns on these three files only.
 
 ## Fixed
+
+### B-145 — Rune icon URL used a versioned path that returns 403 — FIXED
+
+- Severity / Area: S3 / desktop (`data/runes.ts` `runeIconUrl`, `components/SetupRunePages.tsx` `RuneIcon`)
+- Steps to reproduce: open the setup screen with a rune page.
+- Expected / Actual: expected rune icons; actual initial-letter placeholders (the `onError` fallback hid the failure).
+- Environment: checked on 2026-11-30 over HTTPS from macOS: `https://ddragon.leagueoflegends.com/cdn/16.23.1/img/perk-images/Styles/Domination/Electrocute/Electrocute.png` and the `7200_Domination.png` tree icon return 403 `application/xml`; the same paths under `cdn/img/` return 200 `image/png`.
+- Suspected cause: rune icons are not documented by Riot; the code reused the versioned champion/item form.
+- Fix (commit/ticket): `runeIconUrl(icon)` builds `cdn/img/<icon>`; the version parameter and the `iconVersion` prop of `SetupRunePages` are removed (champion and item icons stay versioned; `apps/web` untouched, D-121). Regression tests: `data/runes.test.ts` "builds the unversioned CDN URL" (records the check) and `setup-rune-pages.test.ts` "renders rune icons from the unversioned CDN path (B-145)".
 
 ### B-144 — Live Client poller forked two timer chains on restart during a poll — FIXED
 

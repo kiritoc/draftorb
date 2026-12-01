@@ -39,10 +39,13 @@ export function buildRuneIconIndex(trees: RuneTrees): ReadonlyMap<number, RuneIc
 
 const ICON_BASE = 'https://ddragon.leagueoflegends.com/cdn';
 
-/** CDN URL for a catalog `icon` path (`perk-images/...`); null without a version. */
-export function runeIconUrl(version: string | null, icon: string): string | null {
-  if (version === null) return null;
-  return `${ICON_BASE}/${version}/img/${icon}`;
+/**
+ * CDN URL for a catalog `icon` path (`perk-images/...`). Rune icons live on
+ * the unversioned path: `cdn/<version>/img/perk-images/...` returns 403
+ * (checked 2026-11-30, B-145).
+ */
+export function runeIconUrl(icon: string): string {
+  return `${ICON_BASE}/img/${icon}`;
 }
 
 /**

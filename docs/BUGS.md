@@ -6,6 +6,7 @@ Severity: S1 blocker, S2 major, S3 minor, S4 cosmetic. Status: OPEN, INVESTIGATI
 
 | ID    | Sev | Area           | Title                                                                                                                                                                                                                                                                  | Status | Found by/date              | Ticket  |
 | ----- | --- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | -------------------------- | ------- |
+| B-144 | S4  | desktop        | The Live Client poller forked a second timer chain when `stop()` then `start()` ran during an in-flight poll, exceeding `intervalMs` and undercutting the D-147 backoff                                                                                                | FIXED  | review batch/2026-11-30    | TS-41   |
 | B-143 | S3  | desktop        | Settings writes used a render-time snapshot, so of two overlapping changes one was lost (including the LCU kill switch), and write failures were unhandled or silent                                                                                                   | FIXED  | review batch/2026-11-30    | TS-40   |
 | B-142 | S4  | engine         | `PersonalizedEntry` / `PersonalizeResult` were hand-written in the engine although the shared package defines the same contract, and no test parsed engine output with the shared schema                                                                               | FIXED  | review batch/2026-11-30    | TS-38   |
 | B-141 | S3  | engine         | With `pairMainEffectAdjust` on, pair main effects were averaged over a candidate set that includes pool-only champions, so the pool changed `score(c)` and reasons (D-024)                                                                                             | FIXED  | review batch/2026-11-30    | TS-36   |
@@ -149,6 +150,15 @@ Review notes that predate the bug log live in [Review history](#review-history) 
 - Fix (commit/ticket): not fixed in the 2026-11-30 review batch (the files are the batch's instructions and are not edited). The owner removes `fable-instructions/` (or formats it) before pushing. Until then the batch gate is "no new failure compared with the baseline": typecheck, lint and tests green, and Prettier warns on these three files only.
 
 ## Fixed
+
+### B-144 — Live Client poller forked two timer chains on restart during a poll — FIXED
+
+- Severity / Area: S4 / desktop (`live-client/live-client-poller.ts` `tick`, `start`, `stop`)
+- Steps to reproduce: `start(); stop(); start();` while the first poll is pending.
+- Expected / Actual: expected one poll per `intervalMs`; actual two chains (6 polls in 3 s at 1000 ms instead of 3).
+- Environment: fake-timer unit test (macOS, Node 26). No screen uses this poller yet (D-147).
+- Suspected cause: `tick` only checked `stopped`, which `start()` had cleared again when the first poll resumed.
+- Fix (commit/ticket): a generation counter advanced by `start()` and `stop()`; `tick(gen)` ends when its generation is stale. `pollOnce`, the busy result and the backoff are unchanged. Regression test: `live-client-poller.test.ts` "restart during an in-flight poll keeps a single chain (B-144)".
 
 ### B-143 — Settings writes lost overlapping changes and hid write failures — FIXED
 

@@ -51,6 +51,9 @@ export function createLiveClientPoller(options: LiveClientPollerOptions): LiveCl
   let inFlight = false;
   let failures = 0;
   let stopped = true;
+  // Advanced by start() and stop(): a timer chain whose generation is stale
+  // ends, so stop() then start() during a poll never forks a second chain (B-144).
+  let generation = 0;
 
   /** Delay before the next tick given the consecutive-failure count. */
   const delayMs = (): number =>
@@ -85,12 +88,12 @@ export function createLiveClientPoller(options: LiveClientPollerOptions): LiveCl
     }
   };
 
-  const tick = async (): Promise<void> => {
-    if (stopped) return;
+  const tick = async (gen: number): Promise<void> => {
+    if (stopped || gen !== generation) return;
     await pollOnce();
-    if (stopped) return;
+    if (stopped || gen !== generation) return;
     timer = setTimeout(() => {
-      void tick();
+      void tick(gen);
     }, delayMs());
   };
 
@@ -98,10 +101,12 @@ export function createLiveClientPoller(options: LiveClientPollerOptions): LiveCl
     start() {
       if (!stopped) return;
       stopped = false;
-      void tick();
+      generation += 1;
+      void tick(generation);
     },
     stop() {
       stopped = true;
+      generation += 1;
       if (timer !== null) {
         clearTimeout(timer);
         timer = null;

@@ -147,4 +147,34 @@ describe('createLiveClientPoller', () => {
     expect(states[states.length - 1]).toEqual({ kind: 'disabled' });
     poller.stop();
   });
+
+  it('restart during an in-flight poll keeps a single chain (B-144)', async () => {
+    vi.useFakeTimers();
+    let releaseFirst: ((s: LcdPollState) => void) | undefined;
+    let calls = 0;
+    const poll = vi.fn(() => {
+      calls += 1;
+      if (calls === 1) {
+        return new Promise<LcdPollState>((resolve) => {
+          releaseFirst = resolve;
+        });
+      }
+      return Promise.resolve(SNAPSHOT);
+    });
+    const poller = createLiveClientPoller({
+      isEnabled: () => true,
+      onState: () => {},
+      poll,
+      intervalMs: 1000,
+    });
+    poller.start();
+    poller.stop();
+    poller.start();
+    await vi.advanceTimersByTimeAsync(500);
+    releaseFirst?.(SNAPSHOT);
+    const before = poll.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(poll.mock.calls.length - before).toBe(3);
+    poller.stop();
+  });
 });

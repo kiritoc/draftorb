@@ -6,6 +6,7 @@ Severity: S1 blocker, S2 major, S3 minor, S4 cosmetic. Status: OPEN, INVESTIGATI
 
 | ID    | Sev | Area           | Title                                                                                                                                                                                                                                                                  | Status | Found by/date              | Ticket  |
 | ----- | --- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | -------------------------- | ------- |
+| B-155 | S4  | desktop        | A malformed LCU gameflow-phase body was reported as a healthy idle phase `""` instead of unavailable                                                                                                                                                                   | FIXED  | review batch/2026-11-30    | F-08    |
 | B-154 | S4  | desktop        | Pick-screen orchestration (data loaders, engine call, draft transitions) lived inside `PickScreen.tsx` and was duplicated in `SetupScreen.tsx` and `DraftSlot.tsx`, so no test could reach it (refactor R4)                                                            | FIXED  | review batch/2026-11-30    | R4      |
 | B-153 | S3  | desktop        | The LCU "Use <role>" button did nothing when the detected role was disabled by the coverage verdict, with no explanation                                                                                                                                               | FIXED  | review batch/2026-11-30    | TS-50   |
 | B-152 | S3  | desktop        | A draft slot holding a champion id missing from the cached catalog rendered as empty and offered no Clear                                                                                                                                                              | FIXED  | review batch/2026-11-30    | TS-49   |
@@ -160,6 +161,15 @@ Review notes that predate the bug log live in [Review history](#review-history) 
 - Fix (commit/ticket): not fixed in the 2026-11-30 review batch (the files are the batch's instructions and are not edited). The owner removes `fable-instructions/` (or formats it) before pushing. Until then the batch gate is "no new failure compared with the baseline": typecheck, lint and tests green, and Prettier warns on these three files only.
 
 ## Fixed
+
+### B-155 — Malformed gameflow-phase body reported as a healthy idle state — FIXED
+
+- Severity / Area: S4 / desktop Rust (`src-tauri/src/lcu.rs` `lcu_champ_select_snapshot`)
+- Steps to reproduce: the LCU answers the gameflow-phase GET with invalid JSON or a non-string JSON value.
+- Expected / Actual: expected `unavailable`, like the session branch's `bad-session-json`; actual `{"state":"ok","phase":"","session":null}`, shown as "waiting".
+- Environment: Rust unit test (macOS); cosmetic and unlikely.
+- Suspected cause: `unwrap_or(Value::Null)` then `as_str().unwrap_or_default()`.
+- Fix (commit/ticket): new `parse_phase(body) -> Option<String>` accepts only a JSON string; otherwise the command returns `unavailable("bad-phase-json")` (`reason` is a free string: contract unchanged). Class B (approved through the full-scope decision). Regression test: `lcu.rs` `parse_phase_accepts_only_a_json_string`.
 
 ### B-154 — Pick-screen orchestration was untestable and duplicated (refactor R4) — FIXED
 

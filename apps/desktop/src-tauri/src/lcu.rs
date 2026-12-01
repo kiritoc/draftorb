@@ -279,6 +279,15 @@ async fn lcu_get(lock: &Lockfile, path: &str) -> Result<String, String> {
     Ok(body)
 }
 
+/// The gameflow phase when `body` is a JSON string; `None` for invalid JSON
+/// or any other JSON value (B-155: never reported as a healthy idle phase).
+fn parse_phase(body: &str) -> Option<String> {
+    match serde_json::from_str::<Value>(body) {
+        Ok(Value::String(phase)) => Some(phase),
+        _ => None,
+    }
+}
+
 fn unavailable(reason: &str, message: Option<String>) -> Value {
     match message {
         Some(m) => json!({ "state": "unavailable", "reason": reason, "message": m }),
@@ -316,8 +325,9 @@ pub async fn lcu_champ_select_snapshot(app: tauri::AppHandle) -> Value {
         Ok(body) => body,
         Err(e) => return unavailable("request-failed", Some(e)),
     };
-    let phase = serde_json::from_str::<Value>(&phase_body).unwrap_or(Value::Null);
-    let phase_name = phase.as_str().unwrap_or_default().to_string();
+    let Some(phase_name) = parse_phase(&phase_body) else {
+        return unavailable("bad-phase-json", None);
+    };
     if phase_name != CHAMP_SELECT_PHASE {
         return json!({ "state": "ok", "phase": phase_name, "session": null });
     }
@@ -336,6 +346,17 @@ mod tests {
     use super::*;
     use std::io::{BufRead, BufReader, Write};
     use std::net::TcpListener;
+
+    #[test]
+    fn parse_phase_accepts_only_a_json_string() {
+        assert_eq!(
+            parse_phase("\"ChampSelect\""),
+            Some("ChampSelect".to_string())
+        );
+        assert_eq!(parse_phase("not json"), None);
+        assert_eq!(parse_phase("null"), None);
+        assert_eq!(parse_phase("{}"), None);
+    }
 
     #[test]
     fn parse_lockfile_accepts_the_probe_format() {

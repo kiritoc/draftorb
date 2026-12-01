@@ -6,6 +6,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import { defaultPublicDataDir } from './config/paths';
+import { PATCH_LABEL_PATTERN, resolvePatchVersions } from './patches';
 import { invalidateManifest } from './public-data';
 import { type ChampionsMap, type ItemsMap, type RuneTrees } from '@draftorb/shared';
 
@@ -169,11 +170,32 @@ export async function fetchRunes(version: string, fetchFn = fetch): Promise<Rune
 }
 
 /**
+ * Full Data Dragon version to import: a `major.minor` label resolves to the
+ * newest matching versions.json entry (B-136); anything else goes through
+ * `fetchLatestVersion`.
+ */
+async function resolveImportVersion(
+  requested: string | undefined,
+  fetchFn: typeof fetch,
+): Promise<string> {
+  const label = requested?.trim();
+  if (label === undefined || !PATCH_LABEL_PATTERN.test(label)) {
+    return fetchLatestVersion(requested, fetchFn);
+  }
+  const version = (await resolvePatchVersions(fetchFn)).get(label);
+  if (version === undefined) {
+    throw new Error(`No Data Dragon version matches patch ${label} in versions.json.`);
+  }
+  return version;
+}
+
+/**
  * Imports static Data Dragon data (champions, items, runes) and writes them to data/public/<patch>/.
+ * `options.version` may be a full version or a `major.minor` label.
  */
 export async function importStaticData(options: ImportOptions = {}): Promise<ImportResult> {
   const fetchFn = options.fetchFn ?? fetch;
-  const version = await fetchLatestVersion(options.version, fetchFn);
+  const version = await resolveImportVersion(options.version, fetchFn);
   const patch = getPatchFromVersion(version);
 
   const baseDir = options.outputDir ?? defaultPublicDataDir();

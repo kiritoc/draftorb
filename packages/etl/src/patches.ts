@@ -105,6 +105,24 @@ export async function fetchPatchVersions(fetchFn: typeof fetch = fetch): Promise
   return versions as string[];
 }
 
+/**
+ * Patch label -> full Data Dragon version (e.g. "16.22" -> "16.22.2"):
+ * the first entry of versions.json for each label, i.e. the newest.
+ */
+export async function resolvePatchVersions(
+  fetchFn: typeof fetch = fetch,
+): Promise<Map<string, string>> {
+  const versions = await fetchPatchVersions(fetchFn);
+  const byLabel = new Map<string, string>();
+  for (const version of versions) {
+    const label = parsePatchLabel(version);
+    if (label !== null && !byLabel.has(label)) {
+      byLabel.set(label, version);
+    }
+  }
+  return byLabel;
+}
+
 export interface PatchRefreshResult {
   added: number;
   total: number;

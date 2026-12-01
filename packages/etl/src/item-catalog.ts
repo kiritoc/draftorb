@@ -10,20 +10,7 @@
 import type { ItemsMap } from '@draftorb/shared';
 
 import { fetchItems } from './ddragon';
-import { fetchPatchVersions, parsePatchLabel } from './patches';
-
-/** patch label -> full Data Dragon version (e.g. "16.22" -> "16.22.1"). */
-async function resolvePatchVersions(fetchFn: typeof fetch): Promise<Map<string, string>> {
-  const versions = await fetchPatchVersions(fetchFn);
-  const byLabel = new Map<string, string>();
-  for (const version of versions) {
-    const label = parsePatchLabel(version);
-    if (label !== null && !byLabel.has(label)) {
-      byLabel.set(label, version);
-    }
-  }
-  return byLabel;
-}
+import { resolvePatchVersions } from './patches';
 
 /**
  * Items catalog per patch label, fetched lazily and cached for the run.

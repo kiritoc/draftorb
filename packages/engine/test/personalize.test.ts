@@ -513,6 +513,23 @@ describe('personalize: role scope (D-097, BL-032)', () => {
 });
 
 describe('personalize: logit blendMode (D-089, BL-033)', () => {
+  it('applies the logit default when blendMode is omitted (B-159)', () => {
+    const noMode = {
+      halfLifeDays: 60,
+      kShrink: 15,
+      minGames: 3,
+      kTrust: 20,
+      levelFactors: [1, 0.9, 0.8, 0.7, 0.6],
+    };
+    const games = [1, 2, 3].map(() => makeGame({ championId: 1 }));
+    const recs = [rec(1, 1, 0.55), rec(2, 2, 0.5)];
+    const omitted = personalize(recs, makeProfile(games), EMPTY_CONTEXT, data, NOW_MS, noMode);
+    const defaults = personalize(recs, makeProfile(games), EMPTY_CONTEXT, data, NOW_MS);
+    expect(must(omitted.entries.find((e) => e.championId === 1)).insufficientData).toBe(false);
+    expect(must(omitted.entries.find((e) => e.championId === 2)).insufficientData).toBe(true);
+    expect(omitted).toEqual(defaults);
+  });
+
   it('is the default blend mode', () => {
     expect(DEFAULT_PERSONALIZE_CONFIG.blendMode).toBe('logit');
     const games = [1, 2, 3].map(() => makeGame());

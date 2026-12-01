@@ -6,6 +6,7 @@ Severity: S1 blocker, S2 major, S3 minor, S4 cosmetic. Status: OPEN, INVESTIGATI
 
 | ID    | Sev | Area           | Title                                                                                                                                                                                                                                                                  | Status | Found by/date              | Ticket  |
 | ----- | --- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | -------------------------- | ------- |
+| B-159 | S4  | engine         | A `PersonalizeConfig` without `blendMode` silently used the legacy rankNorm blend although D-089 makes logit the default                                                                                                                                               | FIXED  | review batch/2026-11-30    | TS-53   |
 | B-158 | S4  | engine         | A reason's level used the raw `deltaPp` while the displayed delta and the counteredBy warning used the rounded one, so they disagreed at a threshold                                                                                                                   | FIXED  | review batch/2026-11-30    | TS-52   |
 | B-157 | S4  | desktop        | The BL-002 `report_metrics` spike command ships in production builds and every launch writes `%TEMP%/draftorb-spike-metrics.json`                                                                                                                                      | OPEN   | review batch/2026-11-30    | F-11    |
 | B-156 | S4  | desktop        | The `profile_file.rs` and `repo_pool.rs` Rust tests left their temp directories behind                                                                                                                                                                                 | FIXED  | review batch/2026-11-30    | F-10    |
@@ -173,6 +174,15 @@ Review notes that predate the bug log live in [Review history](#review-history) 
 - Fix (commit/ticket): not fixed in the 2026-11-30 review batch (the files are the batch's instructions and are not edited). The owner removes `fable-instructions/` (or formats it) before pushing. Until then the batch gate is "no new failure compared with the baseline": typecheck, lint and tests green, and Prettier warns on these three files only.
 
 ## Fixed
+
+### B-159 — Omitted blendMode selected the legacy blend — FIXED
+
+- Severity / Area: S4 / engine (`personalize.ts` `personalize`)
+- Steps to reproduce: call `personalize` with a hand-built config that omits `blendMode`.
+- Expected / Actual: expected the D-089 default `'logit'`; actual `config.blendMode === 'logit'` was false, so the rankNorm blend ran.
+- Environment: unit test (macOS, Node 26); no current caller affected (only `DEFAULT_PERSONALIZE_CONFIG` is used).
+- Suspected cause: the field is optional but was compared without a default, unlike its sibling optionals.
+- Fix (commit/ticket): `const blendMode = config.blendMode ?? 'logit'` resolved once and used at both sites. No constant changes. Regression test: `personalize.test.ts` "applies the logit default when blendMode is omitted (B-159)".
 
 ### B-158 — Reason level used the raw delta, the display and warning the rounded one — FIXED
 

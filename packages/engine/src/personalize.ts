@@ -291,6 +291,8 @@ export function personalize(
   const baselineIdx = indexBaselines(data.baselines, context.rankBucket);
   const baselineMinGames = config.baselineMinGames ?? DEFAULT_CONFIG.minGames;
   const baselineK0 = config.baselineK0 ?? DEFAULT_CONFIG.k0;
+  // D-089: an omitted blendMode means 'logit', not the legacy blend (B-159).
+  const blendMode = config.blendMode ?? 'logit';
 
   // In-scope games: only games the profile played in the drafted role, and
   // only when that role is in scope (SUPPORT/TOP/JUNGLE, D-097). Other
@@ -344,7 +346,7 @@ export function personalize(
         rank: 0,
         overallRank: rec.rank,
         metaScore: rec.score,
-        personalizedScore: config.blendMode === 'logit' ? rec.score : metaNorm,
+        personalizedScore: blendMode === 'logit' ? rec.score : metaNorm,
         profileWinRate: null,
         nEff: bestNEff,
         fallbackLevel: null,
@@ -363,7 +365,7 @@ export function personalize(
     // `logit(metaScore)` against `logit(p)` — so the units match. The
     // log-odds are clamped at BLEND_EPS so p = 0/1 stays finite.
     const personalizedScore =
-      config.blendMode === 'logit'
+      blendMode === 'logit'
         ? sigmoid((1 - trust) * logit(rec.score, BLEND_EPS) + trust * logit(p, BLEND_EPS))
         : (1 - trust) * metaNorm + trust * p;
 

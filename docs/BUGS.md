@@ -6,6 +6,7 @@ Severity: S1 blocker, S2 major, S3 minor, S4 cosmetic. Status: OPEN, INVESTIGATI
 
 | ID    | Sev | Area           | Title                                                                                                                                                                                                                                                                  | Status | Found by/date              | Ticket  |
 | ----- | --- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | -------------------------- | ------- |
+| B-161 | S4  | engine         | Level thresholds, priors and fed-enemy thresholds were literals in logic; the L3 value was duplicated by `hardCounterDeltaPp` and `BASELINE_PRIOR_WINRATE` was unused                                                                                                  | FIXED  | review batch/2026-11-30    | TS-55   |
 | B-160 | S4  | engine         | Engine tie-breaks used `localeCompare` with the host collation, and lint covered neither locale-sensitive APIs in the engine nor Date/Math.random in `packages/shared`                                                                                                 | FIXED  | review batch/2026-11-30    | TS-54   |
 | B-159 | S4  | engine         | A `PersonalizeConfig` without `blendMode` silently used the legacy rankNorm blend although D-089 makes logit the default                                                                                                                                               | FIXED  | review batch/2026-11-30    | TS-53   |
 | B-158 | S4  | engine         | A reason's level used the raw `deltaPp` while the displayed delta and the counteredBy warning used the rounded one, so they disagreed at a threshold                                                                                                                   | FIXED  | review batch/2026-11-30    | TS-52   |
@@ -175,6 +176,15 @@ Review notes that predate the bug log live in [Review history](#review-history) 
 - Fix (commit/ticket): not fixed in the 2026-11-30 review batch (the files are the batch's instructions and are not edited). The owner removes `fable-instructions/` (or formats it) before pushing. Until then the batch gate is "no new failure compared with the baseline": typecheck, lint and tests green, and Prettier warns on these three files only.
 
 ## Fixed
+
+### B-161 — Engine thresholds hard-coded in logic; BASELINE_PRIOR_WINRATE unused — FIXED
+
+- Severity / Area: S4 / engine maintainability (`levels.ts`, `config.ts`, `recommend.ts`, `context-chain.ts`, `personalize.ts`, `items/context.ts`, `items/config.ts`)
+- Steps to reproduce: n/a (no wrong output); tuning one of two duplicated numbers would desynchronise the level badge and the hard-counter warning.
+- Expected / Actual: CONVENTIONS: config numbers live in `config.ts`, no magic numbers in logic; actual literals 1.0/2.5/4.5, three 0.5 priors and 0.34/1.5 in logic.
+- Environment: unit tests (macOS, Node 26).
+- Suspected cause: numbers added inline over time.
+- Fix (commit/ticket): `LEVEL_THRESHOLDS_PP` and `GLOBAL_PRIOR` in `config.ts`; `hardCounterDeltaPp = -LEVEL_THRESHOLDS_PP.l3`; `BASELINE_PRIOR_WINRATE` used by `baselinePrior` and `recommend.ts`; `context-chain.ts` (the single GLOBAL_PRIOR left after B-118) and the personalization neutral prior use `GLOBAL_PRIOR`; `ItemsConfig.fedMinShare` (0.34) and `fedEqualShareMult` (1.5). Every value identical; goldens unchanged; `items/analytic.ts` weights left for later as the finding says. Tests: `config.test.ts` "named thresholds and priors (B-161)"; existing `levels.test.ts` boundaries pass unchanged.
 
 ### B-160 — Engine tie-breaks depended on the host locale; purity lint gaps — FIXED
 

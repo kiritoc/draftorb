@@ -172,6 +172,15 @@ export const ROLE_INFERENCE_EPS = 1e-4;
 /** Prior win rate the baseline `p0` is shrunk toward (SPECS §5: k0 toward 0.5). */
 export const BASELINE_PRIOR_WINRATE = 0.5;
 
+/** Neutral win-rate prior at the top of every back-off chain (runes, summoners, starters, personalization). */
+export const GLOBAL_PRIOR = 0.5;
+
+/**
+ * Reason level thresholds on |deltaPp| (SPECS §5, D-152): L1 >= 1.0, L2 >= 2.5,
+ * L3 >= 4.5 percentage points. The hard-counter warning reuses L3.
+ */
+export const LEVEL_THRESHOLDS_PP = Object.freeze({ l1: 1.0, l2: 2.5, l3: 4.5 } as const);
+
 /** Decimal places kept on a reported reason `deltaPp`. */
 export const DELTA_PP_DECIMALS = 2;
 
@@ -290,7 +299,7 @@ export const DEFAULT_RECOMMEND_CONFIG: RecommendConfig = Object.freeze({
   wComp: 1.0,
   wBlind: 1.0,
   blindWorstCaseFactor: 0.5,
-  hardCounterDeltaPp: -4.5,
+  hardCounterDeltaPp: -LEVEL_THRESHOLDS_PP.l3,
   laneGroups: DEFAULT_LANE_GROUPS,
   comp: DEFAULT_COMP_CONFIG,
 });

@@ -228,3 +228,24 @@ describe('highLevelMinGames / minGames invariant', () => {
     ).toThrow();
   });
 });
+
+describe('named thresholds and priors (B-161)', async () => {
+  const config = await import('../src/config.js');
+  const { baselinePrior } = await import('../src/levels.js');
+  const { DEFAULT_ITEMS_CONFIG } = await import('../src/items/config.js');
+
+  it('derives the hard-counter warning from the L3 level threshold', () => {
+    expect(config.DEFAULT_RECOMMEND_CONFIG.hardCounterDeltaPp).toBe(-config.LEVEL_THRESHOLDS_PP.l3);
+    expect(config.LEVEL_THRESHOLDS_PP).toEqual({ l1: 1.0, l2: 2.5, l3: 4.5 });
+  });
+
+  it('shrinks the baseline toward BASELINE_PRIOR_WINRATE', () => {
+    expect(baselinePrior(0, 0, 20)).toBe(config.BASELINE_PRIOR_WINRATE);
+    expect(config.GLOBAL_PRIOR).toBe(0.5);
+  });
+
+  it('keeps the fed-enemy thresholds in ItemsConfig with unchanged values', () => {
+    expect(DEFAULT_ITEMS_CONFIG.fedMinShare).toBe(0.34);
+    expect(DEFAULT_ITEMS_CONFIG.fedEqualShareMult).toBe(1.5);
+  });
+});

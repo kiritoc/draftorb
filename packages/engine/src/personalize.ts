@@ -26,7 +26,7 @@ import {
   type Role,
 } from '@draftorb/shared';
 
-import { DEFAULT_CONFIG, rankToBucket } from './config.js';
+import { DEFAULT_CONFIG, GLOBAL_PRIOR, rankToBucket } from './config.js';
 import { baselineGate, baselinePrior } from './levels.js';
 import { indexBaselines } from './recommend-indexes.js';
 import { resolveKnownSlots } from './recommend-slots.js';
@@ -317,7 +317,7 @@ export function personalize(
     profileGamesW += w.weight;
     if (w.game.win) profileWinsW += w.weight;
   }
-  const pProfile = profileGamesW > 0 ? profileWinsW / profileGamesW : 0.5;
+  const pProfile = profileGamesW > 0 ? profileWinsW / profileGamesW : GLOBAL_PRIOR;
 
   const total = recommendations.length;
   const entries: PersonalizedEntry[] = recommendations.map((rec) => {

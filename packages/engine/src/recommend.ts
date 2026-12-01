@@ -20,6 +20,7 @@ import type {
   RecommendData,
   Role,
 } from '@draftorb/shared';
+import { BASELINE_PRIOR_WINRATE } from './config.js';
 import type { RankWeightingConfig, RecommendConfig } from './config.js';
 import type { DataRow, LaneDelta } from './recommend-types.js';
 import type { ScoredCandidate } from './recommend-reasons.js';
@@ -173,7 +174,7 @@ export function recommend(
           enemyPairIdx,
           (c) => {
             const row = baselineIdx.get(c);
-            return row ? baselinePrior(row.winsE, row.gamesE, config.k0) : 0.5;
+            return row ? baselinePrior(row.winsE, row.gamesE, config.k0) : BASELINE_PRIOR_WINRATE;
           },
           config,
         )

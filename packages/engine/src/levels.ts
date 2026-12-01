@@ -11,7 +11,7 @@
  * prior strengths `k` are in raw-game units.
  */
 
-import { DEFAULT_CONFIG } from './config.js';
+import { BASELINE_PRIOR_WINRATE, DEFAULT_CONFIG, LEVEL_THRESHOLDS_PP } from './config.js';
 import type { RankWeightingConfig } from './config.js';
 import { sigmoid, shrink } from './weighting.js';
 
@@ -207,16 +207,16 @@ export function mapDeltaPpToLevel(
     return 0;
   }
   const abs = Math.abs(deltaPp);
-  if (abs < 1.0 || isLowData(nEff, minGames)) {
+  if (abs < LEVEL_THRESHOLDS_PP.l1 || isLowData(nEff, minGames)) {
     return 0;
   }
   const sign = deltaPp < 0 ? -1 : 1;
   const highLevelsAllowed = sign < 0 || nEff >= highLevelMinGames;
 
-  if (abs >= 4.5 && highLevelsAllowed) {
+  if (abs >= LEVEL_THRESHOLDS_PP.l3 && highLevelsAllowed) {
     return sign * 3;
   }
-  if (abs >= 2.5 && highLevelsAllowed) {
+  if (abs >= LEVEL_THRESHOLDS_PP.l2 && highLevelsAllowed) {
     return sign * 2;
   }
   return sign * 1;
@@ -260,7 +260,7 @@ export function baselineLogOdds(winsE: number, gamesE: number, k0: number, eps: 
  * the prior the pair layer shrinks toward. Single source for `p0`.
  */
 export function baselinePrior(winsE: number, gamesE: number, k0: number): number {
-  return shrink(winsE, gamesE, k0, 0.5);
+  return shrink(winsE, gamesE, k0, BASELINE_PRIOR_WINRATE);
 }
 
 /**

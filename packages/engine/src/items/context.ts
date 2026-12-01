@@ -220,7 +220,11 @@ export function deriveItemContext(
   const equalShare = enemies.length > 0 ? 1 / enemies.length : 0;
   const fedEnemyIdx = threatShares
     .map((s, i) => ({ s, i }))
-    .filter(({ s }) => equalShare > 0 && s >= Math.max(0.34, equalShare * 1.5))
+    .filter(
+      ({ s }) =>
+        equalShare > 0 &&
+        s >= Math.max(itemsConfig.fedMinShare, equalShare * itemsConfig.fedEqualShareMult),
+    )
     .map(({ i }) => i);
 
   const laneKey =

@@ -18,12 +18,11 @@
  * Pure and deterministic. Not re-exported from the package index.
  */
 
-import type { RankWeightingConfig } from './config.js';
+import { GLOBAL_PRIOR, type RankWeightingConfig } from './config.js';
 import { meetsEvidenceGate } from './levels.js';
 import { shrink } from './weighting.js';
 
 /** Prior win rate the broadest (global) context shrinks toward. */
-const GLOBAL_PRIOR = 0.5;
 
 export interface ChainPickAgg {
   readonly winsE: number;

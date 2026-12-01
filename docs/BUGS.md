@@ -6,6 +6,7 @@ Severity: S1 blocker, S2 major, S3 minor, S4 cosmetic. Status: OPEN, INVESTIGATI
 
 | ID    | Sev | Area           | Title                                                                                                                                                                                                                                                                  | Status | Found by/date              | Ticket  |
 | ----- | --- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | -------------------------- | ------- |
+| B-153 | S3  | desktop        | The LCU "Use <role>" button did nothing when the detected role was disabled by the coverage verdict, with no explanation                                                                                                                                               | FIXED  | review batch/2026-11-30    | TS-50   |
 | B-152 | S3  | desktop        | A draft slot holding a champion id missing from the cached catalog rendered as empty and offered no Clear                                                                                                                                                              | FIXED  | review batch/2026-11-30    | TS-49   |
 | B-151 | S3  | desktop        | `ChampionPicker` did not scroll the keyboard-highlighted option into view, so Enter could select a champion the user could not see                                                                                                                                     | FIXED  | review batch/2026-11-30    | TS-48   |
 | B-150 | S3  | desktop        | On first launch the pick screen showed "no cache yet" as a red load failure for the whole launch download                                                                                                                                                              | FIXED  | review batch/2026-11-30    | TS-47   |
@@ -158,6 +159,15 @@ Review notes that predate the bug log live in [Review history](#review-history) 
 - Fix (commit/ticket): not fixed in the 2026-11-30 review batch (the files are the batch's instructions and are not edited). The owner removes `fable-instructions/` (or formats it) before pushing. Until then the batch gate is "no new failure compared with the baseline": typecheck, lint and tests green, and Prettier warns on these three files only.
 
 ## Fixed
+
+### B-153 — "Use <role>" did nothing for a role disabled by the coverage verdict — FIXED
+
+- Severity / Area: S3 / desktop (`components/LcuStatusBar.tsx`, `screens/PickScreen.tsx`, `components/AppShell.tsx`)
+- Steps to reproduce: the coverage verdict (D-126) disables a role, the client assigns it, click "Use <role>".
+- Expected / Actual: expected the button only for a selectable role, otherwise an explanation; actual `App.role` silently changed, `activeRole` fell back to the previous role, the hint and button stayed and nothing visible happened.
+- Environment: static-render unit test (macOS, Node 26).
+- Suspected cause: `LcuStatusBar` never received `enabledRoles`; the button called `setRole` without an eligibility check.
+- Fix (commit/ticket): `AppShell` passes `enabledRoles` to `PickScreen` (new optional prop); `PickScreen` computes `roleAvailability(enabledRoles)[detectedRole].enabled` (the `RoleSelector` rule) into the new `LcuStatusBar` prop `roleSelectable` (default true); when false the bar shows "Detected role: <role>" plus `strings.roleNeedsData` and no button. Refines D-146 item 6 without a new decision; one sentence added to the BL-041b paragraph of SPECS. Regression test: `components/lcu-status-bar.test.ts`.
 
 ### B-152 — Slot with an id missing from the catalog looked empty and could not be cleared — FIXED
 

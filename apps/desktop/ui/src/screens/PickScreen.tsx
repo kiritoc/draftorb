@@ -63,6 +63,7 @@ import { PickRecommendations } from '../components/PickRecommendations';
 import { PickScreenFrame } from '../components/PickScreenFrame';
 import { pickLoadView } from '../pick/pick-load-view';
 import { PoolEditor } from '../components/PoolEditor';
+import { roleAvailability } from '../roles';
 import { strings } from '../strings';
 
 const DEFAULT_RANK: Rank = 'DIAMOND';
@@ -108,6 +109,8 @@ export interface PickScreenProps {
    * the hint (the role selector stays the only way to change roles).
    */
   onRoleChange?: (role: Role) => void;
+  /** D-126 coverage verdict; the detected-role hint offers only selectable roles (B-153). */
+  enabledRoles?: readonly Role[];
 }
 
 export function PickScreen({
@@ -121,6 +124,7 @@ export function PickScreen({
   onMatchupEnabledChange,
   lcuEnabled = true,
   onRoleChange,
+  enabledRoles,
 }: PickScreenProps) {
   // Tagged with the role it was loaded for (B-113): after a role switch the
   // previous role's tables read as "loading" until the new load resolves.
@@ -686,6 +690,9 @@ export function PickScreen({
             detectedRole={lcuDetectedRole}
             currentRole={role}
             onUseRole={onRoleChange}
+            roleSelectable={
+              lcuDetectedRole === null || roleAvailability(enabledRoles)[lcuDetectedRole].enabled
+            }
             autoActive={hasLcuAutoFields(lcuAuto)}
             confirmed={lcuAuto.confirmed}
             onConfirm={() => applyLcuAuto(confirmLcuAutoFill())}

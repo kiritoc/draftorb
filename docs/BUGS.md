@@ -6,6 +6,7 @@ Severity: S1 blocker, S2 major, S3 minor, S4 cosmetic. Status: OPEN, INVESTIGATI
 
 | ID    | Sev | Area           | Title                                                                                                                                                                                                                                                                  | Status | Found by/date              | Ticket  |
 | ----- | --- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | -------------------------- | ------- |
+| B-152 | S3  | desktop        | A draft slot holding a champion id missing from the cached catalog rendered as empty and offered no Clear                                                                                                                                                              | FIXED  | review batch/2026-11-30    | TS-49   |
 | B-151 | S3  | desktop        | `ChampionPicker` did not scroll the keyboard-highlighted option into view, so Enter could select a champion the user could not see                                                                                                                                     | FIXED  | review batch/2026-11-30    | TS-48   |
 | B-150 | S3  | desktop        | On first launch the pick screen showed "no cache yet" as a red load failure for the whole launch download                                                                                                                                                              | FIXED  | review batch/2026-11-30    | TS-47   |
 | B-149 | S4  | desktop        | Expert rune pages used a React key of styles and keystone only, so two top pages differing in minor runes or stat shards got the same key                                                                                                                              | FIXED  | review batch/2026-11-30    | TS-46   |
@@ -157,6 +158,15 @@ Review notes that predate the bug log live in [Review history](#review-history) 
 - Fix (commit/ticket): not fixed in the 2026-11-30 review batch (the files are the batch's instructions and are not edited). The owner removes `fable-instructions/` (or formats it) before pushing. Until then the batch gate is "no new failure compared with the baseline": typecheck, lint and tests green, and Prettier warns on these three files only.
 
 ## Fixed
+
+### B-152 — Slot with an id missing from the catalog looked empty and could not be cleared — FIXED
+
+- Severity / Area: S3 / desktop (`components/ChampionPicker.tsx`)
+- Steps to reproduce: the cached `champions.json` is older than the live patch (new champion, or the offline stale cache) and the client auto-fills that champion into a slot.
+- Expected / Actual: expected "Champion <id>" and a Clear option; actual the "Search champion…" placeholder with an auto badge and no Clear, while the id still fed `draftInput` and the blocked ids.
+- Environment: static-render unit test (macOS, Node 26); trigger needs an id absent from the cache.
+- Suspected cause: label and Clear option both came from `champions.find(...)`.
+- Fix (commit/ticket): `hasValue = value !== null` drives the Clear entry and the option indices; the label falls back to `strings.championFallback(value)` like other consumers; new exported pure `pickerOptions(hasValue, filtered)`. The portrait stays conditional on a catalog entry; `lcu-autofill.ts` unchanged. Regression tests: `components/champion-picker.test.ts` fallback label and `pickerOptions` cases.
 
 ### B-151 — ChampionPicker did not keep the highlighted option visible — FIXED
 

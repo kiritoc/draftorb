@@ -174,6 +174,29 @@ jobs:
           RIOT_API_KEY: ${{ secrets.RIOT_API_KEY }}
         run: pnpm etl timeline euw1 --limit 200 || echo "::warning::timeline ingestion failed; item_build keeps previous data"
 
+      # B-136: `pnpm etl static` above imports Data Dragon's newest patch, but
+      # export reads catalogs for the database's latest patch. When the two
+      # differ (Data Dragon lists a patch before its matches are stored),
+      # import the catalogs for the database's patch too. Non-fatal: without
+      # them `validate-export` fails and the previous exports are kept.
+      - name: Import static data for the database's latest patch
+        run: |
+          label=$(cd packages/etl && node -e '
+            const Database = require("better-sqlite3");
+            const db = new Database(process.env.DRAFTORB_DB_PATH, { readonly: true });
+            const row = db.prepare(
+              "SELECT m.patch AS patch FROM matches m JOIN patches p ON p.version_label = m.patch ORDER BY p.patch_index DESC LIMIT 1"
+            ).get();
+            process.stdout.write(row ? row.patch : "");
+          ')
+          if [ -z "$label" ]; then
+            echo "No stored patch; skipping"
+          elif [ -f "data/public/$label/champions.json" ]; then
+            echo "Static catalogs for $label already imported"
+          else
+            pnpm etl static "$label" || echo "::warning::static import for patch $label failed"
+          fi
+
       - name: Rebuild aggregates and export
         run: |
           pnpm etl aggregate

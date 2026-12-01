@@ -6,7 +6,7 @@ Severity: S1 blocker, S2 major, S3 minor, S4 cosmetic. Status: OPEN, INVESTIGATI
 
 | ID    | Sev | Area           | Title                                                                                                                                                                                                                                                                  | Status | Found by/date              | Ticket  |
 | ----- | --- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | -------------------------- | ------- |
-| B-136 | S3  | etl            | `pnpm etl static` writes catalogs under Data Dragon's newest patch while `export` reads them under the database's latest patch, so the scheduled run fails `validate-export` when the two differ                                                                       | OPEN   | review batch/2026-11-30    | TS-31   |
+| B-136 | S3  | etl            | `pnpm etl static` writes catalogs under Data Dragon's newest patch while `export` reads them under the database's latest patch, so the scheduled run fails `validate-export` when the two differ                                                                       | FIXED  | review batch/2026-11-30    | TS-31   |
 | B-135 | S3  | etl            | `patch-meta.json` was built from a hand-checked `ingest_state` row instead of the shared `patchMetaSchema`, so a malformed snapshot was exported and then rejected by the desktop loader                                                                               | FIXED  | review batch/2026-11-30    | TS-30   |
 | B-134 | S4  | etl            | `export` did not compare the target patch with the patch the aggregates were computed for, so aggregates of one patch could be published under another without a warning                                                                                               | FIXED  | review batch/2026-11-30    | TS-29   |
 | B-133 | S3  | etl            | `prune` did not recount `participants.champion_games`, so players who lost games kept a stale count and stayed experts on games that no longer exist                                                                                                                   | FIXED  | review batch/2026-11-30    | TS-34   |
@@ -102,15 +102,6 @@ Review notes that predate the bug log live in [Review history](#review-history) 
 
 ## Open (details)
 
-### B-136 — Static catalogs and export could target different patches — OPEN
-
-- Severity / Area: S3 / etl (`ddragon.ts` `importStaticData`, `.github/workflows/etl.yml`)
-- Steps to reproduce: Data Dragon lists patch X+1 while the newest stored match is on X; the scheduled run imports catalogs into `data/public/X+1/`, exports `X` without catalogs and `validate-export` throws on the missing `champions.json`.
-- Expected / Actual: expected catalogs for the exported patch; actual nothing is published until X+1 matches arrive (the previous exports release stays, so the app shows stale data).
-- Environment: code path read and unit-tested (macOS, Node 26); Data Dragon timing not observed.
-- Suspected cause: `static` only accepted a full version, and the export hint passed a `major.minor` label that was then used as a CDN version.
-- Fix (commit/ticket): script half: `importStaticData` resolves a `major.minor` label to the newest matching `versions.json` entry (shared `resolvePatchVersions`, moved from `item-catalog.ts` to `patches.ts`) and throws `No Data Dragon version matches patch <label>` otherwise. Regression tests: `ddragon.test.ts` "resolves a major.minor label to the newest matching Data Dragon version (B-136)" and the unknown-label case. Workflow half pending in the next commit.
-
 ### B-125 — Live Client Data reader uses plain HTTP; Riot documents HTTPS — OPEN
 
 - Severity / Area: S3 / desktop (`apps/desktop/src-tauri/src/live_client.rs` `DEFAULT_BASE_URL`, `http_client`; D-147 item 1; SPECS §9 item 2; review finding F-12)
@@ -151,6 +142,15 @@ Review notes that predate the bug log live in [Review history](#review-history) 
 - Fix (commit/ticket): not fixed in the 2026-11-30 review batch (the files are the batch's instructions and are not edited). The owner removes `fable-instructions/` (or formats it) before pushing. Until then the batch gate is "no new failure compared with the baseline": typecheck, lint and tests green, and Prettier warns on these three files only.
 
 ## Fixed
+
+### B-136 — Static catalogs and export could target different patches — FIXED
+
+- Severity / Area: S3 / etl (`ddragon.ts` `importStaticData`, `.github/workflows/etl.yml`)
+- Steps to reproduce: Data Dragon lists patch X+1 while the newest stored match is on X; the scheduled run imports catalogs into `data/public/X+1/`, exports `X` without catalogs and `validate-export` throws on the missing `champions.json`.
+- Expected / Actual: expected catalogs for the exported patch; actual nothing is published until X+1 matches arrive (the previous exports release stays, so the app shows stale data).
+- Environment: code path read and unit-tested (macOS, Node 26); Data Dragon timing not observed.
+- Suspected cause: `static` only accepted a full version, and the export hint passed a `major.minor` label that was then used as a CDN version.
+- Fix (commit/ticket): script half: `importStaticData` resolves a `major.minor` label to the newest matching `versions.json` entry (shared `resolvePatchVersions`, moved from `item-catalog.ts` to `patches.ts`) and throws `No Data Dragon version matches patch <label>` otherwise. Regression tests: `ddragon.test.ts` "resolves a major.minor label to the newest matching Data Dragon version (B-136)" and the unknown-label case. Workflow half: `etl.yml` gains a non-fatal step before `Rebuild aggregates and export` that reads the database's latest patch label (same query as `latestPatch`) and runs `pnpm etl static <label>` when `data/public/<label>/champions.json` is missing. Not run: no CI in this run.
 
 ### B-135 — patch-meta.json was not validated against its shared schema — FIXED
 

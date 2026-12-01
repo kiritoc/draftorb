@@ -581,7 +581,6 @@ describe('RiotClient', () => {
       const client = new RiotClient({
         apiKey: dummyApiKey,
         fetchFn: mockFetch,
-        logWarnings: true,
       });
 
       const schema = z.object({ id: z.number(), name: z.string() });

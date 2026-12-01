@@ -41,7 +41,6 @@ export class RiotClient {
   private readonly max5xxRetries: number;
   private readonly initialBackoffMs: number;
   private readonly max429Retries: number;
-  private readonly logWarnings: boolean;
 
   constructor(options: RiotClientOptions = {}) {
     if (options.autoLoadEnv !== false && !process.env.RIOT_API_KEY && !options.apiKey) {
@@ -71,7 +70,6 @@ export class RiotClient {
     this.max5xxRetries = options.max5xxRetries ?? 5;
     this.initialBackoffMs = options.initialBackoffMs ?? 500;
     this.max429Retries = options.max429Retries ?? 5;
-    this.logWarnings = options.logWarnings ?? true;
   }
 
   getRateLimiter(): RiotRateLimiter {

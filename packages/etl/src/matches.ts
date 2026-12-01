@@ -387,9 +387,12 @@ export async function ingestMatches(
       { listed: 0, stored: 0, duplicates: 0, filtered: 0, invalid: 0 },
     );
 
+    // Players reached and not skipped (B-169): a budget or early stop leaves
+    // the rest of the list unreached, so it is not counted.
+    const playersProcessed = playerResults.length - playersSkipped;
     log(
       `Ingestion ${stoppedEarly ? 'stopped early' : 'complete'}: ` +
-        `${players.length - playersSkipped}/${players.length} players, ` +
+        `${playersProcessed}/${players.length} players, ` +
         `${totals.stored} stored, ${totals.duplicates} duplicates, ${totals.filtered} filtered, ` +
         `${totals.invalid} invalid; failed=${playersFailed}.`,
     );
@@ -397,7 +400,7 @@ export async function ingestMatches(
     return {
       platform,
       sincePatch,
-      playersProcessed: players.length - playersSkipped,
+      playersProcessed,
       playersSkipped,
       playersFailed,
       stoppedEarly,

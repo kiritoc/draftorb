@@ -692,6 +692,8 @@ describe('match ingestion', () => {
     const result = await ingestMatches({ platform: PLATFORM, db, client, timeBudgetMs: 0 });
 
     expect(result.budgetExhausted).toBe(true);
+    // B-169: a player never reached is not counted as processed.
+    expect(result.playersProcessed).toBe(0);
     expect(client.getMatchIdsByPuuid).not.toHaveBeenCalled();
     expect(client.getLeagueEntriesByPuuid).not.toHaveBeenCalled();
     db.close();

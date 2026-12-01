@@ -6,6 +6,7 @@ Severity: S1 blocker, S2 major, S3 minor, S4 cosmetic. Status: OPEN, INVESTIGATI
 
 | ID    | Sev | Area           | Title                                                                                                                                                                                                                                                                  | Status | Found by/date              | Ticket  |
 | ----- | --- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | -------------------------- | ------- |
+| B-158 | S4  | engine         | A reason's level used the raw `deltaPp` while the displayed delta and the counteredBy warning used the rounded one, so they disagreed at a threshold                                                                                                                   | FIXED  | review batch/2026-11-30    | TS-52   |
 | B-157 | S4  | desktop        | The BL-002 `report_metrics` spike command ships in production builds and every launch writes `%TEMP%/draftorb-spike-metrics.json`                                                                                                                                      | OPEN   | review batch/2026-11-30    | F-11    |
 | B-156 | S4  | desktop        | The `profile_file.rs` and `repo_pool.rs` Rust tests left their temp directories behind                                                                                                                                                                                 | FIXED  | review batch/2026-11-30    | F-10    |
 | B-155 | S4  | desktop        | A malformed LCU gameflow-phase body was reported as a healthy idle phase `""` instead of unavailable                                                                                                                                                                   | FIXED  | review batch/2026-11-30    | F-08    |
@@ -172,6 +173,15 @@ Review notes that predate the bug log live in [Review history](#review-history) 
 - Fix (commit/ticket): not fixed in the 2026-11-30 review batch (the files are the batch's instructions and are not edited). The owner removes `fable-instructions/` (or formats it) before pushing. Until then the batch gate is "no new failure compared with the baseline": typecheck, lint and tests green, and Prettier warns on these three files only.
 
 ## Fixed
+
+### B-158 — Reason level used the raw delta, the display and warning the rounded one — FIXED
+
+- Severity / Area: S4 / engine (`recommend-reasons.ts` `buildReasons`)
+- Steps to reproduce: a counter pair with raw delta -4.497 pp and n 500 (matchup layers enabled).
+- Expected / Actual: expected one value everywhere; actual shown -4.50 pp, level -2 (L2) and a hard-counter warning (which uses the rounded value).
+- Environment: unit test (macOS, Node 26); only reachable with matchup layers enabled.
+- Suspected cause: `levelFromConfig` and `mapDeltaPpToLevel` received the unrounded delta.
+- Fix (commit/ticket): levels for pair, lane, comp and blind reasons use `roundDeltaPp(deltaPp)`; thresholds and `mapDeltaPpToLevel` unchanged; golden suite passes unedited. Class B decision D-152 and a SPECS §5 clarification. Regression test: `recommend-reasons.test.ts` "computes levels from the displayed (rounded) delta (B-158)".
 
 ### B-156 — Rust profile_file/repo_pool tests left temp directories behind — FIXED
 

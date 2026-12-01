@@ -63,7 +63,8 @@ export function buildReasons(
       deltaPp: d.deltaPp,
       n: d.n,
       lowData: d.lowData,
-      level: toReasonLevel(levelFromConfig(d.deltaPp, d.n, config)),
+      // Levels use the displayed (rounded) delta, like the counteredBy warning (D-152).
+      level: toReasonLevel(levelFromConfig(roundDeltaPp(d.deltaPp), d.n, config)),
     });
   }
 
@@ -81,7 +82,7 @@ export function buildReasons(
       deltaPp: lane.deltaPp,
       n: lane.n,
       lowData: lane.lowData,
-      level: toReasonLevel(levelFromConfig(lane.deltaPp, lane.n, config)),
+      level: toReasonLevel(levelFromConfig(roundDeltaPp(lane.deltaPp), lane.n, config)),
     });
   }
 
@@ -90,7 +91,7 @@ export function buildReasons(
   // negative levels keep their full magnitude (SPECS §5).
   const unsampledLevel = (d: number): ReasonLevel => {
     const level = mapDeltaPpToLevel(
-      d,
+      roundDeltaPp(d),
       UNSAMPLED_LEVEL_NEFF,
       UNSAMPLED_LEVEL_MIN_GAMES,
       UNSAMPLED_LEVEL_HIGH_MIN_GAMES,

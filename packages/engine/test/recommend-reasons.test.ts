@@ -128,6 +128,16 @@ describe('buildReasons', () => {
     const [r] = buildReasons(inputs({ compDeltaPp: 0.5 }), DEFAULT_CONFIG);
     expect(r?.level).toBe(0);
   });
+
+  it('computes levels from the displayed (rounded) delta (B-158)', () => {
+    const levelOf = (deltaPp: number) =>
+      buildReasons(inputs({ pairDeltas: [pair('enemy', 200, deltaPp, 500)] }), DEFAULT_CONFIG)[0]
+        ?.level;
+    expect(levelOf(-4.497)).toBe(-3);
+    expect(levelOf(0.996)).toBe(1);
+    expect(levelOf(2.4951)).toBe(2);
+    expect(levelOf(0.994)).toBe(0);
+  });
 });
 
 describe('toRecommendation', () => {

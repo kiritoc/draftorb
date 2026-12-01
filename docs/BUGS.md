@@ -6,6 +6,7 @@ Severity: S1 blocker, S2 major, S3 minor, S4 cosmetic. Status: OPEN, INVESTIGATI
 
 | ID    | Sev | Area           | Title                                                                                                                                                                                                                                                                  | Status | Found by/date              | Ticket  |
 | ----- | --- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | -------------------------- | ------- |
+| B-154 | S4  | desktop        | Pick-screen orchestration (data loaders, engine call, draft transitions) lived inside `PickScreen.tsx` and was duplicated in `SetupScreen.tsx` and `DraftSlot.tsx`, so no test could reach it (refactor R4)                                                            | FIXED  | review batch/2026-11-30    | R4      |
 | B-153 | S3  | desktop        | The LCU "Use <role>" button did nothing when the detected role was disabled by the coverage verdict, with no explanation                                                                                                                                               | FIXED  | review batch/2026-11-30    | TS-50   |
 | B-152 | S3  | desktop        | A draft slot holding a champion id missing from the cached catalog rendered as empty and offered no Clear                                                                                                                                                              | FIXED  | review batch/2026-11-30    | TS-49   |
 | B-151 | S3  | desktop        | `ChampionPicker` did not scroll the keyboard-highlighted option into view, so Enter could select a champion the user could not see                                                                                                                                     | FIXED  | review batch/2026-11-30    | TS-48   |
@@ -159,6 +160,15 @@ Review notes that predate the bug log live in [Review history](#review-history) 
 - Fix (commit/ticket): not fixed in the 2026-11-30 review batch (the files are the batch's instructions and are not edited). The owner removes `fable-instructions/` (or formats it) before pushing. Until then the batch gate is "no new failure compared with the baseline": typecheck, lint and tests green, and Prettier warns on these three files only.
 
 ## Fixed
+
+### B-154 — Pick-screen orchestration was untestable and duplicated (refactor R4) — FIXED
+
+- Severity / Area: S4 / desktop maintainability (`screens/PickScreen.tsx`, `screens/SetupScreen.tsx`, `components/DraftSlot.tsx`)
+- Steps to reproduce: n/a (structure). `PickScreen.tsx` was 747 lines with business logic in the component (CONVENTIONS), the pick-data and catalog loaders were repeated in `SetupScreen` with different semantics, the "new champion clears the role" rule existed twice, and the engine result was copied from an effect into five states (one committed render paired a new reset key with old lists).
+- Expected / Actual: expected pure, tested transitions and one loader; actual none of it was reachable without a DOM.
+- Environment: unit tests (macOS, Node 26); no DOM test environment for the hook.
+- Suspected cause: features accreted in the screen component.
+- Fix (commit/ticket): refactor R4 (class B, approved through the full-scope decision): `pick/use-pick-data.ts` `usePickData(role | null, dataReadyNonce)` (role-tagged data, catalog, icon version, `status` loading/noCache/error/ready) used by both screens; `pick/run-recommend.ts` `runRecommend` (pure, wraps the try/catch) used through `useMemo`; `pick/draft-entry.ts` `assignChampion`, `pickPatch`, `rolePatch` used by `applyEntryPick`, `applyEntryRole` and `DraftSlot.handleChampion`. The matchup-config load stays in `PickScreen`, reset to null for every new dataset (D-133). No visual change, no engine/shared/`apps/web` change, LCU merge untouched. Setup now keeps the current role's data on a reload like the pick screen. Tests: `pick/draft-entry.test.ts` transitions, `pick/run-recommend.test.ts`. Work-item id: a bug id, because a backlog id needs an owner-created GitHub issue.
 
 ### B-153 — "Use <role>" did nothing for a role disabled by the coverage verdict — FIXED
 

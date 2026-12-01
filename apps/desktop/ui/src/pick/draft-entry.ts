@@ -7,7 +7,7 @@
  * rules so the component stays a thin view. Pure: no DOM, no I/O.
  */
 
-import type { ChampionId } from '@draftorb/shared';
+import type { ChampionId, Role } from '@draftorb/shared';
 
 /** A pick slot that can receive a champion through the entry bar. */
 export type PickTarget =
@@ -110,4 +110,52 @@ export function removesLastBanOnKey(
 /** Most recently added ban, or undefined when the list is empty. */
 export function lastBan(bans: readonly ChampionId[]): ChampionId | undefined {
   return bans[bans.length - 1];
+}
+
+// --- Draft transitions (refactor R4): pure patches `commitDraft` applies. ---
+// Slots are declared structurally so DraftSlotState and the LCU slot shapes
+// fit without a fourth slot type.
+
+/**
+ * A slot receiving `championId`: the role survives only when the champion
+ * is unchanged (a new champion clears a role set for the previous one).
+ */
+export function assignChampion(
+  slot: { championId: ChampionId | null; role?: Role },
+  championId: ChampionId | null,
+): { championId: ChampionId | null; role?: Role } {
+  return { ...slot, championId, role: slot.championId === championId ? slot.role : undefined };
+}
+
+type Slot = { championId: ChampionId | null; role?: Role };
+
+/** Patch assigning `championId` to the pick target at `targetIndex`; other slots keep identity. */
+export function pickPatch(
+  fields: { user: Slot; allies: readonly Slot[]; enemies: readonly Slot[] },
+  targetIndex: number,
+  championId: ChampionId,
+): { user?: Slot; allies?: Slot[]; enemies?: Slot[] } {
+  const target = PICK_TARGETS[targetIndex];
+  if (target === undefined) return {};
+  if (target.kind === 'user') return { user: assignChampion(fields.user, championId) };
+  const assign = (slots: readonly Slot[]): Slot[] =>
+    slots.map((slot, index) => (index === target.index ? assignChampion(slot, championId) : slot));
+  return target.kind === 'ally'
+    ? { allies: assign(fields.allies) }
+    : { enemies: assign(fields.enemies) };
+}
+
+/** Patch setting the role of the ally/enemy target at `targetIndex`; the user slot has no role. */
+export function rolePatch(
+  fields: { allies: readonly Slot[]; enemies: readonly Slot[] },
+  targetIndex: number,
+  role: Role | undefined,
+): { allies?: Slot[]; enemies?: Slot[] } {
+  const target = PICK_TARGETS[targetIndex];
+  if (target === undefined || target.kind === 'user') return {};
+  const withRole = (slots: readonly Slot[]): Slot[] =>
+    slots.map((slot, index) => (index === target.index ? { ...slot, role } : slot));
+  return target.kind === 'ally'
+    ? { allies: withRole(fields.allies) }
+    : { enemies: withRole(fields.enemies) };
 }

@@ -7,16 +7,12 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 
-import { DEFAULT_CONFIG, indexBaselines, rankToBucket, recommend } from '@draftorb/engine';
+import { indexBaselines, rankToBucket } from '@draftorb/engine';
 import {
-  type Champion,
   type ChampionId,
   type DraftInput,
-  type InsufficientDataEntry,
   type PoolConfig,
-  type PoolUnavailableEntry,
   type Rank,
-  type Recommendation,
   rankSchema,
   type Role,
 } from '@draftorb/shared';
@@ -24,10 +20,8 @@ import type { ProfileLoad } from '../profile/profile-export';
 import type { DraftHandoff } from '../draft-handoff';
 import { emptyPool, loadPool, savePool } from '../pool/pool-store';
 import { dropUnknownChampions, serializePoolConfig } from '../pool/pool-model';
-import { loadChampionCatalog, loadPickData, type ChampionCatalog } from '../data/export-data';
 import { loadMatchupConfig, type MatchupConfig } from '../data/backtest-report';
 import { championName } from '../champion-name';
-import { loadChampionIconVersion } from '../data/champion-icons';
 import { championsForSlot } from '../pick/champion-availability';
 import { enemyRoleViews } from '../pick/enemy-roles';
 import {
@@ -35,9 +29,12 @@ import {
   isPickTargetIndex,
   nextEmptyTarget,
   PICK_TARGETS,
+  pickPatch,
   removeBan,
+  rolePatch,
 } from '../pick/draft-entry';
-import { pickDataForRole, type LoadedPickData } from '../pick/pick-data-role';
+import { runRecommend } from '../pick/run-recommend';
+import { usePickData } from '../pick/use-pick-data';
 import { DraftSlot, type DraftSlotEditAspect, type DraftSlotState } from '../components/DraftSlot';
 import { DraftEntryBar, type EntryTargetInfo } from '../components/DraftEntryBar';
 import { LcuStatusBar } from '../components/LcuStatusBar';
@@ -126,19 +123,19 @@ export function PickScreen({
   onRoleChange,
   enabledRoles,
 }: PickScreenProps) {
-  // Tagged with the role it was loaded for (B-113): after a role switch the
-  // previous role's tables read as "loading" until the new load resolves.
-  const [loadedPickData, setLoadedPickData] = useState<LoadedPickData | null>(null);
-  const pickData = pickDataForRole(loadedPickData, role);
+  // Role-tagged pick data and the champion catalog (B-113, refactor R4):
+  // after a role switch the previous role's tables read as "loading".
+  const {
+    pickData,
+    champions,
+    iconVersion,
+    status: pickDataStatus,
+    error: pickDataError,
+  } = usePickData(noEligibleRole ? null : role, dataReadyNonce);
   // D-133: matchup layers run only when the archived backtest report
   // validates them for this role on the loaded patch; null keeps the
   // champion-baseline ranking (fail-safe).
   const [matchupConfig, setMatchupConfig] = useState<MatchupConfig | null>(null);
-  const [catalog, setCatalog] = useState<ChampionCatalog | null>(null);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  // B-150: "nothing cached" is a state, not an error (first launch downloads).
-  const [noCache, setNoCache] = useState(false);
-  const [iconVersion, setIconVersion] = useState<string | null>(null);
   const [poolConfig, setPoolConfig] = useState<PoolConfig>(emptyPool());
   const [poolEditorOpen, setPoolEditorOpen] = useState(false);
   const [user, setUser] = useState<DraftSlotState>({ championId: null });
@@ -151,11 +148,6 @@ export function PickScreen({
   const [userRank, setUserRank] = useState<Rank>(DEFAULT_RANK);
   const [bans, setBans] = useState<ChampionId[]>([]);
   const [activeIndex, setActiveIndex] = useState(0);
-  const [recommendations, setRecommendations] = useState<Recommendation[]>([]);
-  const [poolRecommendations, setPoolRecommendations] = useState<Recommendation[]>([]);
-  const [poolUnavailable, setPoolUnavailable] = useState<PoolUnavailableEntry[]>([]);
-  const [insufficientData, setInsufficientData] = useState<InsufficientDataEntry[]>([]);
-  const [recommendError, setRecommendError] = useState<string | null>(null);
   const [poolDropped, setPoolDropped] = useState<number[]>([]);
   // BL-041b: latest LCU poll state (status bar) and the auto-fill merge
   // state (which fields the client currently owns). Refs mirror the live
@@ -230,52 +222,23 @@ export function PickScreen({
     return () => poller.stop();
   }, []);
 
+  // D-133 fail-safe: every new dataset (role change or reload) starts from
+  // the baseline ranking until the backtest report for it resolves.
   useEffect(() => {
-    if (noEligibleRole) {
-      setLoadedPickData(null);
-      setMatchupConfig(null);
-      setLoadError(null);
-      setNoCache(false);
-      return;
-    }
-    let cancelled = false;
-    // Fail-safe: never let a previous role/patch report config leak into the
-    // next load; the baseline ranking applies until the fresh report resolves.
     setMatchupConfig(null);
-    void (async () => {
-      try {
-        const loaded = await loadPickData(role);
-        if (cancelled) return;
-        if (loaded === null) {
-          setLoadError(null);
-          setNoCache(true);
-          return;
-        }
-        setLoadError(null);
-        setNoCache(false);
-        setLoadedPickData({ role, data: loaded });
-        void loadMatchupConfig(role)
-          .then((config) => {
-            if (!cancelled) setMatchupConfig(config);
-          })
-          .catch(() => {
-            if (!cancelled) setMatchupConfig(null);
-          });
-        void loadChampionIconVersion(loaded.patch)
-          .then((version) => {
-            if (!cancelled) setIconVersion(version);
-          })
-          .catch(() => {});
-      } catch (err) {
-        if (!cancelled) {
-          setLoadError(err instanceof Error ? err.message : String(err));
-        }
-      }
-    })();
+    if (pickData === null) return;
+    let cancelled = false;
+    void loadMatchupConfig(role)
+      .then((config) => {
+        if (!cancelled) setMatchupConfig(config);
+      })
+      .catch(() => {
+        if (!cancelled) setMatchupConfig(null);
+      });
     return () => {
       cancelled = true;
     };
-  }, [role, dataReadyNonce, noEligibleRole]);
+  }, [pickData, role]);
 
   // B-089: report whether matchup layers are active so the header pill can
   // show "Baseline ranking" only in baseline mode (D-133). null config is
@@ -283,26 +246,6 @@ export function PickScreen({
   useEffect(() => {
     onMatchupEnabledChange?.(matchupConfig !== null);
   }, [matchupConfig, onMatchupEnabledChange]);
-
-  // Champion catalog for the pool editor: role-independent, so it stays
-  // usable when no role is eligible or pick data fails to load (BL-050).
-  useEffect(() => {
-    let cancelled = false;
-    void loadChampionCatalog()
-      .then((loaded) => {
-        if (cancelled || loaded === null) return;
-        setCatalog(loaded);
-        void loadChampionIconVersion(loaded.patch)
-          .then((version) => {
-            if (!cancelled) setIconVersion(version);
-          })
-          .catch(() => {});
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, [dataReadyNonce]);
 
   // The pool loads independently of aggregates so the editor (and its JSON
   // backup) stays usable when pick data is missing or fails to load.
@@ -323,12 +266,6 @@ export function PickScreen({
     };
   }, [dataReadyNonce]);
 
-  // The catalog is the dedicated lightweight loader: prefer it so a stale
-  // pickData from a previous patch cannot mask a newer champions.json.
-  const champions: Champion[] = useMemo(
-    () => catalog?.champions ?? pickData?.champions ?? [],
-    [pickData, catalog],
-  );
   // BL-051: per-bucket baseline index for the champion-average badge row;
   // rebuilt when the rank selector changes the bucket.
   const rankBucket = rankToBucket(userRank);
@@ -390,39 +327,18 @@ export function PickScreen({
     onDraftHandoffChange?.({ championId: userChampionId, draft: draftInput });
   }, [draftInput, userChampionId, onDraftHandoffChange]);
 
-  useEffect(() => {
-    if (pickData === null) {
-      // No stale lists from another role's data on the first render after
-      // the new data arrives (B-113).
-      setRecommendations([]);
-      setPoolRecommendations([]);
-      setPoolUnavailable([]);
-      setInsufficientData([]);
-      setRecommendError(null);
-      return;
-    }
-    try {
-      // D-133: the matchup layers run only when the archived backtest
-      // report validates them for this role on the loaded patch; anything
-      // else keeps the champion-baseline ranking (fail-safe).
-      const result = recommend(draftInput, pickData.data, {
-        ...DEFAULT_CONFIG,
-        matchupEnabled: matchupConfig?.enabled ?? false,
-        matchupShrinkK: matchupConfig?.shrinkK ?? 0,
-      });
-      setRecommendations(result.recommendations);
-      setPoolRecommendations(result.poolRecommendations ?? []);
-      setPoolUnavailable(result.poolUnavailable ?? []);
-      setInsufficientData(result.insufficientData);
-      setRecommendError(null);
-    } catch (err) {
-      setRecommendations([]);
-      setPoolRecommendations([]);
-      setPoolUnavailable([]);
-      setInsufficientData([]);
-      setRecommendError(err instanceof Error ? err.message : String(err));
-    }
-  }, [draftInput, pickData, matchupConfig]);
+  // Derived in the same render as draftInput/poolIds (refactor R4): no
+  // committed render pairs a new reset key with stale lists.
+  const {
+    recommendations,
+    poolRecommendations,
+    poolUnavailable,
+    insufficientData,
+    error: recommendError,
+  } = useMemo(
+    () => runRecommend(draftInput, pickData?.data ?? null, matchupConfig),
+    [draftInput, pickData, matchupConfig],
+  );
 
   /** Any user edit on a slot aspect clears its auto flag — manual wins (D-146). */
   const markSlotManual = (key: string, aspect?: DraftSlotEditAspect) =>
@@ -467,23 +383,7 @@ export function PickScreen({
     if (target === undefined) return;
     // Read the authoritative ref, not render state: rapid successive picks
     // (and a poll commit in between) must not lose earlier edits (BL-041b).
-    const fields = draftFieldsRef.current;
-    const assign = (slot: DraftSlotState): DraftSlotState => ({
-      ...slot,
-      championId,
-      role: slot.championId === championId ? slot.role : undefined,
-    });
-    if (target.kind === 'user') {
-      commitDraft({ user: assign(fields.user) });
-    } else if (target.kind === 'ally') {
-      commitDraft({
-        allies: fields.allies.map((s, i) => (i === target.index ? assign(s) : s)),
-      });
-    } else {
-      commitDraft({
-        enemies: fields.enemies.map((s, i) => (i === target.index ? assign(s) : s)),
-      });
-    }
+    commitDraft(pickPatch(draftFieldsRef.current, targetIndex, championId));
     markSlotManual(
       target.kind === 'user' ? lcuSlotKey('user') : lcuSlotKey(target.kind, target.index),
       'champion',
@@ -495,18 +395,9 @@ export function PickScreen({
 
   const applyEntryRole = (targetIndex: number, role: Role | undefined) => {
     const target = PICK_TARGETS[targetIndex];
-    const fields = draftFieldsRef.current;
-    if (target?.kind === 'ally') {
-      commitDraft({
-        allies: fields.allies.map((s, i) => (i === target.index ? { ...s, role } : s)),
-      });
-      markSlotManual(lcuSlotKey('ally', target.index), 'role');
-    } else if (target?.kind === 'enemy') {
-      commitDraft({
-        enemies: fields.enemies.map((s, i) => (i === target.index ? { ...s, role } : s)),
-      });
-      markSlotManual(lcuSlotKey('enemy', target.index), 'role');
-    }
+    if (target === undefined || target.kind === 'user') return;
+    commitDraft(rolePatch(draftFieldsRef.current, targetIndex, role));
+    markSlotManual(lcuSlotKey(target.kind, target.index), 'role');
   };
 
   const activeTarget = isPickTargetIndex(activeIndex) ? PICK_TARGETS[activeIndex] : undefined;
@@ -570,10 +461,11 @@ export function PickScreen({
     />
   );
 
+  const loadError = pickDataStatus === 'error' ? pickDataError : null;
   const loadView = pickLoadView({
     noEligibleRole,
     loadError,
-    noCache,
+    noCache: pickDataStatus === 'noCache',
     hasData: pickData !== null,
     dataReadyNonce,
   });

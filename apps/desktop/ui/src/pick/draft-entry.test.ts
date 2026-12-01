@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   addBan,
+  assignChampion,
   BAN_LIMIT,
   BAN_TARGET,
   canBan,
@@ -15,8 +16,10 @@ import {
   lastBan,
   nextEmptyTarget,
   PICK_TARGETS,
+  pickPatch,
   removeBan,
   removesLastBanOnKey,
+  rolePatch,
   targetIndexForDigit,
 } from './draft-entry';
 
@@ -117,5 +120,45 @@ describe('removesLastBanOnKey (B-148)', () => {
     expect(removesLastBanOnKey('Backspace', true, '', BAN_TARGET)).toBe(false);
     expect(removesLastBanOnKey('Backspace', false, 'a', BAN_TARGET)).toBe(false);
     expect(removesLastBanOnKey('Backspace', false, '', 0)).toBe(false);
+  });
+});
+
+describe('draft transitions (B-154, refactor R4)', () => {
+  const fields = {
+    user: { championId: null },
+    allies: [{ championId: 10, role: 'TOP' as const }, { championId: null }],
+    enemies: [{ championId: 20, role: 'MID' as const }],
+  };
+
+  it('assigning a different champion clears the role, the same champion keeps it', () => {
+    expect(assignChampion({ championId: 10, role: 'TOP' }, 11)).toEqual({
+      championId: 11,
+      role: undefined,
+    });
+    expect(assignChampion({ championId: 10, role: 'TOP' }, 10)).toEqual({
+      championId: 10,
+      role: 'TOP',
+    });
+  });
+
+  it('pickPatch touches only the targeted slot', () => {
+    expect(pickPatch(fields, 0, 5)).toEqual({ user: { championId: 5, role: undefined } });
+    const allyPatch = pickPatch(fields, 2, 7);
+    expect(allyPatch).toEqual({
+      allies: [fields.allies[0], { championId: 7, role: undefined }],
+    });
+    expect(allyPatch.allies?.[0]).toBe(fields.allies[0]);
+    expect(pickPatch(fields, 5, 20)).toEqual({ enemies: [{ championId: 20, role: 'MID' }] });
+    expect(pickPatch(fields, BAN_TARGET, 5)).toEqual({});
+  });
+
+  it('rolePatch edits ally and enemy roles only', () => {
+    expect(rolePatch(fields, 1, 'JUNGLE')).toEqual({
+      allies: [{ championId: 10, role: 'JUNGLE' }, fields.allies[1]],
+    });
+    expect(rolePatch(fields, 5, undefined)).toEqual({
+      enemies: [{ championId: 20, role: undefined }],
+    });
+    expect(rolePatch(fields, 0, 'TOP')).toEqual({});
   });
 });

@@ -141,9 +141,10 @@ async function runMatches(args: string[]): Promise<void> {
             : ' (no pool config)') +
           '.',
       );
+      // No puuid in the preview (D-078 point 9, B-170): index and rank_score only.
       for (const [index, player] of selected.entries()) {
         log.detail(
-          `${index + 1}. [${player.poolMatch ? 'pool' : 'rank'}] ${player.puuid} ` +
+          `${index + 1}. [${player.poolMatch ? 'pool' : 'rank'}] ` +
             `rank_score=${player.rank_score} ${player.done ? 'done' : 'pending'}`,
         );
       }

@@ -6,6 +6,7 @@ Severity: S1 blocker, S2 major, S3 minor, S4 cosmetic. Status: OPEN, INVESTIGATI
 
 | ID    | Sev | Area           | Title                                                                                                                                                                                                                                                                  | Status | Found by/date              | Ticket       |
 | ----- | --- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | -------------------------- | ------------ |
+| B-170 | S3  | etl            | `pnpm etl matches --dry-run` printed full player puuids                                                                                                                                                                                                                | FIXED  | review batch/2026-11-30    | TS-64 item 2 |
 | B-169 | S4  | etl            | `ingestMatches` reported players never reached after a budget or early stop as processed                                                                                                                                                                               | FIXED  | review batch/2026-11-30    | TS-64 item 1 |
 | B-168 | S4  | etl            | The rune export ordered `statShardIds` offense/defense/flex while the profile export used defense/flex/offense                                                                                                                                                         | FIXED  | review batch/2026-11-30    | TS-63        |
 | B-167 | S4  | desktop        | A nav aria-label, the rank option texts (raw enum codes such as GRANDMASTER) and the "pp" unit bypassed the `strings` module                                                                                                                                           | FIXED  | review batch/2026-11-30    | TS-62        |
@@ -184,6 +185,15 @@ Review notes that predate the bug log live in [Review history](#review-history) 
 - Fix (commit/ticket): not fixed in the 2026-11-30 review batch (the files are the batch's instructions and are not edited). The owner removes `fable-instructions/` (or formats it) before pushing. Until then the batch gate is "no new failure compared with the baseline": typecheck, lint and tests green, and Prettier warns on these three files only.
 
 ## Fixed
+
+### B-170 — matches --dry-run printed puuids — FIXED
+
+- Severity / Area: S3 / etl (`commands/matches.ts` `runMatches` dry-run preview)
+- Steps to reproduce: `pnpm etl matches euw1 --dry-run`.
+- Expected / Actual: expected no puuid in output (D-078 point 9: no player identifiers in logs); actual one puuid per selected player, which would land in a public workflow log if the preview ran there.
+- Environment: unit test (macOS, Node 26).
+- Suspected cause: the preview line included `player.puuid`.
+- Fix (commit/ticket): the preview prints the 1-based index, pool/rank reason, `rank_score` and done/pending only. Regression test: `commands/matches.test.ts` dry-run test asserts no puuid and identifies rows by `rank_score`.
 
 ### B-169 — matches counted unreached players as processed — FIXED
 

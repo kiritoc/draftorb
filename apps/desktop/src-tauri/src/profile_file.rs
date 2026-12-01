@@ -63,7 +63,9 @@ mod tests {
 
     #[test]
     fn read_rejects_an_invalid_name_before_touching_the_disk() {
-        assert!(read(s(&repo("badname")), "../x.json").is_err());
+        let dir = repo("badname");
+        assert!(read(s(&dir), "../x.json").is_err());
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -72,6 +74,7 @@ mod tests {
         assert_eq!(read(s(&dir), "index.json").unwrap(), None);
         fs::create_dir_all(dir.join("data").join("public").join("profiles")).unwrap();
         assert_eq!(read(s(&dir), "index.json").unwrap(), None);
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -79,6 +82,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("draftorb-profile-nodata-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         assert!(read(s(&dir), "index.json").is_err());
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -88,5 +92,6 @@ mod tests {
         fs::create_dir_all(&profiles).unwrap();
         fs::write(profiles.join("index.json"), "{}").unwrap();
         assert_eq!(read(s(&dir), "index.json").unwrap(), Some("{}".to_string()));
+        let _ = fs::remove_dir_all(&dir);
     }
 }

@@ -6,6 +6,7 @@ Severity: S1 blocker, S2 major, S3 minor, S4 cosmetic. Status: OPEN, INVESTIGATI
 
 | ID    | Sev | Area           | Title                                                                                                                                                                                                                                                                  | Status | Found by/date              | Ticket  |
 | ----- | --- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | -------------------------- | ------- |
+| B-156 | S4  | desktop        | The `profile_file.rs` and `repo_pool.rs` Rust tests left their temp directories behind                                                                                                                                                                                 | FIXED  | review batch/2026-11-30    | F-10    |
 | B-155 | S4  | desktop        | A malformed LCU gameflow-phase body was reported as a healthy idle phase `""` instead of unavailable                                                                                                                                                                   | FIXED  | review batch/2026-11-30    | F-08    |
 | B-154 | S4  | desktop        | Pick-screen orchestration (data loaders, engine call, draft transitions) lived inside `PickScreen.tsx` and was duplicated in `SetupScreen.tsx` and `DraftSlot.tsx`, so no test could reach it (refactor R4)                                                            | FIXED  | review batch/2026-11-30    | R4      |
 | B-153 | S3  | desktop        | The LCU "Use <role>" button did nothing when the detected role was disabled by the coverage verdict, with no explanation                                                                                                                                               | FIXED  | review batch/2026-11-30    | TS-50   |
@@ -161,6 +162,15 @@ Review notes that predate the bug log live in [Review history](#review-history) 
 - Fix (commit/ticket): not fixed in the 2026-11-30 review batch (the files are the batch's instructions and are not edited). The owner removes `fable-instructions/` (or formats it) before pushing. Until then the batch gate is "no new failure compared with the baseline": typecheck, lint and tests green, and Prettier warns on these three files only.
 
 ## Fixed
+
+### B-156 — Rust profile_file/repo_pool tests left temp directories behind — FIXED
+
+- Severity / Area: S4 / desktop Rust tests (`src-tauri/src/profile_file.rs`, `src-tauri/src/repo_pool.rs`)
+- Steps to reproduce: `cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml`, then list `draftorb-profile-*` / `draftorb-repopool-*` in the temp directory.
+- Expected / Actual: expected no leftovers (the `app_files` and `data_cache` tests clean up); actual 11 directories left per run (measured on macOS).
+- Environment: macOS, `cargo test`.
+- Suspected cause: the tests never removed their directories.
+- Fix (commit/ticket): every test removes its directory at the end, as the `app_files` tests do (F-10 temp-dir half; the user-agent half rode with F-05, B-123). Evidence: 0 leftovers after a run, 11 before.
 
 ### B-155 — Malformed gameflow-phase body reported as a healthy idle state — FIXED
 

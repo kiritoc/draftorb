@@ -1209,6 +1209,8 @@ starter bundles, build plans, modes — the retired ticket backlog
   reserves as D-081 — thresholds are uncalibrated priors and the analytic
   fallback stays labeled "rule" per D-103.
 
+Clarification (2026-11-30, B-138) — PROPOSED (gap: D-093 says only "slotIdx from owned completed/boots items"; assumption used): the engine indexes the next purchase the way the ETL stores `slot_idx` (completed items owned after the purchase): slot 0 only when no completed item is owned and `time <= starterWindowSeconds` (45 s), otherwise completed items owned + 1; at `ITEM_QUEST_SLOT_IDX` (7) or more the inventory is full and `recommendItems` returns no picks. Previously the engine read the previous slot's statistics and offered starters at any game time with no completed item. Not reachable from the shipped app (only `scripts/items-smoke.ts` and tests call `recommendItems`).
+
 ### D-094 — Public repo + scheduled ETL cron — ACCEPTED (owner, 2026-11-13)
 
 Owner decision: the repository may go public. This removes the binding

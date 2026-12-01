@@ -6,6 +6,7 @@ Severity: S1 blocker, S2 major, S3 minor, S4 cosmetic. Status: OPEN, INVESTIGATI
 
 | ID    | Sev | Area           | Title                                                                                                                                                                                                                                                                  | Status | Found by/date              | Ticket  |
 | ----- | --- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | -------------------------- | ------- |
+| B-138 | S3  | engine         | The item recommender's `slotIdx` was one lower than the ETL `slot_idx`, so every completed-item lookup read the previous slot and starters were offered at any game time                                                                                               | FIXED  | review batch/2026-11-30    | TS-35   |
 | B-137 | S4  | etl            | `pnpm etl sample-report` threw `RangeError: Maximum call stack size exceeded` when one role file had more rows than the spread-argument limit                                                                                                                          | FIXED  | review batch/2026-11-30    | TS-32   |
 | B-136 | S3  | etl            | `pnpm etl static` writes catalogs under Data Dragon's newest patch while `export` reads them under the database's latest patch, so the scheduled run fails `validate-export` when the two differ                                                                       | FIXED  | review batch/2026-11-30    | TS-31   |
 | B-135 | S3  | etl            | `patch-meta.json` was built from a hand-checked `ingest_state` row instead of the shared `patchMetaSchema`, so a malformed snapshot was exported and then rejected by the desktop loader                                                                               | FIXED  | review batch/2026-11-30    | TS-30   |
@@ -143,6 +144,15 @@ Review notes that predate the bug log live in [Review history](#review-history) 
 - Fix (commit/ticket): not fixed in the 2026-11-30 review batch (the files are the batch's instructions and are not edited). The owner removes `fable-instructions/` (or formats it) before pushing. Until then the batch gate is "no new failure compared with the baseline": typecheck, lint and tests green, and Prettier warns on these three files only.
 
 ## Fixed
+
+### B-138 — Item recommender slot index was off by one against the ETL slot_idx — FIXED
+
+- Severity / Area: S3 / engine (`items/context.ts` `deriveItemContext`, `items/recommend.ts`)
+- Steps to reproduce: `recommendItems` with no completed item at 10:00, or with one completed item.
+- Expected / Actual: expected first-item statistics, then second-item statistics; actual starter candidates at 10:00 and first-item statistics for the second purchase.
+- Environment: unit tests (macOS, Node 26). Not reachable from the shipped app (only `scripts/items-smoke.ts` and tests call `recommendItems`).
+- Suspected cause: the ETL stores a completed purchase at the number of completed items owned after it; the engine queried with the number owned before the next purchase, and had no starter-window rule.
+- Fix (commit/ticket): `slotIdx` is 0 only with no completed item inside `starterWindowSeconds`, otherwise owned + 1; `recommendItems` returns no picks at `ITEM_QUEST_SLOT_IDX` or more (full inventory). Doc comments fixed; D-093 PROPOSED clarification. Regression tests: `packages/engine/test/items.test.ts` "indexes the next purchase like the ETL slot_idx (B-138)", "returns no picks when six completed items are owned", data-layer fixtures moved to slot 2.
 
 ### B-137 — sample-report threw RangeError on large role files — FIXED
 

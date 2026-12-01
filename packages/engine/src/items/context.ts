@@ -49,7 +49,12 @@ export interface ItemLaneContext {
 }
 
 export interface ItemContext {
-  /** Completed-item slot the next purchase lands in (0 = starting items). */
+  /**
+   * Slot of the next purchase, indexed like the ETL `slot_idx` (B-138): 0 =
+   * starting items (no completed item, inside `starterWindowSeconds`),
+   * otherwise completed items owned + 1. `ITEM_QUEST_SLOT_IDX` or more means
+   * the inventory is full.
+   */
   readonly slotIdx: number;
   readonly timeBucket: string;
   readonly stateBucket: ItemStateBucket;
@@ -67,7 +72,8 @@ export interface ItemContext {
 
 /**
  * Count completed/boots items owned — mirrors the aggregator's
- * `ownedCompleted()` so the recommended slot matches the stored `slot_idx`.
+ * `ownedCompleted()`. The ETL stores a purchase at the count owned after it,
+ * so the next purchase's slot is this count + 1 (see `deriveItemContext`).
  * Items unknown to `itemClasses` count as components (ignored). For ADC the
  * role quest moves boots into the dedicated quest slot (D-106,
  * `ITEM_QUEST_SLOT_IDX`), so boots no longer count toward the completed-item
@@ -174,8 +180,9 @@ export function deriveItemContext(
   const itemsConfig = opts.itemsConfig ?? DEFAULT_ITEMS_CONFIG;
 
   const ownedIds = state.me.items.map(Number);
-  const slotIdx = ownedCompletedCount(ownedIds, opts.itemClasses, myRole);
+  const owned = ownedCompletedCount(ownedIds, opts.itemClasses, myRole);
   const seconds = state.time;
+  const slotIdx = owned === 0 && seconds <= itemConfig.starterWindowSeconds ? 0 : owned + 1;
   const phase = itemPhase(slotIdx, seconds, itemConfig);
   const timeBucket = itemTimeBucket(seconds, itemConfig);
 

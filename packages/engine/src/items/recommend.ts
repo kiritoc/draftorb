@@ -38,6 +38,7 @@ import {
   DEFAULT_THREAT_CONFIG,
 } from '../config.js';
 import type { ItemContextConfig, LaneGroup, RankWeightingConfig, ThreatConfig } from '../config.js';
+import { ITEM_QUEST_SLOT_IDX } from '../item-context.js';
 import { toEquivalentCounts } from '../weighting.js';
 import { analyticItemPower } from './analytic.js';
 import { deriveItemContext, ITEM_CONTEXT_LEVELS } from './context.js';
@@ -198,7 +199,8 @@ export function recommendItems(input: RecommendItemsInput): ItemRecommendationRe
     alreadyOwned,
   };
 
-  if (candidates.size === 0) {
+  // Full inventory: the next slot would be the quest slot or beyond (B-138).
+  if (candidates.size === 0 || ctx.slotIdx >= ITEM_QUEST_SLOT_IDX) {
     return { ...base, picks: [], avoid: [], dataAvailable: false };
   }
 

@@ -6,6 +6,7 @@ Severity: S1 blocker, S2 major, S3 minor, S4 cosmetic. Status: OPEN, INVESTIGATI
 
 | ID    | Sev | Area           | Title                                                                                                                                                                                                                                                                  | Status | Found by/date              | Ticket  |
 | ----- | --- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | -------------------------- | ------- |
+| B-151 | S3  | desktop        | `ChampionPicker` did not scroll the keyboard-highlighted option into view, so Enter could select a champion the user could not see                                                                                                                                     | FIXED  | review batch/2026-11-30    | TS-48   |
 | B-150 | S3  | desktop        | On first launch the pick screen showed "no cache yet" as a red load failure for the whole launch download                                                                                                                                                              | FIXED  | review batch/2026-11-30    | TS-47   |
 | B-149 | S4  | desktop        | Expert rune pages used a React key of styles and keystone only, so two top pages differing in minor runes or stat shards got the same key                                                                                                                              | FIXED  | review batch/2026-11-30    | TS-46   |
 | B-148 | S3  | desktop        | Holding Backspace on the ban target removed one ban per auto-repeat once the query was empty, and client-supplied bans removed that way were never restored                                                                                                            | FIXED  | review batch/2026-11-30    | TS-45   |
@@ -156,6 +157,15 @@ Review notes that predate the bug log live in [Review history](#review-history) 
 - Fix (commit/ticket): not fixed in the 2026-11-30 review batch (the files are the batch's instructions and are not edited). The owner removes `fable-instructions/` (or formats it) before pushing. Until then the batch gate is "no new failure compared with the baseline": typecheck, lint and tests green, and Prettier warns on these three files only.
 
 ## Fixed
+
+### B-151 — ChampionPicker did not keep the highlighted option visible — FIXED
+
+- Severity / Area: S3 / desktop (`components/ChampionPicker.tsx`; used by draft slots, the pool editor and Setup)
+- Steps to reproduce: open the picker and press ArrowDown past the visible options, or ArrowUp once to wrap.
+- Expected / Actual: expected the highlighted option to stay visible; actual it left the `max-h-60` box (focus stays on the search input, only `aria-activedescendant` moves). Breaks the CONVENTIONS rule "keep champion pickers keyboard accessible".
+- Environment: code reading. No automated regression test is possible: the behaviour depends on layout and `scrollIntoView`, `renderToStaticMarkup` renders the picker closed and the repository has no DOM test environment (adding one is a new dependency needing a decision). The "every bug fix adds a regression test" rule cannot be met here.
+- Suspected cause: the `DraftEntryBar` scroll effect was never ported to the picker.
+- Fix (commit/ticket): `listboxRef` on the listbox and the same `[open, active]` effect calling `scrollIntoView({ block: 'nearest' })`; the search input gets `sticky top-0` so it stays visible while the list scrolls (small visual change for the owner to check). Not verified: ArrowDown past the visible options and ArrowUp wrap in a draft slot, the pool editor and Setup.
 
 ### B-150 — No cache on first launch was shown as a red failure — FIXED
 

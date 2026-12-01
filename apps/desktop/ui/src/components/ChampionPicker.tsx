@@ -71,6 +71,7 @@ export function ChampionPicker({
   const valueId = useId();
   const rootRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
+  const listboxRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -113,6 +114,14 @@ export function ChampionPicker({
   ];
   const active = options.length === 0 ? -1 : Math.min(activeIndex, options.length - 1);
   const optionId = (index: number) => `${listboxId}-option-${index}`;
+
+  // B-151: keep the keyboard-highlighted option visible. Focus stays on the
+  // search input, so the browser does not scroll the listbox by itself.
+  useEffect(() => {
+    if (!open || active < 0) return;
+    const option = listboxRef.current?.querySelector<HTMLElement>(`[id="${optionId(active)}"]`);
+    option?.scrollIntoView({ block: 'nearest' });
+  }, [open, active]);
 
   const handleSelect = useCallback(
     (id: ChampionId | null) => {
@@ -180,6 +189,7 @@ export function ChampionPicker({
       </button>
       {open && (
         <div
+          ref={listboxRef}
           role="listbox"
           id={listboxId}
           aria-label={placeholder}
@@ -196,7 +206,7 @@ export function ChampionPicker({
             onKeyDown={handleSearchKeyDown}
             placeholder={strings.championSearch}
             aria-label={searchLabel ?? placeholder}
-            className="w-full border-b border-slate-300 bg-white px-3 py-2 text-slate-900 focus:outline-none focus:border-indigo-400 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
+            className="sticky top-0 w-full border-b border-slate-300 bg-white px-3 py-2 text-slate-900 focus:outline-none focus:border-indigo-400 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
           />
           {selected ? (
             <button

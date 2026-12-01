@@ -169,4 +169,28 @@ describe('exportJson', () => {
       false,
     );
   });
+
+  it('omits patch-meta.json and warns when the stored snapshot is invalid (B-135)', () => {
+    seed(suite.db, 'match', [{ patch: PATCH }]);
+    suite.db
+      .prepare('INSERT INTO ingest_state (key, value) VALUES (?, ?)')
+      .run('aggregate:snapshot', '{"currentPatchIndex":5}');
+    const result = suite.exportOnce();
+    expect(result.files.some((f) => f.relativePath.endsWith('patch-meta.json'))).toBe(false);
+    expect(result.warnings.filter((w) => w.includes('patch-meta.json'))).toHaveLength(1);
+  });
+
+  it('exports a valid stored snapshot as patch-meta.json (B-135)', () => {
+    seed(suite.db, 'match', [{ patch: PATCH }]);
+    const meta = {
+      patch: PATCH,
+      patchIndex: 3,
+      currentPatchIndex: 3,
+      patchesMaxIndex: 3,
+      aggregatedAt: '2026-11-30T00:00:00.000Z',
+    };
+    recordAggregateSnapshot(suite.db, meta);
+    suite.exportOnce();
+    expect(suite.readFile('patch-meta.json')).toEqual(meta);
+  });
 });

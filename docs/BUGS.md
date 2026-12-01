@@ -6,6 +6,7 @@ Severity: S1 blocker, S2 major, S3 minor, S4 cosmetic. Status: OPEN, INVESTIGATI
 
 | ID    | Sev | Area           | Title                                                                                                                                                                                                                                                                  | Status | Found by/date              | Ticket  |
 | ----- | --- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | -------------------------- | ------- |
+| B-135 | S3  | etl            | `patch-meta.json` was built from a hand-checked `ingest_state` row instead of the shared `patchMetaSchema`, so a malformed snapshot was exported and then rejected by the desktop loader                                                                               | FIXED  | review batch/2026-11-30    | TS-30   |
 | B-134 | S4  | etl            | `export` did not compare the target patch with the patch the aggregates were computed for, so aggregates of one patch could be published under another without a warning                                                                                               | FIXED  | review batch/2026-11-30    | TS-29   |
 | B-133 | S3  | etl            | `prune` did not recount `participants.champion_games`, so players who lost games kept a stale count and stayed experts on games that no longer exist                                                                                                                   | FIXED  | review batch/2026-11-30    | TS-34   |
 | B-132 | S3  | etl            | Purchase-time enemy threat in item-build aggregation ignored assists (`assist_mask` stored but never read), skewing `profile_key` toward killers and away from the live threat computation                                                                             | FIXED  | review batch/2026-11-30    | TS-33   |
@@ -140,6 +141,15 @@ Review notes that predate the bug log live in [Review history](#review-history) 
 - Fix (commit/ticket): not fixed in the 2026-11-30 review batch (the files are the batch's instructions and are not edited). The owner removes `fable-instructions/` (or formats it) before pushing. Until then the batch gate is "no new failure compared with the baseline": typecheck, lint and tests green, and Prettier warns on these three files only.
 
 ## Fixed
+
+### B-135 — patch-meta.json was not validated against its shared schema — FIXED
+
+- Severity / Area: S3 / etl (`aggregate-meta.ts` `readAggregateSnapshot`, `export/index.ts`)
+- Steps to reproduce: store `{"currentPatchIndex":5}` under `ingest_state` key `aggregate:snapshot`, then `pnpm etl export`.
+- Expected / Actual: expected the file to be omitted with a warning; actual a `patch-meta.json` with `aggregatedAt: ""` was written, `validate-export` accepted it and the desktop fail-closed gate (`patchMetaSchema`) rejects it, failing the whole data load.
+- Environment: reproduced by a unit test (macOS, Node 26).
+- Suspected cause: `AggregateSnapshotMeta` was a hand-written copy of `PatchMeta` and the reader filled missing fields with defaults.
+- Fix (commit/ticket): `AggregateSnapshotMeta` is now an alias of the shared `PatchMeta`; new `readAggregateSnapshotState` parses with `patchMetaSchema` and returns absent / invalid / ok; export omits `patch-meta.json` and warns when the stored row is invalid; `recordAggregateSnapshot` parses before writing. Regression tests: `export/region-and-config.test.ts` "omits patch-meta.json and warns when the stored snapshot is invalid (B-135)" and the valid round-trip case.
 
 ### B-134 — Export did not compare the target patch with the aggregate snapshot — FIXED
 

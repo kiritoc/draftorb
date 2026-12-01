@@ -9,51 +9,51 @@
 
 import type Database from 'better-sqlite3';
 
+import { patchMetaSchema, type PatchMeta } from '@draftorb/shared';
+
 import { AGGREGATE_SNAPSHOT_KEY } from './patches';
 
 /**
  * Patch-catalog metadata of one aggregate run: which label was aggregated,
  * its `patch_index`, the `currentPatchIndex` used for recency, and the
- * catalog's max index at the time.
+ * catalog's max index at the time. Same shape as the exported
+ * `patch-meta.json` (shared `PatchMeta`, B-135).
  */
-export interface AggregateSnapshotMeta {
-  /** Snapshot patch label (explicit argument or latest stored patch), null when none. */
-  patch: string | null;
-  /** `patch_index` of `patch` in the catalog (`null` when unresolvable). */
-  patchIndex: number | null;
-  /** `currentPatchIndex` the aggregators used for recency (-1 when empty). */
-  currentPatchIndex: number;
-  /** Highest `patch_index` in `patches` at aggregate time (`null` when empty). */
-  patchesMaxIndex: number | null;
-  /** ISO timestamp of the aggregate run. */
-  aggregatedAt: string;
-}
+export type AggregateSnapshotMeta = PatchMeta;
 
 /** Persists the aggregate snapshot metadata in `ingest_state` (upsert). */
 export function recordAggregateSnapshot(db: Database.Database, meta: AggregateSnapshotMeta): void {
+  const valid = patchMetaSchema.parse(meta);
   db.prepare(
     `INSERT INTO ingest_state (key, value) VALUES (?, ?)
      ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
-  ).run(AGGREGATE_SNAPSHOT_KEY, JSON.stringify(meta));
+  ).run(AGGREGATE_SNAPSHOT_KEY, JSON.stringify(valid));
 }
 
-/** Reads the recorded aggregate snapshot metadata (`undefined` when absent). */
-export function readAggregateSnapshot(db: Database.Database): AggregateSnapshotMeta | undefined {
+/** Stored snapshot: absent, present but not a valid `PatchMeta`, or valid. */
+export type AggregateSnapshotRead =
+  | { readonly state: 'absent' }
+  | { readonly state: 'invalid' }
+  | { readonly state: 'ok'; readonly meta: AggregateSnapshotMeta };
+
+/** Reads and validates the stored snapshot with the shared schema (B-135). */
+export function readAggregateSnapshotState(db: Database.Database): AggregateSnapshotRead {
   const row = db
     .prepare('SELECT value FROM ingest_state WHERE key = ?')
     .get(AGGREGATE_SNAPSHOT_KEY) as { value: string } | undefined;
-  if (row === undefined) return undefined;
+  if (row === undefined) return { state: 'absent' };
+  let raw: unknown;
   try {
-    const parsed = JSON.parse(row.value) as Partial<AggregateSnapshotMeta>;
-    if (typeof parsed.currentPatchIndex !== 'number') return undefined;
-    return {
-      patch: typeof parsed.patch === 'string' ? parsed.patch : null,
-      patchIndex: typeof parsed.patchIndex === 'number' ? parsed.patchIndex : null,
-      currentPatchIndex: parsed.currentPatchIndex,
-      patchesMaxIndex: typeof parsed.patchesMaxIndex === 'number' ? parsed.patchesMaxIndex : null,
-      aggregatedAt: typeof parsed.aggregatedAt === 'string' ? parsed.aggregatedAt : '',
-    };
+    raw = JSON.parse(row.value);
   } catch {
-    return undefined;
+    return { state: 'invalid' };
   }
+  const parsed = patchMetaSchema.safeParse(raw);
+  return parsed.success ? { state: 'ok', meta: parsed.data } : { state: 'invalid' };
+}
+
+/** Reads the recorded aggregate snapshot metadata (`undefined` when absent or invalid). */
+export function readAggregateSnapshot(db: Database.Database): AggregateSnapshotMeta | undefined {
+  const read = readAggregateSnapshotState(db);
+  return read.state === 'ok' ? read.meta : undefined;
 }

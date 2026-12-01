@@ -6,6 +6,7 @@ Severity: S1 blocker, S2 major, S3 minor, S4 cosmetic. Status: OPEN, INVESTIGATI
 
 | ID    | Sev | Area           | Title                                                                                                                                                                                                                                                                  | Status | Found by/date              | Ticket  |
 | ----- | --- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | -------------------------- | ------- |
+| B-137 | S4  | etl            | `pnpm etl sample-report` threw `RangeError: Maximum call stack size exceeded` when one role file had more rows than the spread-argument limit                                                                                                                          | FIXED  | review batch/2026-11-30    | TS-32   |
 | B-136 | S3  | etl            | `pnpm etl static` writes catalogs under Data Dragon's newest patch while `export` reads them under the database's latest patch, so the scheduled run fails `validate-export` when the two differ                                                                       | FIXED  | review batch/2026-11-30    | TS-31   |
 | B-135 | S3  | etl            | `patch-meta.json` was built from a hand-checked `ingest_state` row instead of the shared `patchMetaSchema`, so a malformed snapshot was exported and then rejected by the desktop loader                                                                               | FIXED  | review batch/2026-11-30    | TS-30   |
 | B-134 | S4  | etl            | `export` did not compare the target patch with the patch the aggregates were computed for, so aggregates of one patch could be published under another without a warning                                                                                               | FIXED  | review batch/2026-11-30    | TS-29   |
@@ -142,6 +143,15 @@ Review notes that predate the bug log live in [Review history](#review-history) 
 - Fix (commit/ticket): not fixed in the 2026-11-30 review batch (the files are the batch's instructions and are not edited). The owner removes `fable-instructions/` (or formats it) before pushing. Until then the batch gate is "no new failure compared with the baseline": typecheck, lint and tests green, and Prettier warns on these three files only.
 
 ## Fixed
+
+### B-137 — sample-report threw RangeError on large role files — FIXED
+
+- Severity / Area: S4 / etl (`export/sample-report.ts` `buildSampleReport`)
+- Steps to reproduce: run `pnpm etl sample-report` on an export where one role file has about 125,000 rows or more.
+- Expected / Actual: expected a report; actual `RangeError: Maximum call stack size exceeded`.
+- Environment: reproduced by a unit test with 200,000 rows (macOS, Node 26); current exported files are below the limit.
+- Suspected cause: `pooled.push(...nEffs)` passes one argument per row.
+- Fix (commit/ticket): append with a loop. Regression test: `export/sample-report.test.ts` "handles files with more rows than the spread-argument limit (B-137)".
 
 ### B-136 — Static catalogs and export could target different patches — FIXED
 

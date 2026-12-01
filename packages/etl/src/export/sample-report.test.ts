@@ -118,4 +118,11 @@ describe('buildSampleReport', () => {
       buildSampleReport([entry('roles/TOP/baseline.json', [[1, 'IRON', 1, 'x', 10]])]),
     ).toThrow(/missing weight columns/);
   });
+
+  it('handles files with more rows than the spread-argument limit (B-137)', () => {
+    const rows = Array.from({ length: 200_000 }, () => [1, 'DIAMOND', 1, 2, 4, 2]);
+    const reports = buildSampleReport([entry('roles/SUPPORT/baseline.json', rows)]);
+    expect(reports[0]?.rows).toBe(200_000);
+    expect(reports[0]?.files[0]?.rows).toBe(200_000);
+  });
 });

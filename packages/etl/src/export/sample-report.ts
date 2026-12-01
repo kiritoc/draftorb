@@ -147,7 +147,7 @@ export function buildSampleReport(entries: readonly SampleReportEntry[]): RoleSa
     const pooled: number[] = [];
     for (const entry of [...roleEntries].sort((a, b) => a.path.localeCompare(b.path))) {
       const nEffs = fileNEffs(entry.path, entry.json);
-      pooled.push(...nEffs);
+      for (const value of nEffs) pooled.push(value);
       files.push({ path: entry.path, ...summarize(nEffs) });
     }
     reports.push({ role, files, ...summarize(pooled) });

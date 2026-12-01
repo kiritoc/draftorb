@@ -38,7 +38,7 @@ export interface ItemPick {
 }
 
 export interface ItemRecommendationResult {
-  /** Next items to buy, best first (complete list; UI slices). */
+  /** Next items to buy, best first: the top `topItems` picks (D-093). */
   readonly picks: readonly ItemPick[];
   /** Items the model suggests avoiding right now, worst first (may be empty). */
   readonly avoid: readonly ItemPick[];

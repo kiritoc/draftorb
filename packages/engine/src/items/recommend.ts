@@ -147,9 +147,10 @@ function pickReasons(
   ctx: ItemContext,
   itemId: ItemId,
   itemName: string | undefined,
+  score: number,
 ): string[] {
   const reasons: string[] = [];
-  if (source === 'data') {
+  if (source === 'data' && score > 0) {
     reasons.push(
       `players who bought ${itemName ?? `item ${itemId}`} in this context won more often`,
     );
@@ -162,9 +163,23 @@ function pickReasons(
   return reasons;
 }
 
+/** Bottom `count` of `scored` outside the picks, worst first; empty when `count <= 0`. */
+function avoidList(
+  scored: readonly ItemPick[],
+  pickIds: ReadonlySet<ItemId>,
+  count: number,
+): ItemPick[] {
+  if (count <= 0) return [];
+  return scored
+    .filter((p) => !pickIds.has(p.itemId))
+    .slice(-count)
+    .reverse();
+}
+
 /**
- * Recommend the next `topItems` items for `state.me`. Returns complete
- * lists; the UI slices. See file header for the scoring pipeline.
+ * Recommend the next `topItems` items for `state.me`: the top `topItems`
+ * picks and the bottom `avoidItems` other candidates. See file header for
+ * the scoring pipeline.
  */
 export function recommendItems(input: RecommendItemsInput): ItemRecommendationResult {
   const itemsConfig = input.itemsConfig ?? DEFAULT_ITEMS_CONFIG;
@@ -258,16 +273,17 @@ export function recommendItems(input: RecommendItemsInput): ItemRecommendationRe
             ? (e.winsE + itemsConfig.kItem * contextAvg) / (e.gamesE + itemsConfig.kItem)
             : contextAvg;
         const nEff = e.gamesE;
+        const score = est - contextAvg;
         scored.push({
           itemId: cand.id,
-          score: est - contextAvg,
+          score,
           winRate: est,
           nEff,
           lowData: nEff < itemsConfig.minGames,
           ...(totalGamesW > 0 ? { pickShare: Math.min(1, m.gamesW / totalGamesW) } : {}),
           source: 'data',
           contextLevel: spec.level,
-          reasons: pickReasons('data', ctx, cand.id, cand.name),
+          reasons: pickReasons('data', ctx, cand.id, cand.name, score),
         });
       }
       if (scored.length === 0) continue;
@@ -277,10 +293,7 @@ export function recommendItems(input: RecommendItemsInput): ItemRecommendationRe
       );
       const picks = scored.slice(0, itemsConfig.topItems);
       const pickIds = new Set(picks.map((p) => p.itemId));
-      const avoid = scored
-        .filter((p) => !pickIds.has(p.itemId))
-        .slice(-itemsConfig.avoidItems)
-        .reverse();
+      const avoid = avoidList(scored, pickIds, itemsConfig.avoidItems);
       return { ...base, picks, avoid, dataAvailable: true };
     }
   }
@@ -291,21 +304,19 @@ export function recommendItems(input: RecommendItemsInput): ItemRecommendationRe
     for (const cand of candidates.values()) {
       const item = input.items[String(cand.id)];
       if (item === undefined) continue;
+      const score = analyticItemPower(item, ctx, input.itemTags, itemsConfig);
       scored.push({
         itemId: cand.id,
-        score: analyticItemPower(item, ctx, input.itemTags, itemsConfig),
+        score,
         lowData: true,
         source: 'analytic',
-        reasons: pickReasons('analytic', ctx, cand.id, cand.name),
+        reasons: pickReasons('analytic', ctx, cand.id, cand.name, score),
       });
     }
     scored.sort((a, b) => b.score - a.score || a.itemId - b.itemId);
     const picks = scored.slice(0, itemsConfig.topItems);
     const pickIds = new Set(picks.map((p) => p.itemId));
-    const avoid = scored
-      .filter((p) => !pickIds.has(p.itemId))
-      .slice(-itemsConfig.avoidItems)
-      .reverse();
+    const avoid = avoidList(scored, pickIds, itemsConfig.avoidItems);
     return { ...base, picks, avoid, dataAvailable: picks.length > 0 };
   }
 

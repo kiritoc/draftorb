@@ -509,3 +509,50 @@ describe('recommendItems — merged pickShare (B-139)', () => {
     expect(x?.pickShare ?? 1).toBeLessThanOrEqual(0.5);
   });
 });
+
+describe('recommendItems — avoid list and reasons (B-140)', () => {
+  const ctx = bctx({
+    slotIdx: 2,
+    items: [
+      { itemId: 3047, winsW: 40, gamesW: 50, gamesW2: 50, winrate: 0.8, pickShare: 0.4 },
+      { itemId: 3083, winsW: 10, gamesW: 50, gamesW2: 50, winrate: 0.2, pickShare: 0.4 },
+      { itemId: 3085, winsW: 25, gamesW: 50, gamesW2: 50, winrate: 0.5, pickShare: 0.2 },
+    ],
+  });
+  const input = {
+    state: gameState({ me: player(412, [3131]), time: 800 }),
+    myRole: SUPPORT,
+    items: ITEMS,
+    itemClasses: CLASSES,
+    championTags: CHAMP_TAGS,
+  };
+
+  it('returns no avoid entries when avoidItems is 0 (data and analytic)', () => {
+    const config = { ...DEFAULT_ITEMS_CONFIG, topItems: 1, avoidItems: 0 };
+    const data = recommendItems({ ...input, build: buildExport([ctx]), itemsConfig: config });
+    expect(data.picks[0]?.source).toBe('data');
+    expect(data.avoid).toHaveLength(0);
+    const analytic = recommendItems({ ...input, itemsConfig: config });
+    expect(analytic.picks[0]?.source).toBe('analytic');
+    expect(analytic.avoid).toHaveLength(0);
+  });
+
+  it('never says "won more often" for avoid entries or negative-score picks', () => {
+    const result = recommendItems({
+      ...input,
+      build: buildExport([ctx]),
+      itemsConfig: { ...DEFAULT_ITEMS_CONFIG, topItems: 3, avoidItems: 2 },
+    });
+    const wonMoreOften = (p: { reasons: readonly string[] }) =>
+      p.reasons.some((r) => r.includes('won more often'));
+    expect(result.picks.some((p) => p.score < 0)).toBe(true);
+    for (const p of result.picks) expect(wonMoreOften(p)).toBe(p.score > 0);
+    const avoid = recommendItems({
+      ...input,
+      build: buildExport([ctx]),
+      itemsConfig: { ...DEFAULT_ITEMS_CONFIG, topItems: 1, avoidItems: 2 },
+    }).avoid;
+    expect(avoid.length).toBeGreaterThan(0);
+    for (const p of avoid) expect(wonMoreOften(p)).toBe(false);
+  });
+});

@@ -6,6 +6,7 @@ Severity: S1 blocker, S2 major, S3 minor, S4 cosmetic. Status: OPEN, INVESTIGATI
 
 | ID    | Sev | Area           | Title                                                                                                                                                                                                                                                                  | Status | Found by/date              | Ticket  |
 | ----- | --- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | -------------------------- | ------- |
+| B-157 | S4  | desktop        | The BL-002 `report_metrics` spike command ships in production builds and every launch writes `%TEMP%/draftorb-spike-metrics.json`                                                                                                                                      | OPEN   | review batch/2026-11-30    | F-11    |
 | B-156 | S4  | desktop        | The `profile_file.rs` and `repo_pool.rs` Rust tests left their temp directories behind                                                                                                                                                                                 | FIXED  | review batch/2026-11-30    | F-10    |
 | B-155 | S4  | desktop        | A malformed LCU gameflow-phase body was reported as a healthy idle phase `""` instead of unavailable                                                                                                                                                                   | FIXED  | review batch/2026-11-30    | F-08    |
 | B-154 | S4  | desktop        | Pick-screen orchestration (data loaders, engine call, draft transitions) lived inside `PickScreen.tsx` and was duplicated in `SetupScreen.tsx` and `DraftSlot.tsx`, so no test could reach it (refactor R4)                                                            | FIXED  | review batch/2026-11-30    | R4      |
@@ -121,6 +122,15 @@ Review notes that predate the bug log live in [Review history](#review-history) 
 ```
 
 ## Open (details)
+
+### B-157 — report_metrics spike command ships in production builds — OPEN
+
+- Severity / Area: S4 / desktop (`src-tauri/src/main.rs` `report_metrics`; `ui/src/metrics.ts`, `ui/src/main.tsx` call it on every launch; `apps/desktop/scripts/bench.ts` reads the file)
+- Steps to reproduce: launch the installed app; `%TEMP%/draftorb-spike-metrics.json` is (re)written with a frontend-supplied string.
+- Expected / Actual: expected spike-only instrumentation to stay out of the shipped program; actual it runs on every launch.
+- Environment: code reading (Rust review F-11).
+- Suspected cause: the command exists for the BL-002 benchmark, which measures the release binary, so it cannot simply be limited to debug builds.
+- Fix (commit/ticket): none in this batch, by the finding's own recommendation (record only). Any fix changes the benchmark workflow and needs an owner decision (for example an opt-in environment variable read by both the command and `bench.ts`).
 
 ### B-125 — Live Client Data reader uses plain HTTP; Riot documents HTTPS — OPEN
 

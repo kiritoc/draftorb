@@ -6,6 +6,7 @@ Severity: S1 blocker, S2 major, S3 minor, S4 cosmetic. Status: OPEN, INVESTIGATI
 
 | ID    | Sev | Area           | Title                                                                                                                                                                                                                                                                  | Status | Found by/date              | Ticket       |
 | ----- | --- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | -------------------------- | ------------ |
+| B-172 | S4  | etl            | `pnpm etl classify-items` ignored unknown flags (a typo such as `--chek` ran the write path) and did not validate its version argument                                                                                                                                 | FIXED  | review batch/2026-11-30    | TS-64 item 4 |
 | B-171 | S3  | etl            | `pnpm etl publish` used a predictable temp directory for the database backup, accepted `--keep=8x`, and uploaded the database without checking that the state repo is private                                                                                          | FIXED  | review batch/2026-11-30    | TS-64 item 3 |
 | B-170 | S3  | etl            | `pnpm etl matches --dry-run` printed full player puuids                                                                                                                                                                                                                | FIXED  | review batch/2026-11-30    | TS-64 item 2 |
 | B-169 | S4  | etl            | `ingestMatches` reported players never reached after a budget or early stop as processed                                                                                                                                                                               | FIXED  | review batch/2026-11-30    | TS-64 item 1 |
@@ -186,6 +187,15 @@ Review notes that predate the bug log live in [Review history](#review-history) 
 - Fix (commit/ticket): not fixed in the 2026-11-30 review batch (the files are the batch's instructions and are not edited). The owner removes `fable-instructions/` (or formats it) before pushing. Until then the batch gate is "no new failure compared with the baseline": typecheck, lint and tests green, and Prettier warns on these three files only.
 
 ## Fixed
+
+### B-172 — classify-items: non-strict flags and unvalidated version — FIXED
+
+- Severity / Area: S4 / etl (`commands/classify-items.ts` `runClassifyItems`)
+- Steps to reproduce: `pnpm etl classify-items --chek`, or `pnpm etl classify-items latest`.
+- Expected / Actual: expected a usage error; actual `--chek` silently regenerated `item-classes.generated.json`, and `latest` reached Data Dragon as a version.
+- Environment: unit tests with fetch stubbed (macOS, Node 26).
+- Suspected cause: `args.includes('--check')` and the first non-flag argument, without `parseArgs` or `parseVersion`.
+- Fix (commit/ticket): strict `parseArgs` with a `check` boolean, at most one positional, validated by `parseVersion` (`commands/shared.ts`); errors are `UsageError` with the usage line. Regression tests: new `commands/classify-items.test.ts`.
 
 ### B-171 — publish: predictable temp dir, lenient --keep, no privacy check before DB upload — FIXED
 

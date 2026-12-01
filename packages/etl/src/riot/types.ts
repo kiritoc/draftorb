@@ -30,8 +30,9 @@ function redactPuuids(value: string): string {
 function redactMatchIds(value: string): string {
   // Match IDs look like "EUW1_7123456789012345678" (platform prefix + digits)
   // and appear in API URLs; they are as sensitive as puuids in public logs
-  // (D-078 point 9).
-  return value.replace(/[A-Z0-9]{2,5}_[0-9]{10,}/g, '[REDACTED]');
+  // (D-078 point 9). Non-EUW platforms use shorter ids such as
+  // "OC1_612345678", so 8 digits are enough (B-173).
+  return value.replace(/[A-Z0-9]{2,5}_[0-9]{8,}/g, '[REDACTED]');
 }
 
 function redactSensitiveText(value: string): string {

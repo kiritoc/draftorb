@@ -179,6 +179,19 @@ describe('RiotClient', () => {
       expect(JSON.stringify(error)).not.toContain('def012345678');
     });
 
+    it('redacts 9-digit match ids such as OC1_612345678 (B-173)', () => {
+      const error = new RiotApiError(
+        'GET /lol/match/v5/matches/OC1_612345678 failed',
+        500,
+        'https://sea.api.riotgames.com/lol/match/v5/matches/OC1_612345678',
+        'match OC1_612345678 missing',
+      );
+      for (const text of [error.message, error.url, String(error.responseBody)]) {
+        expect(text).not.toContain('612345678');
+        expect(text).toContain('[REDACTED]');
+      }
+    });
+
     it('redacts UUID-shaped keys in 403 auth errors (B-010 regression)', async () => {
       const uuidKey = 'RGAPI-1a2b3c4d-1234-5678-9abc-def012345678';
       const client = new RiotClient({

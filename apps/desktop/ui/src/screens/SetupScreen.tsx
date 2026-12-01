@@ -336,7 +336,7 @@ export function SetupScreen({
               >
                 {rankSchema.options.map((option) => (
                   <option key={option} value={option}>
-                    {option}
+                    {strings.rankNames[option]}
                   </option>
                 ))}
               </select>

@@ -1,5 +1,7 @@
 /** All user-visible text of the desktop app (CONVENTIONS: UI strings in one module). */
 
+import type { Rank } from '@draftorb/shared';
+
 export const strings = {
   appName: 'DraftOrb',
   patchNone: 'Patch —',
@@ -52,6 +54,20 @@ export const strings = {
     DIAMOND: 'Diamond',
     MASTER_PLUS: 'Master+',
   },
+  rankNames: {
+    IRON: 'Iron',
+    BRONZE: 'Bronze',
+    SILVER: 'Silver',
+    GOLD: 'Gold',
+    PLATINUM: 'Platinum',
+    EMERALD: 'Emerald',
+    DIAMOND: 'Diamond',
+    MASTER: 'Master',
+    GRANDMASTER: 'Grandmaster',
+    CHALLENGER: 'Challenger',
+  } satisfies Record<Rank, string>,
+  navLabel: 'Screens',
+  deltaPp: (sign: string, value: string) => `${sign}${value}pp`,
   roleNeedsData: 'Not enough champion data for this role',
   noEligibleRole: 'No role has enough champion data in the current export',
   pickMinimalNote: 'Champion-level stats only for this role — no synergy or matchup data yet.',

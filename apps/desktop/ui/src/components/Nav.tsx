@@ -22,7 +22,7 @@ export interface NavProps {
 
 export function Nav({ active, onSelect }: NavProps) {
   return (
-    <nav className="flex gap-2 px-6 pt-4" aria-label="Screens">
+    <nav className="flex gap-2 px-6 pt-4" aria-label={strings.navLabel}>
       {ENTRIES.map((entry) => {
         const disabled = entry.disabledReason !== undefined;
         const selected = entry.id === active;

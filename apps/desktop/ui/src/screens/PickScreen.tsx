@@ -530,7 +530,7 @@ export function PickScreen({
               >
                 {rankSchema.options.map((rank) => (
                   <option key={rank} value={rank}>
-                    {rank}
+                    {strings.rankNames[rank]}
                   </option>
                 ))}
               </select>

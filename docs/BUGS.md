@@ -6,6 +6,7 @@ Severity: S1 blocker, S2 major, S3 minor, S4 cosmetic. Status: OPEN, INVESTIGATI
 
 | ID    | Sev | Area           | Title                                                                                                                                                                                                                                                                  | Status | Found by/date              | Ticket  |
 | ----- | --- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | -------------------------- | ------- |
+| B-167 | S4  | desktop        | A nav aria-label, the rank option texts (raw enum codes such as GRANDMASTER) and the "pp" unit bypassed the `strings` module                                                                                                                                           | FIXED  | review batch/2026-11-30    | TS-62   |
 | B-166 | S4  | desktop        | Recommendation reason badges took their word from the level sign and always said " vs ", so an ally synergy could read "counter vs <ally>"; the countered-by warning printed the raw role code                                                                         | FIXED  | review batch/2026-11-30    | TS-61   |
 | B-165 | S4  | desktop        | `parseTar` ignored a ustar prefix of exactly 155 bytes (no NUL terminator), so such an entry was read under a truncated name                                                                                                                                           | FIXED  | review batch/2026-11-30    | TS-60   |
 | B-164 | S4  | desktop        | A poll already in flight was still delivered after `stop()` or after the LCU / Live Client kill switch turned off                                                                                                                                                      | FIXED  | review batch/2026-11-30    | TS-59   |
@@ -181,6 +182,15 @@ Review notes that predate the bug log live in [Review history](#review-history) 
 - Fix (commit/ticket): not fixed in the 2026-11-30 review batch (the files are the batch's instructions and are not edited). The owner removes `fable-instructions/` (or formats it) before pushing. Until then the batch gate is "no new failure compared with the baseline": typecheck, lint and tests green, and Prettier warns on these three files only.
 
 ## Fixed
+
+### B-167 — UI text outside the strings module — FIXED
+
+- Severity / Area: S4 / desktop (`components/Nav.tsx`, `screens/PickScreen.tsx`, `screens/SetupScreen.tsx`, `components/RecommendationCard.tsx`)
+- Steps to reproduce: open the rank selector on the pick or setup screen.
+- Expected / Actual: expected display names from `strings.ts` (CONVENTIONS); actual raw codes ("GRANDMASTER"), a hard-coded `aria-label="Screens"` and a literal "pp".
+- Environment: unit tests (macOS, Node 26).
+- Suspected cause: text written inline.
+- Fix (commit/ticket): `strings.navLabel`, `strings.rankNames` (typed `satisfies Record<Rank, string>`; option values stay enum codes) and `strings.deltaPp(sign, value)`. Rank options now read Iron … Challenger. Regression tests: new `strings.test.ts` (rank names cover `rankSchema.options`, deltaPp format) and `AppShell.test.ts` "labels the nav from the strings module (B-167)".
 
 ### B-166 — Reason badges ignored reason.type — FIXED
 

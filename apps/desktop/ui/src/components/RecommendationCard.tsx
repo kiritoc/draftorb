@@ -51,7 +51,7 @@ const LEVEL_CLASS: Record<number, string> = {
 function formatDeltaPp(deltaPp: number | undefined): string {
   if (deltaPp === undefined) return strings.deltaUnavailable;
   const sign = deltaPp >= 0 ? '+' : '−';
-  return `${sign}${Math.abs(deltaPp).toFixed(1)}pp`;
+  return strings.deltaPp(sign, Math.abs(deltaPp).toFixed(1));
 }
 
 export function warningText(warning: string, champions: Champion[]): string {

@@ -98,6 +98,37 @@ describe('gunzipFile', () => {
     expect(() => readFileSync(destPath)).toThrow();
   });
 
+  it('calls beforeReplace after a successful decompress and before the rename', async () => {
+    const dir = tempDir();
+    const payload = Buffer.from('fresh content');
+    const gzPath = join(dir, 'a.gz');
+    writeFileSync(gzPath, gzipSync(payload));
+    const destPath = join(dir, 'dest.bin');
+    writeFileSync(destPath, 'old content');
+
+    const seen: string[] = [];
+    await gunzipFile(gzPath, destPath, {
+      beforeReplace: () => {
+        seen.push(readFileSync(destPath, 'utf8'));
+        expect(partialFiles(dir)).toHaveLength(1);
+      },
+    });
+
+    expect(seen).toEqual(['old content']);
+    expect(readFileSync(destPath)).toEqual(payload);
+  });
+
+  it('does not call beforeReplace when the decompress fails', async () => {
+    const dir = tempDir();
+    const gzPath = join(dir, 'corrupt.gz');
+    writeFileSync(gzPath, Buffer.from('this is not gzip data at all'));
+    let calls = 0;
+    await expect(
+      gunzipFile(gzPath, join(dir, 'dest.bin'), { beforeReplace: () => (calls += 1) }),
+    ).rejects.toThrow();
+    expect(calls).toBe(0);
+  });
+
   it('rejects a missing source file and leaves no partial file behind', async () => {
     const dir = tempDir();
     const destPath = join(dir, 'dest.bin');

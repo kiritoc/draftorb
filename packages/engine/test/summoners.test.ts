@@ -123,6 +123,35 @@ function summonerExp(
 }
 
 describe('recommendSummoners', () => {
+  it('a pick that passes the evidence gate in a broader matched context is not returned as lowData (B-118)', () => {
+    const thin = (s2: number) => mkPair(4, s2, 7, 12, 12, { players: 5 });
+    const exp = summonerExp([
+      ctx(LANE1_KEY, 3, [thin(7), thin(14), thin(12)]),
+      ctx('global', 5, [
+        mkPair(4, 7, 160, 300, 300, { players: 60 }),
+        mkPair(4, 14, 156, 300, 300, { players: 60 }),
+        mkPair(4, 12, 153, 300, 300, { players: 60 }),
+        mkPair(4, 3, 100, 200, 200, { players: 40 }),
+      ]),
+    ]);
+    const pairs = recommendSummoners(draft(), CHAMP, exp, summonerData()).pairs;
+    expect(pairs[0]?.summoner2Id).toBe(7);
+    expect(pairs[0]?.contextKey).toBe('global');
+    expect(pairs[0]?.nEff).toBeCloseTo(300, 6);
+    expect(pairs[0]?.lowData).toBe(false);
+    expect(pairs.map((p) => p.summoner2Id).indexOf(3)).not.toBe(0);
+  });
+
+  it('a pick thin in every matched context keeps its most specific sighting (B-118)', () => {
+    const exp = summonerExp([
+      ctx(LANE1_KEY, 3, [mkPair(4, 7, 7, 12, 12, { players: 5 })]),
+      ctx('global', 5, [mkPair(4, 7, 9, 15, 15, { players: 2 })]),
+    ]);
+    const pair = recommendSummoners(draft(), CHAMP, exp, summonerData()).pairs[0];
+    expect(pair?.contextKey).toBe(LANE1_KEY);
+    expect(pair?.lowData).toBe(true);
+  });
+
   it('scores pairs from the most specific lane context', () => {
     // n_eff = gamesW^2 / gamesW2 = 1600/40 = 40 for both pairs.
     const strong = mkPair(4, 7, 30, 40, 40, { pickShare: 0.6, players: 12 });

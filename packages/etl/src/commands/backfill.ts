@@ -59,6 +59,7 @@ async function runBackfill(args: string[]): Promise<void> {
     log.info(
       `Done: ${result.fetched} matches backfilled (${result.events} raw events, ` +
         `${result.extractorsDone} extractor runs), ${result.skipped} skipped, ` +
+        `${result.invalid} invalid, ` +
         `${result.failed} failed${result.budgetExhausted ? ', call budget reached' : ''}.`,
     );
     if (result.stoppedEarly) {

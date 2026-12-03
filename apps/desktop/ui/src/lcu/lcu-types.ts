@@ -57,6 +57,15 @@ export const lcuActionSchema = z.object({
 });
 export type LcuAction = z.infer<typeof lcuActionSchema>;
 
+/**
+ * Session `actions`: public captures show an array of action groups (array
+ * of arrays); the hand-made fixtures use a flat array. Both are accepted and
+ * flattened (B-115, D-144 item 6 Update).
+ */
+const lcuActionsSchema = z
+  .array(z.union([lcuActionSchema, z.array(lcuActionSchema)]))
+  .transform((groups): LcuAction[] => groups.flat());
+
 export const lcuSessionSchema = z.object({
   status: z.string().optional(),
   /**
@@ -66,7 +75,10 @@ export const lcuSessionSchema = z.object({
    */
   localPlayerCellId: z.number().int().optional(),
   myTeam: z.array(lcuParticipantSchema).optional(),
+  /** The client's key for the enemy team (public captures). */
+  theirTeam: z.array(lcuParticipantSchema).optional(),
+  /** Fixture key kept for compatibility; `theirTeam` wins when both exist. */
   enemyTeam: z.array(lcuParticipantSchema).optional(),
-  actions: z.array(lcuActionSchema).optional(),
+  actions: lcuActionsSchema.optional(),
 });
 export type LcuSession = z.infer<typeof lcuSessionSchema>;

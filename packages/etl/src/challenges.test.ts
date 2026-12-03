@@ -159,6 +159,19 @@ describe('runChallengesBackfill', () => {
     });
   });
 
+  it('does not mark rows on an unknown error (B-126)', async () => {
+    await withDb(async (db) => {
+      seedMatch(db, 'm1');
+      const client = {
+        getMatch: vi.fn(async () => {
+          throw new TypeError('terminated');
+        }),
+      } as unknown as RiotClient;
+      await expect(runChallengesBackfill({ db, client })).rejects.toThrow('terminated');
+      expect(challengeRows(db, 'm1')).toHaveLength(0);
+    });
+  });
+
   it('respects the call budget and resumes on the next run', async () => {
     await withDb(async (db) => {
       seedMatch(db, 'm1');

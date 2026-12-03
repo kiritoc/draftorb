@@ -9,6 +9,7 @@ vi.mock('../tauri', () => ({
 import { emptyPool, setChampionRoles, serializePoolConfig } from './pool-model';
 import { exportPoolToRepo, readRepoPool } from './repo-pool';
 import { loadPool, savePool } from './pool-store';
+import { strings } from '../strings';
 
 describe('pool store', () => {
   beforeEach(() => invokeCommand.mockReset());
@@ -34,6 +35,52 @@ describe('pool store', () => {
     expect((await loadPool()).notice).toBeTruthy();
     invokeCommand.mockRejectedValueOnce('boom');
     expect((await loadPool()).notice).toBeTruthy();
+  });
+});
+
+describe('unreadable pool file (B-175)', () => {
+  beforeEach(() => invokeCommand.mockReset());
+
+  it('reports an unreadable file and refuses to overwrite it until a read succeeds', async () => {
+    invokeCommand.mockRejectedValueOnce('locked by another process');
+    expect(await loadPool()).toEqual({
+      pool: emptyPool(),
+      notice: strings.poolUnreadable,
+      unreadable: true,
+    });
+    await expect(savePool(emptyPool())).rejects.toThrow();
+    expect(invokeCommand).not.toHaveBeenCalledWith('save_app_file', expect.anything());
+
+    invokeCommand.mockResolvedValueOnce('');
+    expect(await loadPool()).toEqual({ pool: emptyPool() });
+    invokeCommand.mockResolvedValueOnce(undefined);
+    await savePool(emptyPool());
+    expect(invokeCommand).toHaveBeenCalledWith('save_app_file', expect.anything());
+  });
+});
+
+describe('pool save guard ownership (B-175 review)', () => {
+  beforeEach(() => invokeCommand.mockReset());
+
+  it('a probe read never lifts the guard set by the editor read', async () => {
+    invokeCommand.mockRejectedValueOnce('locked by another process');
+    expect((await loadPool()).unreadable).toBe(true);
+    invokeCommand.mockResolvedValueOnce('');
+    expect(await loadPool({ probe: true })).toEqual({ pool: emptyPool() });
+    await expect(savePool(emptyPool())).rejects.toThrow();
+    expect(invokeCommand).not.toHaveBeenCalledWith('save_app_file', expect.anything());
+  });
+
+  it('treats undecodable content as corrupt, not unreadable: saves stay allowed', async () => {
+    invokeCommand.mockRejectedValueOnce(
+      'invalid content: cannot read pool.json: stream did not contain valid UTF-8',
+    );
+    const loaded = await loadPool();
+    expect(loaded.unreadable).toBeUndefined();
+    expect(loaded.notice).toBe(strings.poolReset);
+    invokeCommand.mockResolvedValueOnce(undefined);
+    await savePool(emptyPool());
+    expect(invokeCommand).toHaveBeenCalledWith('save_app_file', expect.anything());
   });
 });
 

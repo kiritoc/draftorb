@@ -1,14 +1,33 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
+import { parseArgs } from 'node:util';
 
 import { fetchLatestVersion, fetchRawItems, getPatchFromVersion } from '../ddragon';
 import { buildItemClasses, generatedClassesPath, overridesClassesPath } from '../item-classes';
 import { UsageError } from '../cli-args';
-import { type Command, log } from './shared';
+import { type Command, log, parseVersion } from './shared';
+
+const USAGE = 'classify-items [version] [--check]';
 
 async function runClassifyItems(args: string[]): Promise<void> {
-  const check = args.includes('--check');
-  const versionArg = args.find((a) => !a.startsWith('--'));
+  // Strict flags (B-172): a typo such as --chek must not run the write path.
+  let parsed: ReturnType<typeof parseArgs>;
+  try {
+    parsed = parseArgs({
+      args,
+      allowPositionals: true,
+      strict: true,
+      options: { check: { type: 'boolean', default: false } },
+    });
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : String(error);
+    throw new UsageError(`${message}\nUsage: etl ${USAGE}`);
+  }
+  if (parsed.positionals.length > 1) {
+    throw new UsageError(`Too many arguments.\nUsage: etl ${USAGE}`);
+  }
+  const check = parsed.values.check === true;
+  const versionArg = parseVersion(parsed.positionals[0]);
 
   const version = versionArg ?? (await fetchLatestVersion(undefined, fetch));
   const patch = getPatchFromVersion(version);
@@ -49,7 +68,7 @@ async function runClassifyItems(args: string[]): Promise<void> {
 
 export const classifyItemsCommand: Command = {
   name: 'classify-items',
-  usage: 'classify-items [version] [--check]',
+  usage: USAGE,
   description: 'Generate item-classes.generated.json from Data Dragon item taxonomy',
   run: runClassifyItems,
 };

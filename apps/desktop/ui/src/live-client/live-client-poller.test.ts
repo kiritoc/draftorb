@@ -20,6 +20,8 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+type State = LcdPollState;
+
 describe('createLiveClientPoller', () => {
   it('emits disabled without calling the poll when the flag is off', async () => {
     const poll = vi.fn(async () => SNAPSHOT);
@@ -146,5 +148,72 @@ describe('createLiveClientPoller', () => {
     expect(poll).toHaveBeenCalledTimes(1);
     expect(states[states.length - 1]).toEqual({ kind: 'disabled' });
     poller.stop();
+  });
+
+  it('restart during an in-flight poll keeps a single chain (B-144)', async () => {
+    vi.useFakeTimers();
+    let releaseFirst: ((s: LcdPollState) => void) | undefined;
+    let calls = 0;
+    const poll = vi.fn(() => {
+      calls += 1;
+      if (calls === 1) {
+        return new Promise<LcdPollState>((resolve) => {
+          releaseFirst = resolve;
+        });
+      }
+      return Promise.resolve(SNAPSHOT);
+    });
+    const poller = createLiveClientPoller({
+      isEnabled: () => true,
+      onState: () => {},
+      poll,
+      intervalMs: 1000,
+    });
+    poller.start();
+    poller.stop();
+    poller.start();
+    await vi.advanceTimersByTimeAsync(500);
+    releaseFirst?.(SNAPSHOT);
+    const before = poll.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(poll.mock.calls.length - before).toBe(3);
+    poller.stop();
+  });
+
+  it('drops a pending result when the kill switch turns off (B-164)', async () => {
+    let release: ((s: State) => void) | undefined;
+    let enabled = true;
+    const states: State[] = [];
+    const poller = createLiveClientPoller({
+      isEnabled: () => enabled,
+      onState: (s) => states.push(s),
+      poll: () =>
+        new Promise<State>((resolve) => {
+          release = resolve;
+        }),
+    });
+    const pending = poller.pollOnce();
+    enabled = false;
+    release?.(SNAPSHOT);
+    expect(await pending).toEqual({ kind: 'disabled' });
+    expect(states).toEqual([{ kind: 'disabled' }]);
+  });
+
+  it('does not deliver a pending result after stop() (B-164)', async () => {
+    let release: ((s: State) => void) | undefined;
+    const states: State[] = [];
+    const poller = createLiveClientPoller({
+      isEnabled: () => true,
+      onState: (s) => states.push(s),
+      poll: () =>
+        new Promise<State>((resolve) => {
+          release = resolve;
+        }),
+    });
+    const pending = poller.pollOnce();
+    poller.stop();
+    release?.(SNAPSHOT);
+    await pending;
+    expect(states).toEqual([]);
   });
 });

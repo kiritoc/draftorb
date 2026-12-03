@@ -1,5 +1,7 @@
 import { describe, it, expect } from 'vitest';
 
+import { itemClassesFileSchema } from '../src/index.js';
+
 import {
   type BaselineEntry,
   type DraftResult,
@@ -148,7 +150,7 @@ describe('shared schemas', () => {
   it('accepts a recommendation payload with new reason fields and game state', () => {
     const recommendation = {
       championId: 41,
-      score: 12.5,
+      score: 0.625,
       rank: 1,
       reasons: [
         { type: 'lane', with: [41, 34], level: 2, deltaPp: 1.5, n: 120.5, lowData: false },
@@ -186,7 +188,7 @@ describe('shared schemas', () => {
     expect(() =>
       recommendationSchema.parse({
         championId: 41,
-        score: 12.5,
+        score: 0.625,
         rank: 1,
         reasons: [{ type: 'synergy', with: 18 }],
         reliability: { nEff: 80, lowData: false },
@@ -198,7 +200,7 @@ describe('shared schemas', () => {
   it('recommendation accepts optional poolRank', () => {
     const rec = {
       championId: 41,
-      score: 12.5,
+      score: 0.625,
       rank: 1,
       poolRank: 1,
       reasons: [],
@@ -585,5 +587,26 @@ describe('shared schemas', () => {
     expect(latestSchema.parse(valid)).toEqual(valid);
     expect(() => latestSchema.parse({ ...valid, schemaVersion: 2 })).toThrow();
     expect(() => latestSchema.parse({ ...valid, patch: '' })).toThrow();
+  });
+});
+
+describe('itemClassesFileSchema', () => {
+  it('accepts the generated file shape with a version', () => {
+    const parsed = itemClassesFileSchema.parse({
+      patch: '16.22',
+      version: '16.22.1',
+      items: { '3865': { cls: 'quest_line', laneFamily: 'support' } },
+    });
+    expect(parsed.items['3865']?.cls).toBe('quest_line');
+  });
+
+  it('accepts an overrides file without patch or version', () => {
+    expect(itemClassesFileSchema.safeParse({ items: {} }).success).toBe(true);
+  });
+
+  it('rejects an unknown cls', () => {
+    expect(itemClassesFileSchema.safeParse({ items: { '1': { cls: 'legendary' } } }).success).toBe(
+      false,
+    );
   });
 });

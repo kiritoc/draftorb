@@ -57,6 +57,27 @@ describe('pollLcuChampSelect', () => {
     }
   });
 
+  it('maps a session with nested action groups to a snapshot (B-115)', async () => {
+    const restore = fakeTauri();
+    try {
+      const nested = {
+        ...SESSION,
+        enemyTeam: undefined,
+        theirTeam: [{ championId: 91, assignedPosition: 'top' }],
+        actions: [[{ type: 'ban', completed: true, championId: 777 }], []],
+      };
+      const state = await pollLcuChampSelect(
+        commandReturning({ state: 'ok', phase: 'ChampSelect', session: nested }),
+      );
+      expect(state.kind).toBe('snapshot');
+      if (state.kind !== 'snapshot') return;
+      expect(state.draft.enemies).toEqual([{ championId: 91, role: 'TOP' }]);
+      expect(state.draft.bans).toEqual([777]);
+    } finally {
+      restore();
+    }
+  });
+
   it('reports idle when the client is up but not in champ select', async () => {
     const restore = fakeTauri();
     try {

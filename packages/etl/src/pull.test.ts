@@ -4,21 +4,25 @@
  * safety. The gh CLI itself is never invoked here.
  */
 
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import Database from 'better-sqlite3';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { parsePullArgs } from './commands/pull';
+import { parsePullArgs, restoreDatabase } from './commands/pull';
 import { UsageError } from './cli-args';
 import {
   isValidRepoSlug,
   parseOriginOwner,
   pickNewestStateTag,
   pickNewestStateTagWithAssets,
+  parseStateReleases,
   resolveStateRepo,
+  selectStateReleasesToPrune,
 } from './state-release';
+import { CliError } from './cli-args';
 import { extractTarGz, parseTar, resolveEntryTarget } from './tar-extract';
 
 const tempDirs: string[] = [];
@@ -38,6 +42,52 @@ function must<T>(value: T | null | undefined): T {
   }
   return value;
 }
+
+// --- database restore (B-094) ---
+
+describe('restoreDatabase', () => {
+  it('restored database is not shadowed by a stale WAL', async () => {
+    const dir = tempDir();
+    const dbPath = join(dir, 'DraftOrb.sqlite');
+
+    // Old database A, killed writer: its WAL survives next to the main file.
+    const old = new Database(dbPath);
+    old.pragma('journal_mode = WAL');
+    old.pragma('wal_autocheckpoint = 0');
+    old.exec('CREATE TABLE old_rows (id INTEGER PRIMARY KEY)');
+    const insert = old.prepare('INSERT INTO old_rows (id) VALUES (?)');
+    for (let i = 0; i < 50; i += 1) insert.run(i);
+    const staleWal = readFileSync(`${dbPath}-wal`);
+    old.close();
+    writeFileSync(`${dbPath}-wal`, staleWal);
+
+    // Snapshot B to restore.
+    const snapshotPath = join(dir, 'snapshot.sqlite');
+    const snapshot = new Database(snapshotPath);
+    snapshot.exec('CREATE TABLE new_rows (id INTEGER PRIMARY KEY)');
+    snapshot.prepare('INSERT INTO new_rows (id) VALUES (?)').run(7);
+    snapshot.close();
+    const assetPath = join(dir, 'DraftOrb.sqlite.gz');
+    writeFileSync(assetPath, gzipSync(readFileSync(snapshotPath)));
+
+    await restoreDatabase(assetPath, dbPath);
+
+    expect(existsSync(`${dbPath}-wal`)).toBe(false);
+    expect(existsSync(`${dbPath}-shm`)).toBe(false);
+    const restored = new Database(dbPath, { readonly: true });
+    try {
+      const tables = (
+        restored.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as Array<{
+          name: string;
+        }>
+      ).map((row) => row.name);
+      expect(tables).toEqual(['new_rows']);
+      expect(restored.prepare('SELECT id FROM new_rows').all()).toEqual([{ id: 7 }]);
+    } finally {
+      restored.close();
+    }
+  });
+});
 
 // --- argument parsing ---
 
@@ -96,6 +146,57 @@ describe('pickNewestStateTag', () => {
     ];
     // 11:23:00 < 11:23:06 < 11:23:59; the tag without a trailing Z is ignored.
     expect(pickNewestStateTag(tags)).toBe('state-20261108T112359Z');
+  });
+});
+
+describe('parseStateReleases (B-129)', () => {
+  it('maps releases to tag and asset names and skips drafts', () => {
+    const json = JSON.stringify([
+      { tag_name: 'state-20261112T1123Z', draft: false, assets: [{ name: 'DraftOrb.sqlite.gz' }] },
+      { tag_name: 'state-20261113T1123Z', draft: true, assets: [] },
+    ]);
+    expect(parseStateReleases(json)).toEqual([
+      { tag: 'state-20261112T1123Z', assets: ['DraftOrb.sqlite.gz'] },
+    ]);
+  });
+
+  it('rejects a non-array response', () => {
+    expect(() => parseStateReleases('{"message":"Not Found"}')).toThrow(CliError);
+  });
+});
+
+describe('selectStateReleasesToPrune (B-121)', () => {
+  const DB = 'DraftOrb.sqlite.gz';
+  const EXPORTS = 'public-exports.tar.gz';
+  const tag = (day: number) => `state-202611${String(day).padStart(2, '0')}T1200Z`;
+
+  it('prune selection keeps the newest release carrying the DB asset', () => {
+    const releases = Array.from({ length: 9 }, (_, i) => ({
+      tag: tag(i + 1),
+      assets: i === 0 ? [DB, EXPORTS] : [EXPORTS],
+    }));
+    expect(selectStateReleasesToPrune(releases, 8, DB)).toEqual([]);
+
+    const twoDb = releases.map((r, i) => (i === 1 ? { ...r, assets: [DB, EXPORTS] } : r));
+    expect(selectStateReleasesToPrune(twoDb, 8, DB)).toEqual([tag(1)]);
+  });
+
+  it('prune selection orders mixed-width tags chronologically', () => {
+    const releases = [
+      { tag: 'state-20261112T112306Z', assets: [DB] },
+      { tag: 'state-20261112T1123Z', assets: [DB] },
+    ];
+    expect(selectStateReleasesToPrune(releases, 1, DB)).toEqual(['state-20261112T1123Z']);
+  });
+
+  it('ignores non-state tags and prunes nothing with keep 0', () => {
+    const releases = [
+      { tag: 'v1.0.0', assets: [] },
+      { tag: tag(1), assets: [EXPORTS] },
+      { tag: tag(2), assets: [EXPORTS] },
+    ];
+    expect(selectStateReleasesToPrune(releases, 0, DB)).toEqual([]);
+    expect(selectStateReleasesToPrune(releases, 1, DB)).toEqual([tag(1)]);
   });
 });
 

@@ -6,6 +6,7 @@ import { seed } from './export.fixtures.js';
 import { createExportTestSuite, PATCH } from './export.test-utils.js';
 import { exportJson } from './index.js';
 import { exportRoleProbabilities } from './role-prob.js';
+import { recordAggregateSnapshot } from '../aggregate-meta.js';
 
 const suite = createExportTestSuite();
 
@@ -143,5 +144,53 @@ describe('exportJson', () => {
       ),
     ).toBe(true);
     expect(suite.exportOnce().warnings.some((w) => w.includes('requested patch'))).toBe(false);
+  });
+
+  it('warns when the aggregate snapshot patch differs from the exported patch (B-134)', () => {
+    seed(suite.db, 'match', [{ patch: '16.21' }]);
+    const snapshot = (patch: string) =>
+      recordAggregateSnapshot(suite.db, {
+        patch,
+        patchIndex: null,
+        currentPatchIndex: -1,
+        patchesMaxIndex: null,
+        aggregatedAt: '2026-11-30T00:00:00.000Z',
+      });
+    snapshot('16.20');
+    expect(
+      suite
+        .exportOnce()
+        .warnings.some((w) =>
+          w.includes('aggregates were computed for patch 16.20 but are exported as 16.21'),
+        ),
+    ).toBe(true);
+    snapshot('16.21');
+    expect(suite.exportOnce().warnings.some((w) => w.includes('aggregates were computed'))).toBe(
+      false,
+    );
+  });
+
+  it('omits patch-meta.json and warns when the stored snapshot is invalid (B-135)', () => {
+    seed(suite.db, 'match', [{ patch: PATCH }]);
+    suite.db
+      .prepare('INSERT INTO ingest_state (key, value) VALUES (?, ?)')
+      .run('aggregate:snapshot', '{"currentPatchIndex":5}');
+    const result = suite.exportOnce();
+    expect(result.files.some((f) => f.relativePath.endsWith('patch-meta.json'))).toBe(false);
+    expect(result.warnings.filter((w) => w.includes('patch-meta.json'))).toHaveLength(1);
+  });
+
+  it('exports a valid stored snapshot as patch-meta.json (B-135)', () => {
+    seed(suite.db, 'match', [{ patch: PATCH }]);
+    const meta = {
+      patch: PATCH,
+      patchIndex: 3,
+      currentPatchIndex: 3,
+      patchesMaxIndex: 3,
+      aggregatedAt: '2026-11-30T00:00:00.000Z',
+    };
+    recordAggregateSnapshot(suite.db, meta);
+    suite.exportOnce();
+    expect(suite.readFile('patch-meta.json')).toEqual(meta);
   });
 });

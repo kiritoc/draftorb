@@ -40,4 +40,16 @@ describe('saveRepoFolder', () => {
     });
     expect(invokeCommand).toHaveBeenCalledTimes(1);
   });
+
+  it('reports a failed write and keeps the old value when setting a folder (B-143)', async () => {
+    invokeCommand.mockResolvedValueOnce(undefined).mockRejectedValueOnce('disk full');
+    const result = await saveRepoFolder(current, '/new');
+    expect(result).toEqual({ settings: current, error: 'Could not save the settings: disk full' });
+  });
+
+  it('reports a failed write and keeps the old value when clearing (B-143)', async () => {
+    invokeCommand.mockRejectedValueOnce(new Error('read-only'));
+    const result = await saveRepoFolder(current, '');
+    expect(result).toEqual({ settings: current, error: 'Could not save the settings: read-only' });
+  });
 });

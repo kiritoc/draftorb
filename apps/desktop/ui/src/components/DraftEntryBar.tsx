@@ -28,6 +28,7 @@ import {
   BAN_TARGET,
   isPickTargetIndex,
   lastBan,
+  removesLastBanOnKey,
   targetIndexForDigit,
 } from '../pick/draft-entry';
 import { championIconUrl } from '../data/champion-icons';
@@ -181,7 +182,7 @@ export function DraftEntryBar({
     } else if (event.key === 'Escape') {
       setOpen(false);
       setQuery('');
-    } else if (event.key === 'Backspace' && query === '' && activeIndex === BAN_TARGET) {
+    } else if (removesLastBanOnKey(event.key, event.repeat, query, activeIndex)) {
       const last = lastBan(bans);
       if (last !== undefined) {
         event.preventDefault();

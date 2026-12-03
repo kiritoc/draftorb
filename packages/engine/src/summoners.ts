@@ -32,11 +32,10 @@ import type {
 import { DEFAULT_CONFIG, DEFAULT_SUMMONER_CONFIG, rankToBucket } from './config.js';
 import type { RankWeightingConfig, SummonerConfig } from './config.js';
 import { isLowData, meetsEvidenceGate } from './levels.js';
-import { shrink, toEquivalentCounts } from './weighting.js';
+import { scoreContextChain } from './context-chain.js';
+import { toEquivalentCounts } from './weighting.js';
 import { computeEnemyDamageMix, contextKeys } from './runes-context.js';
-
-/** Prior win rate the broadest (global) context shrinks toward. */
-const GLOBAL_PRIOR = 0.5;
+import { compareCodeUnits } from './compare.js';
 
 interface PairAgg {
   readonly summoner1Id: number;
@@ -51,7 +50,7 @@ interface PairAgg {
 interface ScoredContext {
   readonly contextKey: string;
   readonly contextLevel: number;
-  readonly pairs: Map<string, PairAgg>;
+  readonly picks: Map<string, PairAgg>;
   readonly totalWinsE: number;
   readonly totalGamesE: number;
 }
@@ -115,7 +114,7 @@ function aggregateContextPairs(entry: SummonerContextEntry): ScoredContext | nul
   return {
     contextKey: entry.contextKey,
     contextLevel: entry.contextLevel,
-    pairs,
+    picks: pairs,
     totalWinsE,
     totalGamesE,
   };
@@ -184,77 +183,35 @@ export function recommendSummoners(
     .filter((e): e is SummonerContextEntry => e !== undefined)
     .map(aggregateContextPairs)
     .filter((c): c is ScoredContext => c !== null)
-    .sort((a, b) => a.contextLevel - b.contextLevel || a.contextKey.localeCompare(b.contextKey));
+    .sort(
+      (a, b) => a.contextLevel - b.contextLevel || compareCodeUnits(a.contextKey, b.contextKey),
+    );
 
   if (matched.length === 0) {
     return { ...base, pairs: [], dataAvailable: false };
   }
 
-  const k = summonerConfig.kSummoner;
-  const m = matched.length;
-
-  // Pooled estimate per context, broadest first (same chain as runes).
-  const ctxEst: number[] = new Array<number>(m).fill(GLOBAL_PRIOR);
-  for (let j = m - 1; j >= 0; j--) {
-    const ctx = matched[j];
-    if (ctx === undefined) continue;
-    const prior = j === m - 1 ? GLOBAL_PRIOR : ctxEst[j + 1];
-    ctxEst[j] = shrink(ctx.totalWinsE, ctx.totalGamesE, k, prior ?? GLOBAL_PRIOR);
-  }
-
-  // Pair estimate at context j, shrunk toward the same pair's estimate at
-  // the nearest broader context where it has data; when the pair is absent
-  // from every broader context, toward that context's pooled estimate.
-  const memo = new Map<string, number>();
-  const estPair = (key: string, j: number): number => {
-    const memoKey = `${String(j)} ${key}`;
-    const cached = memo.get(memoKey);
-    if (cached !== undefined) return cached;
-    const ctx = matched[j];
-    const agg = ctx?.pairs.get(key);
-    if (ctx === undefined || agg === undefined) return GLOBAL_PRIOR;
-    let prior = GLOBAL_PRIOR;
-    let found = false;
-    for (let kIdx = j + 1; kIdx < m; kIdx++) {
-      if (matched[kIdx]?.pairs.has(key)) {
-        prior = estPair(key, kIdx);
-        found = true;
-        break;
-      }
-    }
-    if (!found) {
-      prior = j + 1 < m ? (ctxEst[j + 1] ?? GLOBAL_PRIOR) : GLOBAL_PRIOR;
-    }
-    const value = shrink(agg.winsE, agg.gamesE, k, prior);
-    memo.set(memoKey, value);
-    return value;
-  };
-
-  // Score every pair once, at the most specific context where it appears.
-  const scored = new Map<string, { ctx: ScoredContext; agg: PairAgg; score: number }>();
-  for (let j = 0; j < m; j++) {
-    const ctx = matched[j];
-    if (ctx === undefined) continue;
-    for (const [key, agg] of ctx.pairs) {
-      if (scored.has(key)) continue;
-      scored.set(key, { ctx, agg, score: estPair(key, j) });
-    }
-  }
+  // Every pair scored once, at the most specific context where it passes
+  // the evidence gate, else at its first sighting (B-118, D-059 item 4).
+  const scored = scoreContextChain<PairAgg, ScoredContext>(
+    matched,
+    summonerConfig.kSummoner,
+    config,
+  );
 
   // Sufficient picks (D-102 gate) fill the display slots first: a thin
   // pair never outranks one that meets the evidence threshold, so the
   // setup screen cannot report insufficient data while a usable
   // recommendation was pushed out of the top `topPairs` (BL-031b review).
   // Within each class the shrunk score ranks, pick share breaks ties.
-  const ranked = [...scored.entries()]
-    .map(([key, s]) => ({ key, ...s }))
+  const ranked = [...scored]
     .sort(
       (a, b) =>
         Number(meetsEvidenceGate(b.agg.gamesE, b.agg.players, config)) -
           Number(meetsEvidenceGate(a.agg.gamesE, a.agg.players, config)) ||
         b.score - a.score ||
         b.agg.pickShare - a.agg.pickShare ||
-        a.key.localeCompare(b.key),
+        compareCodeUnits(a.key, b.key),
     )
     .slice(0, Math.max(0, summonerConfig.topPairs));
 

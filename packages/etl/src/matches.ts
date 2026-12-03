@@ -219,13 +219,18 @@ export async function ingestMatches(
         const made = client.getRateLimiter().getRequestsMade();
         if (made >= options.callBudget) {
           budgetExhausted = true;
-          log(`Call budget ${options.callBudget} reached (${made} calls); stopping.`);
+          log(
+            `Call budget ${options.callBudget} reached (${made} calls); stopping ` +
+              `(${players.length - index} selected player(s) not reached).`,
+          );
           break;
         }
       }
       if (deadline !== undefined && Date.now() >= deadline) {
         budgetExhausted = true;
-        log('Time budget reached; stopping.');
+        log(
+          `Time budget reached; stopping (${players.length - index} selected player(s) not reached).`,
+        );
         break;
       }
       const priorityTag = showPriority ? (player.poolMatch ? ' [pool]' : ' [rank]') : '';
@@ -356,16 +361,20 @@ export async function ingestMatches(
     }
 
     // Awaited (B-044): a floating retry pass would outlive `ingestMatches` and
-    // hit a closed connection when this call owns the database.
-    await reprocessUnenrichedMatches(
-      db,
-      client,
-      {
-        myRole: options.myRole ?? 'SUPPORT',
-        minChampGames: options.minChampGames ?? DEFAULT_CONFIG.minChampGames,
-      },
-      log,
-    );
+    // hit a closed connection when this call owns the database. Skipped after
+    // an early stop and bound by the same budgets as the player loop (B-101).
+    if (!stoppedEarly) {
+      await reprocessUnenrichedMatches(
+        db,
+        client,
+        {
+          myRole: options.myRole ?? 'SUPPORT',
+          minChampGames: options.minChampGames ?? DEFAULT_CONFIG.minChampGames,
+        },
+        log,
+        { deadline, callBudget: options.callBudget },
+      );
+    }
 
     const totals = playerResults.reduce(
       (acc, r) => ({
@@ -378,9 +387,12 @@ export async function ingestMatches(
       { listed: 0, stored: 0, duplicates: 0, filtered: 0, invalid: 0 },
     );
 
+    // Players reached and not skipped (B-169): a budget or early stop leaves
+    // the rest of the list unreached, so it is not counted.
+    const playersProcessed = playerResults.length - playersSkipped;
     log(
       `Ingestion ${stoppedEarly ? 'stopped early' : 'complete'}: ` +
-        `${players.length - playersSkipped}/${players.length} players, ` +
+        `${playersProcessed}/${players.length} players, ` +
         `${totals.stored} stored, ${totals.duplicates} duplicates, ${totals.filtered} filtered, ` +
         `${totals.invalid} invalid; failed=${playersFailed}.`,
     );
@@ -388,7 +400,7 @@ export async function ingestMatches(
     return {
       platform,
       sincePatch,
-      playersProcessed: players.length - playersSkipped,
+      playersProcessed,
       playersSkipped,
       playersFailed,
       stoppedEarly,

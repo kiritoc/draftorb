@@ -6,6 +6,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  personalizedResultSchema,
   PROFILE_EXPORT_SCHEMA_VERSION,
   type ProfileExport,
   type ProfileGame,
@@ -100,6 +101,7 @@ describe('personalize: fallback levels and shrinkage', () => {
   it('matches L1 when ally ADC and enemy support align', () => {
     const games = [1, 2, 3].map(() => makeGame());
     const result = personalize([rec(1, 1, 0.55)], makeProfile(games), L1_CONTEXT, data, NOW_MS);
+    expect(() => personalizedResultSchema.parse(result)).not.toThrow();
     const entry = must(result.entries[0]);
     expect(entry.fallbackLevel).toBe(1);
     expect(entry.insufficientData).toBe(false);
@@ -210,6 +212,7 @@ describe('personalize: fallback levels and shrinkage', () => {
     expect(champ2.insufficientData).toBe(true);
     expect(champ2.nEff).toBe(0);
     expect(champ2.personalizedScore).toBe(0); // metaNorm for rank 2 of 2
+    expect(() => personalizedResultSchema.parse(result)).not.toThrow();
   });
 });
 
@@ -228,6 +231,16 @@ describe('personalize: ordering, trust and purity', () => {
       NOW_MS,
     );
     expect(result.entries.map((e) => e.championId)).toEqual([1, 2]);
+    expect(() => personalizedResultSchema.parse(result)).not.toThrow();
+    const rankNorm = personalize(
+      [rec(1, 1, 0.5), rec(2, 2, 0.5)],
+      makeProfile(games),
+      EMPTY_CONTEXT,
+      data,
+      NOW_MS,
+      RANKNORM_CONFIG,
+    );
+    expect(() => personalizedResultSchema.parse(rankNorm)).not.toThrow();
     expect(must(result.entries[0]).rank).toBe(1);
     expect(must(result.entries[0]).personalizedScore).toBeGreaterThan(
       must(result.entries[1]).personalizedScore,
@@ -500,6 +513,23 @@ describe('personalize: role scope (D-097, BL-032)', () => {
 });
 
 describe('personalize: logit blendMode (D-089, BL-033)', () => {
+  it('applies the logit default when blendMode is omitted (B-159)', () => {
+    const noMode = {
+      halfLifeDays: 60,
+      kShrink: 15,
+      minGames: 3,
+      kTrust: 20,
+      levelFactors: [1, 0.9, 0.8, 0.7, 0.6],
+    };
+    const games = [1, 2, 3].map(() => makeGame({ championId: 1 }));
+    const recs = [rec(1, 1, 0.55), rec(2, 2, 0.5)];
+    const omitted = personalize(recs, makeProfile(games), EMPTY_CONTEXT, data, NOW_MS, noMode);
+    const defaults = personalize(recs, makeProfile(games), EMPTY_CONTEXT, data, NOW_MS);
+    expect(must(omitted.entries.find((e) => e.championId === 1)).insufficientData).toBe(false);
+    expect(must(omitted.entries.find((e) => e.championId === 2)).insufficientData).toBe(true);
+    expect(omitted).toEqual(defaults);
+  });
+
   it('is the default blend mode', () => {
     expect(DEFAULT_PERSONALIZE_CONFIG.blendMode).toBe('logit');
     const games = [1, 2, 3].map(() => makeGame());

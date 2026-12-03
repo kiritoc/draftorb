@@ -49,7 +49,8 @@ import {
   type LcdPlayer,
 } from './live-client-types';
 
-/** LCD position strings -> shared roles (same vocabulary as the LCU). */
+/** LCD position strings -> shared roles (upper-case Live Client vocabulary;
+ * the LCU mapper matches the same names case-insensitively, B-115). */
 const POSITION_TO_ROLE: Readonly<Record<string, Role>> = {
   TOP: 'TOP',
   JUNGLE: 'JUNGLE',

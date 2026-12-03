@@ -156,12 +156,12 @@ export function netPurchasedItems(
         add(event.item_id, -1);
         break;
       case 'undo': {
-        // ITEM_UNDO semantics: the purchase was undone. beforeId is the
-        // item removed (the purchased one), afterId what replaced it (0 or
-        // absent for a plain undo). When before_id is absent, fall back to
-        // item_id.
-        const removed = event.before_id ?? event.item_id;
-        add(removed, -1);
+        // ITEM_UNDO semantics: beforeId is the item removed (the purchased
+        // one), afterId what came back (absent for a plain purchase undo). A
+        // sale undo has no before_id and restores after_id only (B-103).
+        // item_id is removed only when neither id is present.
+        if (event.before_id !== null) add(event.before_id, -1);
+        else if (event.after_id === null) add(event.item_id, -1);
         if (event.after_id !== null && event.after_id > 0) {
           add(event.after_id, 1);
         }

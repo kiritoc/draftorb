@@ -18,8 +18,9 @@
  *
  * A row whose bundle is genuinely empty is written as `'[]'` (not NULL) so
  * it is not refetched on every run; the export maps both forms to
- * `starterItems: null`. Rows that fail permanently (match detail no longer
- * available, schema mismatch, participant absent) are also marked `'[]'` —
+ * `starterItems: null`. Rows that fail permanently (404/400, schema
+ * mismatch, participant absent; B-126: unknown errors rethrow) are also
+ * marked `'[]'` —
  * the same "checked, nothing to record" convention as the challenges
  * backfill. Transient failures leave the row NULL for the next run.
  */
@@ -29,7 +30,7 @@ import type Database from 'better-sqlite3';
 import { openDb, migrate } from './db';
 import { resolveDbPath } from './config/paths';
 import { extractProfileStarterItems } from './profile-games';
-import { isTransientMatchError } from './matches-process';
+import { isPermanentMatchError, isTransientMatchError } from './matches-process';
 import { RiotAuthError, RiotClient } from './riot';
 
 export interface ProfileStartersBackfillOptions {
@@ -178,7 +179,10 @@ async function runProfileStartersBackfillInner(
         write.immediate(game.profile_id, game.match_id, '[]');
         result.skipped += 1;
         consecutiveFailed = 0;
-        log(`[${index + 1}/${games.length}] participant not found in match detail`);
+        log(
+          `[${index + 1}/${games.length}] participant not found in match detail ` +
+            '(after an API key change, run profile-sync first)',
+        );
         continue;
       }
       const items = extractProfileStarterItems(timeline, match.info.participants, participantId);
@@ -198,8 +202,9 @@ async function runProfileStartersBackfillInner(
         }
         continue;
       }
-      // Permanent failure (e.g. match/timeline no longer available): mark the
-      // row checked with '[]' so the pending set drains.
+      // Only a proven-permanent failure (400/404 or schema, B-126) marks the
+      // row checked with '[]' so the pending set drains; anything else rethrows.
+      if (!isPermanentMatchError(error)) throw error;
       write.immediate(game.profile_id, game.match_id, '[]');
       result.skipped += 1;
       consecutiveFailed = 0;

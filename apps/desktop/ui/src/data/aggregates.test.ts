@@ -13,9 +13,15 @@ vi.mock('../tauri', () => ({
   isTauri: vi.fn(() => false),
   invokeCommand: vi.fn(),
 }));
+// In Tauri mode the download goes through the HTTP plugin; delegate it to the
+// stubbed global fetch so both modes share the test fixtures.
+vi.mock('@tauri-apps/plugin-http', () => ({
+  fetch: (input: RequestInfo | URL, init?: RequestInit) => globalThis.fetch(input, init),
+}));
 
 import { invokeCommand, isTauri } from '../tauri';
 import {
+  DOWNLOAD_TIMEOUT_MS,
   cacheRead,
   cacheWrite,
   clearDataCache,
@@ -28,7 +34,10 @@ import {
 function tarEntry(name: string, data: string | Uint8Array): Buffer {
   const payload = typeof data === 'string' ? Buffer.from(data, 'utf8') : Buffer.from(data);
   const header = Buffer.alloc(512);
-  header.write(name.slice(0, 100), 0, 'utf8');
+  // Names over 100 bytes go into the ustar prefix field (offset 345, 155 bytes).
+  const cut = Buffer.byteLength(name) > 100 ? name.lastIndexOf('/') : -1;
+  header.write(cut === -1 ? name.slice(0, 100) : name.slice(cut + 1), 0, 'utf8');
+  if (cut !== -1) header.write(name.slice(0, cut), 345, 'utf8');
   header.write('0000644\0', 100, 'ascii');
   header.write('0000000\0', 108, 'ascii');
   header.write('0000000\0', 116, 'ascii');
@@ -136,6 +145,17 @@ describe('downloadAggregates', () => {
     expect(await readCachedMeta()).toMatchObject({ patch: '16.22', schemaVersion: 1 });
   });
 
+  it('reads an entry whose ustar prefix is exactly 155 bytes (B-165)', async () => {
+    const fullName = `16.22/${'a'.repeat(149)}/x.json`;
+    expect(Buffer.byteLength(fullName.slice(0, fullName.lastIndexOf('/')))).toBe(155);
+    const files = fixture();
+    files[fullName] = '{"long":true}';
+    files['16.22/manifest.json'] = manifestFor(files, '16.22');
+    mockFetch(makeTarball(files));
+    await downloadAggregates('https://example.test/x.tar.gz');
+    expect(await cacheRead(fullName)).toBe('{"long":true}');
+  });
+
   it('rejects a sha256 mismatch and caches nothing', async () => {
     const files = fixture();
     files['16.22/champions.json'] = '[1]'; // tampered after manifest build
@@ -224,13 +244,170 @@ describe('ensureData', () => {
     await cacheWrite('latest.json', latestJson('17.3'));
     offline();
     const load = await ensureData('https://example.test/x.tar.gz');
-    expect(load).toEqual({ kind: 'none' });
+    expect(load).toEqual({ kind: 'none', failure: 'network' });
   });
 
   it('returns none when download fails and cache is empty', async () => {
     offline();
     const load = await ensureData('https://example.test/x.tar.gz');
-    expect(load).toEqual({ kind: 'none' });
+    expect(load).toEqual({ kind: 'none', failure: 'network' });
+  });
+
+  it('classifies an HTTP error status', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('nope', { status: 404 })));
+    expect(await ensureData('https://example.test/x.tar.gz')).toEqual({
+      kind: 'none',
+      failure: 'http',
+    });
+  });
+
+  it('classifies a tampered archive', async () => {
+    const files = fixture();
+    files['16.22/champions.json'] = '[1]';
+    mockFetch(makeTarball(files));
+    expect(await ensureData('https://example.test/x.tar.gz')).toEqual({
+      kind: 'none',
+      failure: 'invalid-archive',
+    });
+  });
+
+  it('classifies a manifest version this build does not accept, keeping the warm cache', async () => {
+    mockFetch(makeTarball(fixture()));
+    await downloadAggregates('https://example.test/x.tar.gz');
+    const files = fixture();
+    const manifest = JSON.parse(files['16.22/manifest.json'] ?? '{}') as Record<string, unknown>;
+    files['16.22/manifest.json'] = JSON.stringify({
+      ...manifest,
+      schemaVersion: MANIFEST_SCHEMA_VERSION + 1,
+    });
+    mockFetch(makeTarball(files));
+    expect(await ensureData('https://example.test/x.tar.gz')).toMatchObject({
+      kind: 'loaded',
+      stale: true,
+      failure: 'incompatible',
+    });
+  });
+
+  it('classifies a cache write failure', async () => {
+    vi.mocked(isTauri).mockReturnValue(true);
+    vi.mocked(invokeCommand).mockImplementation(async (cmd: string) => {
+      if (cmd === 'data_cache_write') throw new Error('disk full');
+      return null;
+    });
+    mockFetch(makeTarball(fixture()));
+    expect(await ensureData('https://example.test/x.tar.gz')).toEqual({
+      kind: 'none',
+      failure: 'cache-write',
+    });
+  });
+
+  it('falls back when the body never arrives', async () => {
+    const stalled = () =>
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(
+          async () =>
+            ({
+              ok: true,
+              status: 200,
+              arrayBuffer: () => new Promise<ArrayBuffer>(() => {}),
+            }) as unknown as Response,
+        ),
+      );
+    vi.useFakeTimers();
+    try {
+      stalled();
+      const cold = ensureData('https://example.test/x.tar.gz');
+      await vi.advanceTimersByTimeAsync(DOWNLOAD_TIMEOUT_MS + 1);
+      expect(await cold).toEqual({ kind: 'none', failure: 'network' });
+    } finally {
+      vi.useRealTimers();
+    }
+
+    mockFetch(makeTarball(fixture()));
+    await downloadAggregates('https://example.test/x.tar.gz');
+    vi.useFakeTimers();
+    try {
+      stalled();
+      const warm = ensureData('https://example.test/x.tar.gz');
+      await vi.advanceTimersByTimeAsync(DOWNLOAD_TIMEOUT_MS + 1);
+      expect(await warm).toMatchObject({ kind: 'loaded', stale: true, failure: 'network' });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps the failure on a stale fallback', async () => {
+    mockFetch(makeTarball(fixture()));
+    await downloadAggregates('https://example.test/x.tar.gz');
+    offline();
+    expect(await ensureData('https://example.test/x.tar.gz')).toMatchObject({
+      stale: true,
+      failure: 'network',
+    });
+  });
+});
+
+describe('same-patch refresh (B-112)', () => {
+  function recordTauriWrites(failAt?: number): Array<[string, string]> {
+    const writes: Array<[string, string]> = [];
+    const store = new Map<string, string>();
+    vi.mocked(isTauri).mockReturnValue(true);
+    vi.mocked(invokeCommand).mockImplementation(
+      async (cmd: string, args?: Record<string, unknown>) => {
+        if (cmd === 'data_cache_write') {
+          if (failAt !== undefined && writes.length + 1 === failAt) throw new Error('disk full');
+          const name = args?.name as string;
+          const content = args?.content as string;
+          writes.push([name, content]);
+          store.set(name, content);
+          return null;
+        }
+        if (cmd === 'data_cache_read') return store.get(args?.name as string) ?? null;
+        return null;
+      },
+    );
+    return writes;
+  }
+
+  it('an interrupted same-patch refresh reads as no cache', async () => {
+    mockFetch(makeTarball(fixture()));
+    await downloadAggregates('https://example.test/x.tar.gz');
+    // Interrupted refresh: pointer invalidated, one data file rewritten.
+    await cacheWrite('latest.json', '');
+    await cacheWrite('16.22/champions.json', '[7]');
+    offline();
+    expect(await ensureData('https://example.test/x.tar.gz')).toEqual({
+      kind: 'none',
+      failure: 'network',
+    });
+  });
+
+  it('invalidates the pointer first and restores it last', async () => {
+    const writes = recordTauriWrites();
+    mockFetch(makeTarball(fixture()));
+    await downloadAggregates('https://example.test/x.tar.gz');
+    expect(writes[0]).toEqual(['latest.json', '']);
+    expect(writes.slice(-2).map(([name]) => name)).toEqual(['latest.json', 'cache-meta.json']);
+    expect(writes.at(-2)?.[1]).toContain('16.22');
+  });
+
+  it('leaves the pointer invalid when a data write fails', async () => {
+    const writes = recordTauriWrites(3);
+    mockFetch(makeTarball(fixture()));
+    await expect(downloadAggregates('https://example.test/x.tar.gz')).rejects.toThrow();
+    expect(writes.filter(([name]) => name === 'latest.json').map(([, c]) => c)).toEqual(['']);
+    expect(await cacheRead('latest.json')).toBe('');
+  });
+
+  it('skips the write phase when the same release is already cached', async () => {
+    mockFetch(makeTarball(fixture()));
+    await downloadAggregates('https://example.test/x.tar.gz');
+    await cacheWrite('16.22/champions.json', '[9]');
+    mockFetch(makeTarball(fixture()));
+    await downloadAggregates('https://example.test/x.tar.gz');
+    // Not rewritten: same patch, generatedAt and manifest text.
+    expect(await cacheRead('16.22/champions.json')).toBe('[9]');
   });
 });
 

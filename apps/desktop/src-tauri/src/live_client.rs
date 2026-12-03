@@ -35,8 +35,11 @@ fn http_client() -> &'static reqwest::Client {
     CLIENT.get_or_init(|| {
         reqwest::Client::builder()
             // Plain HTTP on loopback only; the LCD needs no auth and no TLS.
+            // Loopback-only is enforced (B-123): no proxy, no redirects.
+            .no_proxy()
+            .redirect(reqwest::redirect::Policy::none())
             .timeout(REQUEST_TIMEOUT)
-            .user_agent("DraftOrb/0.0.1")
+            .user_agent(concat!("DraftOrb/", env!("CARGO_PKG_VERSION")))
             .build()
             .expect("failed to build the LCD HTTP client")
     })
@@ -223,6 +226,50 @@ mod tests {
         let value = fetch_game_snapshot(&format!("http://127.0.0.1:{port}")).await;
         assert_eq!(value["state"], "unavailable");
         assert_eq!(value["reason"], "request-failed");
+    }
+
+    /// Answers every request with the raw `response` text.
+    fn spawn_raw_server(response: String) -> u16 {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { break };
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut line = String::new();
+                loop {
+                    line.clear();
+                    match reader.read_line(&mut line) {
+                        Ok(0) | Err(_) => break,
+                        Ok(_) if line == "\r\n" || line == "\n" => break,
+                        Ok(_) => {}
+                    }
+                }
+                let _ = stream.write_all(response.as_bytes());
+                let _ = stream.flush();
+            }
+        });
+        port
+    }
+
+    #[tokio::test]
+    async fn fetch_game_snapshot_does_not_follow_redirects() {
+        let (target, _handle) = spawn_http_server(r#"{"gameTime":65}"#, r#"[]"#);
+        let port = spawn_raw_server(format!(
+            "HTTP/1.1 302 Found\r\nlocation: http://127.0.0.1:{target}/liveclientdata/gamestats\r\ncontent-length: 0\r\nconnection: close\r\n\r\n"
+        ));
+        let value = fetch_game_snapshot(&format!("http://127.0.0.1:{port}")).await;
+        assert_eq!(value["state"], "unavailable");
+        assert_eq!(value["reason"], "request-failed");
+        assert!(value["message"].as_str().unwrap_or_default().contains("HTTP 302"), "{value}");
+    }
+
+    #[tokio::test]
+    async fn fetch_game_snapshot_rejects_bad_playerlist_json() {
+        let (port, _handle) = spawn_http_server(r#"{"gameTime":65}"#, "not json");
+        let value = fetch_game_snapshot(&format!("http://127.0.0.1:{port}")).await;
+        assert_eq!(value["state"], "unavailable");
+        assert_eq!(value["reason"], "bad-playerlist-json");
     }
 
     #[tokio::test]

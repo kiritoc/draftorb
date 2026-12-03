@@ -9,6 +9,7 @@ export interface MatchPersistStatements {
   deleteMatch: Database.Statement;
   deleteParticipants: Database.Statement;
   deleteChallenges: Database.Statement;
+  deleteLaneSnapshots: Database.Statement;
   insertMatch: Database.Statement;
   updateMatchRanks: Database.Statement;
   insertParticipant: Database.Statement;
@@ -36,6 +37,7 @@ export function prepareMatchPersist(db: Database.Database): MatchPersistStatemen
     deleteMatch: db.prepare('DELETE FROM matches WHERE match_id = ?'),
     deleteParticipants: db.prepare('DELETE FROM participants WHERE match_id = ?'),
     deleteChallenges: db.prepare('DELETE FROM participant_challenges WHERE match_id = ?'),
+    deleteLaneSnapshots: db.prepare('DELETE FROM lane_snapshots WHERE match_id = ?'),
     insertMatch: db.prepare(
       `INSERT OR IGNORE INTO matches
        (match_id, platform, patch, queue_id, duration, created_at, avg_rank_score,

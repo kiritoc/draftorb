@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { openDb, migrate } from '../db';
 import { seedPatches } from '../patches.test-helpers';
-import { UsageError } from '../cli-args';
+import { CliError, UsageError } from '../cli-args';
 import { deriveRolesCommand } from './derive-roles';
 
 describe('deriveRolesCommand', () => {
@@ -287,5 +287,28 @@ describe('deriveRolesCommand', () => {
 
     const written = JSON.parse(await fs.readFile(join(patchDir, 'champions.json'), 'utf-8'));
     expect(written['412'].roles).toEqual(['SUPPORT', 'TOP']);
+  });
+
+  it('rejects an invalid bootstrap catalog without rewriting champions.json (B-129)', async () => {
+    const dbPath = join(directory, 'test.sqlite');
+    process.env.DRAFTORB_DB_PATH = dbPath;
+    const db = openDb(dbPath);
+    migrate(db);
+    seedPatches(db, ['16.21']);
+    db.prepare(
+      `INSERT INTO matches (match_id, platform, patch, queue_id, duration, created_at, avg_rank_score) VALUES ('m1', 'euw1', '16.21', 420, 1800, 1, 6.5)`,
+    ).run();
+    addParticipant(db, 'm1', 412, 'SUPPORT');
+    db.close();
+
+    const patchDir = join(directory, 'public', '16.21');
+    await fs.mkdir(patchDir, { recursive: true });
+    const broken = '{"1":null}';
+    await fs.writeFile(join(patchDir, 'champions.json'), broken, 'utf-8');
+    await fs.writeFile(join(patchDir, 'manifest.json'), '{"files":[]}', 'utf8');
+
+    await expect(deriveRolesCommand.run([])).rejects.toBeInstanceOf(CliError);
+    expect(await fs.readFile(join(patchDir, 'champions.json'), 'utf-8')).toBe(broken);
+    expect(await fs.readFile(join(patchDir, 'manifest.json'), 'utf-8')).toBe('{"files":[]}');
   });
 });

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import type { Platform, RiotClient, RiotMatchDto } from './riot';
+import { RiotAuthError, type Platform, type RiotClient, type RiotMatchDto } from './riot';
 import { openDb, migrate } from './db';
 import { makeMatch, PLATFORM } from './matches.test-helpers';
 import { planMatchPairs, rekeyPuuids, type StoredParticipantRef } from './rekey';
@@ -74,6 +74,27 @@ function mockClient(matches: Record<string, RiotMatchDto>) {
       return match;
     }),
   } as unknown as RiotClient;
+}
+
+function seedPlayer(db: ReturnType<typeof openDb>, puuid: string): void {
+  db.prepare(
+    `INSERT INTO players (puuid, platform, tier, division, lp, rank_score, updated_at)
+     VALUES (?, 'euw1', 'DIAMOND', 'II', 50, 5.0, 0)`,
+  ).run(puuid);
+}
+
+function playerPuuids(db: ReturnType<typeof openDb>): string[] {
+  return (
+    db.prepare('SELECT puuid FROM players ORDER BY puuid').all() as Array<{ puuid: string }>
+  ).map((r) => r.puuid);
+}
+
+function cursorKeys(db: ReturnType<typeof openDb>): string[] {
+  return (
+    db
+      .prepare("SELECT key FROM ingest_state WHERE key LIKE 'match-ingest:%' ORDER BY key")
+      .all() as Array<{ key: string }>
+  ).map((r) => r.key);
 }
 
 function first<T>(items: readonly T[]): T {
@@ -218,6 +239,134 @@ describe('rekeyPuuids', () => {
     expect(stats.participantsRekeyed).toBe(0);
     const count = db.prepare('SELECT COUNT(*) AS c FROM participants').get() as { c: number };
     expect(count.c).toBe(10);
+    db.close();
+  });
+
+  it('keeps players and cursors when match fetches fail', async () => {
+    const db = openDb(':memory:');
+    migrate(db);
+    const match = makeMatch('EUW1_1');
+    const stored = storedRowsFor(match, []);
+    insertStoredMatch(db, 'EUW1_1', stored, rolesFor(match));
+    for (const row of stored) {
+      seedPlayer(db, row.puuid);
+      seedCursor(db, row.puuid);
+    }
+    const playersBefore = playerPuuids(db);
+    const cursorsBefore = cursorKeys(db);
+
+    const stats = await rekeyPuuids(db, mockClient({}), { log: () => undefined });
+
+    expect(stats.matchesFailed).toBe(1);
+    expect(stats.matchesFetchFailed).toBe(1);
+    expect(stats.playersDeleted).toBe(0);
+    expect(stats.cursorsDeleted).toBe(0);
+    expect(playerPuuids(db)).toEqual(playersBefore);
+    expect(cursorKeys(db)).toEqual(cursorsBefore);
+    db.close();
+  });
+
+  it('keeps unscanned players and cursors with --limit', async () => {
+    const db = openDb(':memory:');
+    migrate(db);
+    const match1 = makeMatch('EUW1_1');
+    const newIds = newPuuidsFor(match1, 'new');
+    const fresh1 = makeMatch('EUW1_1', {
+      participants: match1.info.participants.map((_, i) => ({ puuid: newIds[i] })),
+    });
+    const stored1 = storedRowsFor(match1, []);
+    insertStoredMatch(db, 'EUW1_1', stored1, rolesFor(match1));
+    const match2 = makeMatch('EUW1_2');
+    const stored2 = storedRowsFor(
+      match2,
+      match2.info.participants.map((_, i) => `second-${i}`),
+    );
+    insertStoredMatch(db, 'EUW1_2', stored2, rolesFor(match2));
+    for (const row of [...stored1, ...stored2]) {
+      seedPlayer(db, row.puuid);
+      seedCursor(db, row.puuid);
+    }
+
+    const stats = await rekeyPuuids(db, mockClient({ EUW1_1: fresh1 }), {
+      limit: 1,
+      log: () => undefined,
+    });
+
+    expect(stats.matchesScanned).toBe(1);
+    expect(stats.playersRenamed).toBe(10);
+    expect(stats.playersDeleted).toBe(0);
+    expect(stats.cursorsDeleted).toBe(0);
+    const players = new Set(playerPuuids(db));
+    const cursors = new Set(cursorKeys(db));
+    for (const row of stored2) {
+      expect(players.has(row.puuid)).toBe(true);
+      expect(cursors.has(`match-ingest:${PLATFORM}:${row.puuid}`)).toBe(true);
+    }
+    for (const id of newIds) expect(players.has(id)).toBe(true);
+    db.close();
+  });
+
+  it('aborts on RiotAuthError without writing', async () => {
+    const db = openDb(':memory:');
+    migrate(db);
+    const match = makeMatch('EUW1_1');
+    const stored = storedRowsFor(match, []);
+    insertStoredMatch(db, 'EUW1_1', stored, rolesFor(match));
+    for (const row of stored) {
+      seedPlayer(db, row.puuid);
+      seedCursor(db, row.puuid);
+    }
+    const playersBefore = playerPuuids(db);
+    const cursorsBefore = cursorKeys(db);
+    const client = {
+      getMatch: vi.fn(async () => {
+        throw new RiotAuthError('Riot API key rejected', 401, 'https://example.invalid/match');
+      }),
+    } as unknown as RiotClient;
+
+    await expect(rekeyPuuids(db, client, { log: () => undefined })).rejects.toBeInstanceOf(
+      RiotAuthError,
+    );
+    expect(playerPuuids(db)).toEqual(playersBefore);
+    expect(cursorKeys(db)).toEqual(cursorsBefore);
+    db.close();
+  });
+
+  it('remaps match_participant_ids, participant_starters and participant_challenges', async () => {
+    const db = openDb(':memory:');
+    migrate(db);
+    const match = makeMatch('EUW1_1');
+    const newIds = newPuuidsFor(match, 'new');
+    const fresh = makeMatch('EUW1_1', {
+      participants: match.info.participants.map((_, i) => ({ puuid: newIds[i] })),
+    });
+    const stored = storedRowsFor(match, []);
+    insertStoredMatch(db, 'EUW1_1', stored, rolesFor(match));
+    const oldPuuid = first(stored).puuid;
+    db.prepare(
+      'INSERT INTO match_participant_ids (match_id, participant_id, puuid) VALUES (?, 1, ?)',
+    ).run('EUW1_1', oldPuuid);
+    db.prepare(
+      `INSERT INTO participant_starters (match_id, participant_id, puuid, bundle_json)
+       VALUES (?, 1, ?, '["1055:1"]')`,
+    ).run('EUW1_1', oldPuuid);
+    db.prepare(
+      `INSERT INTO participant_challenges (match_id, puuid, participant_id, challenges_json)
+       VALUES (?, ?, 1, '{}')`,
+    ).run('EUW1_1', oldPuuid);
+
+    await rekeyPuuids(db, mockClient({ EUW1_1: fresh }), { log: () => undefined });
+
+    for (const table of [
+      'match_participant_ids',
+      'participant_starters',
+      'participant_challenges',
+    ]) {
+      const row = db.prepare(`SELECT puuid FROM ${table} WHERE match_id = ?`).get('EUW1_1') as {
+        puuid: string;
+      };
+      expect(row.puuid, table).toBe(first(newIds));
+    }
     db.close();
   });
 

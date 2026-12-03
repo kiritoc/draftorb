@@ -211,6 +211,18 @@ describe('Phase B helpers', () => {
     expect(partial.get(2)).toBeUndefined();
   });
 
+  it('netPurchasedItems restores a sold copy on a sale undo (before_id null)', async () => {
+    const { netPurchasedItems } = await import('../src/item-context');
+    const base = { seq: 0, before_id: null, after_id: null };
+    const owned = netPurchasedItems([
+      { ...base, ts: 1000, event_type: 'purchase' as const, item_id: 1 },
+      { ...base, ts: 2000, event_type: 'purchase' as const, item_id: 1 },
+      { ...base, ts: 3000, event_type: 'sold' as const, item_id: 1 },
+      { ...base, ts: 4000, event_type: 'undo' as const, item_id: 1, after_id: 1 },
+    ]);
+    expect(owned.get(1)).toBe(2);
+  });
+
   it('ownedItemsAt ignores later events (no leakage)', async () => {
     const { ownedItemsAt } = await import('../src/item-context');
     const events = [

@@ -20,6 +20,7 @@ import {
 } from './schemas';
 import {
   Platform,
+  RateLimitHeaderInfo,
   RegionalRouting,
   RiotApiError,
   RiotAuthError,
@@ -40,7 +41,6 @@ export class RiotClient {
   private readonly max5xxRetries: number;
   private readonly initialBackoffMs: number;
   private readonly max429Retries: number;
-  private readonly logWarnings: boolean;
 
   constructor(options: RiotClientOptions = {}) {
     if (options.autoLoadEnv !== false && !process.env.RIOT_API_KEY && !options.apiKey) {
@@ -70,7 +70,6 @@ export class RiotClient {
     this.max5xxRetries = options.max5xxRetries ?? 5;
     this.initialBackoffMs = options.initialBackoffMs ?? 500;
     this.max429Retries = options.max429Retries ?? 5;
-    this.logWarnings = options.logWarnings ?? true;
   }
 
   getRateLimiter(): RiotRateLimiter {
@@ -89,6 +88,8 @@ export class RiotClient {
 
     while (true) {
       let response: Response;
+      let headerInfo: RateLimitHeaderInfo;
+      let responseBodyText: string;
       try {
         response = await this.rateLimiter.execute(
           () =>
@@ -98,6 +99,10 @@ export class RiotClient {
             }),
           methodKey,
         );
+        // The body read shares the network retry path: a connection reset or
+        // timeout after the headers is as transient as one before them.
+        headerInfo = this.rateLimiter.updateFromHeaders(response.headers, methodKey);
+        responseBodyText = await response.text();
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         retries5xx += 1;
@@ -107,9 +112,6 @@ export class RiotClient {
         await this.sleepFn(this.initialBackoffMs * 2 ** (retries5xx - 1));
         continue;
       }
-
-      const headerInfo = this.rateLimiter.updateFromHeaders(response.headers, methodKey);
-      const responseBodyText = await response.text();
 
       if (response.ok) {
         let payload: unknown;

@@ -20,6 +20,11 @@ export interface LcuStatusBarProps {
   currentRole: Role;
   /** One-click role adoption; absent hides the hint button. */
   onUseRole?: (role: Role) => void;
+  /**
+   * False when the detected role is disabled by the coverage verdict (D-126):
+   * the hint explains why instead of offering a button that cannot work (B-153).
+   */
+  roleSelectable?: boolean;
   /** At least one field still carries the "auto" state. */
   autoActive: boolean;
   /** Draft was confirmed; auto-fill is frozen until resume. */
@@ -52,6 +57,7 @@ export function LcuStatusBar({
   detectedRole,
   currentRole,
   onUseRole,
+  roleSelectable = true,
   autoActive,
   confirmed,
   onConfirm,
@@ -82,9 +88,17 @@ export function LcuStatusBar({
           <span className="text-xs font-medium">
             {strings.lcuDetectedRole(strings.roleNames[detectedRole])}
           </span>
-          <button type="button" className={BUTTON_CLASS} onClick={() => onUseRole?.(detectedRole)}>
-            {strings.lcuUseRole(strings.roleNames[detectedRole])}
-          </button>
+          {roleSelectable ? (
+            <button
+              type="button"
+              className={BUTTON_CLASS}
+              onClick={() => onUseRole?.(detectedRole)}
+            >
+              {strings.lcuUseRole(strings.roleNames[detectedRole])}
+            </button>
+          ) : (
+            <span className="text-xs opacity-75">{strings.roleNeedsData}</span>
+          )}
         </span>
       )}
       {showConfirm && (

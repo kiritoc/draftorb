@@ -2,6 +2,7 @@
 //! the frontend can never read or write anywhere else (no path traversal).
 
 use std::fs;
+use std::io::ErrorKind;
 use std::path::Path;
 
 const ALLOWED: [&str; 2] = ["settings.json", "pool.json"];
@@ -14,10 +15,24 @@ fn check_name(name: &str) -> Result<(), String> {
     }
 }
 
-/// Returns the file content, or `""` when it is missing or unreadable.
+/// Error prefix for a file that was read but is not valid UTF-8: corrupt
+/// content, not a read failure, so the frontend resets it instead of
+/// blocking saves (B-175 review).
+pub const INVALID_CONTENT_PREFIX: &str = "invalid content: ";
+
+/// Returns the file content; `""` when the file does not exist; `Err` when it
+/// exists but cannot be read, or (prefixed with `INVALID_CONTENT_PREFIX`) when
+/// its bytes are not UTF-8.
 pub fn load_from(dir: &Path, name: &str) -> Result<String, String> {
     check_name(name)?;
-    Ok(fs::read_to_string(dir.join(name)).unwrap_or_default())
+    match fs::read_to_string(dir.join(name)) {
+        Ok(text) => Ok(text),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(String::new()),
+        Err(e) if e.kind() == ErrorKind::InvalidData => {
+            Err(format!("{INVALID_CONTENT_PREFIX}cannot read {name}: {e}"))
+        }
+        Err(e) => Err(format!("cannot read {name}: {e}")),
+    }
 }
 
 /// Writes `<name>.tmp` then renames it over `<name>`, creating `dir` if needed.
@@ -27,11 +42,16 @@ pub fn save_to(dir: &Path, name: &str, json: &str) -> Result<(), String> {
     write_atomic(dir, name, json)
 }
 
-/// Temp-file write plus rename inside an existing directory.
+/// Temp-file (`<name>.tmp`) write plus rename inside an existing directory.
+/// The single atomic-write helper of the shell (program files, repo pool,
+/// data cache); a failed write or rename removes its temp file (B-124).
 pub fn write_atomic(dir: &Path, name: &str, content: &str) -> Result<(), String> {
     let tmp = dir.join(format!("{name}.tmp"));
-    fs::write(&tmp, content).map_err(|e| e.to_string())?;
-    fs::rename(&tmp, dir.join(name)).map_err(|e| e.to_string())
+    let result = fs::write(&tmp, content).and_then(|()| fs::rename(&tmp, dir.join(name)));
+    if result.is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+    result.map_err(|e| e.to_string())
 }
 
 #[cfg(test)]
@@ -61,10 +81,29 @@ mod tests {
     }
 
     #[test]
-    fn load_returns_empty_when_the_path_is_not_a_file() {
+    fn load_fails_when_the_path_is_not_a_file() {
         let dir = temp_dir("unreadable");
         fs::create_dir_all(dir.join("settings.json")).unwrap();
-        assert_eq!(load_from(&dir, "settings.json").unwrap(), "");
+        assert!(load_from(&dir, "settings.json").is_err());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn load_fails_for_non_utf8_content() {
+        let dir = temp_dir("non-utf8");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("settings.json"), [0xff, 0xfe]).unwrap();
+        let err = load_from(&dir, "settings.json").unwrap_err();
+        assert!(err.starts_with(INVALID_CONTENT_PREFIX), "{err}");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn write_atomic_removes_the_tmp_file_when_the_rename_fails() {
+        let dir = temp_dir("failedrename");
+        fs::create_dir_all(dir.join("pool.json")).unwrap();
+        assert!(write_atomic(&dir, "pool.json", "{}").is_err());
+        assert!(!dir.join("pool.json.tmp").exists());
         let _ = fs::remove_dir_all(&dir);
     }
 

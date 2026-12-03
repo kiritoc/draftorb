@@ -21,13 +21,18 @@
  *    'path' row (decision_kind='path') at the current completed index.
  *  - `component`/`consumable`/`excluded` purchases contribute nothing.
  *  - `undo`/`sold`/`destroyed` net out via replay and never appear directly.
+ *    Rows are buffered per participant until the replay ends: an `undo`
+ *    retracts the row of the purchase it reverts (B-104), so a misclick that
+ *    was undone contributes nothing, and a row key counts at most once per
+ *    game (D-149; SUPPORT control wards in the quest slot excepted).
  *
  * Context columns:
  *  - `time_bucket`: engine `itemTimeBucket` over ts_ms/1000.
  *  - `state_bucket`: engine `stateBucket`; mode from ItemContextConfig
  *    (`stateBucketMode`), `timeNormalized` divides gold diff by the per-
  *    (patch,time_bucket) sd stored in `item_state_scale` (recomputed each
- *    run from the first purchase's team_gold_diff per team per match).
+ *    run from the first purchase's team_gold_diff per team per match per
+ *    time bucket; `sample_count` = distinct matches, B-131).
  *  - `profile_key`: enemy threat profile evaluated AT PURCHASE TIME —
  *    enemy KDA reconstructed from `kill_events` up to ts and enemy items
  *    from `ownedItemsAt`. Matches without kill_events yield 'unknown'.
@@ -153,6 +158,8 @@ interface KillEventRow {
   t_ms: number;
   killer_pid: number | null;
   victim_pid: number;
+  /** Bit `pid - 1` set for each assisting participant (`assistMaskOf`). */
+  assist_mask: number;
 }
 
 interface ItemBuildAccum extends EvidenceWeighted {
@@ -301,42 +308,75 @@ export async function aggregateItemBuilds(
     }
     return m;
   };
+  // Purchased ids with no class: aggregated as `component` (emit nothing), so
+  // a stale classes file must at least be visible (B-102).
+  const unclassified = new Set<number>();
 
   // --- Pass 1: item_state_scale (per patch, per time_bucket gold sd) ---
-  const scaleRows = new Map<string, Map<string, number[]>>();
+  // One sample per (match, team, time bucket): the team gold diff at that
+  // team's first purchase in the bucket. `sample_count` is the number of
+  // distinct matches, compared with `minStateMatches` (B-131, D-085).
+  interface ScaleAccum {
+    n: number;
+    sum: number;
+    sumSq: number;
+    matches: number;
+    lastMatch: string;
+  }
+  const scaleAccums = new Map<string, Map<string, ScaleAccum>>();
   const firstGold = db
     .prepare(
-      `SELECT m.patch AS patch, e.team_gold_diff AS gold, e.ts_ms AS ts
-       FROM item_events e JOIN matches m ON m.match_id = e.match_id
-       WHERE e.event_type = 'purchase'`,
+      `SELECT m.patch AS patch, e.match_id AS matchId, p.team_id AS teamId,
+              e.team_gold_diff AS gold, e.ts_ms AS ts
+       FROM item_events e
+       JOIN matches m ON m.match_id = e.match_id
+       JOIN participants p ON p.match_id = e.match_id AND p.puuid = e.puuid
+       WHERE e.event_type = 'purchase'
+       ORDER BY e.match_id, e.ts_ms, e.participant_id, e.seq`,
     )
-    .iterate() as IterableIterator<{ patch: string; gold: number; ts: number }>;
+    .iterate() as IterableIterator<{
+    patch: string;
+    matchId: string;
+    teamId: number;
+    gold: number;
+    ts: number;
+  }>;
   const seenTeamBucket = new Set<string>();
+  let currentMatch = '';
   for (const row of firstGold) {
+    if (row.matchId !== currentMatch) {
+      currentMatch = row.matchId;
+      seenTeamBucket.clear();
+    }
     const bucket = itemTimeBucket(row.ts / 1000, itemConfig);
-    const key = `${row.patch}|${bucket}`;
-    // One sample per (match implied by row order) — approximate with per-row;
-    // dedupe identical (patch,bucket) consecutive rows is unnecessary for sd.
-    const patchMap = scaleRows.get(row.patch) ?? new Map<string, number[]>();
-    const list = patchMap.get(bucket) ?? [];
-    list.push(row.gold);
-    patchMap.set(bucket, list);
-    scaleRows.set(row.patch, patchMap);
-    void key;
-    void seenTeamBucket;
+    const teamKey = `${row.teamId}|${bucket}`;
+    if (seenTeamBucket.has(teamKey)) continue;
+    seenTeamBucket.add(teamKey);
+    const patchMap = scaleAccums.get(row.patch) ?? new Map<string, ScaleAccum>();
+    scaleAccums.set(row.patch, patchMap);
+    const acc = patchMap.get(bucket) ?? { n: 0, sum: 0, sumSq: 0, matches: 0, lastMatch: '' };
+    patchMap.set(bucket, acc);
+    acc.n += 1;
+    acc.sum += row.gold;
+    acc.sumSq += row.gold * row.gold;
+    if (acc.lastMatch !== row.matchId) {
+      acc.matches += 1;
+      acc.lastMatch = row.matchId;
+    }
   }
   const scaleTable = new Map<string, Map<string, ScaleEntry>>();
   const scaleOut: Array<{ patch: string; timeBucket: string; count: number; sd: number }> = [];
-  for (const [patch, buckets] of scaleRows) {
+  for (const [patch, buckets] of scaleAccums) {
     const patchScale = new Map<string, ScaleEntry>();
-    for (const [bucket, values] of buckets) {
-      if (values.length < itemConfig.minStateMatches) continue;
-      const mean = values.reduce((a, b) => a + b, 0) / values.length;
-      const variance = values.reduce((a, b) => a + (b - mean) * (b - mean), 0) / values.length;
+    for (const [bucket, acc] of buckets) {
+      if (acc.matches < itemConfig.minStateMatches) continue;
+      const mean = acc.sum / acc.n;
+      // Population variance from running sums; clamp float noise below 0.
+      const variance = Math.max(0, acc.sumSq / acc.n - mean * mean);
       const sd = Math.sqrt(variance);
       if (sd <= 0) continue;
-      patchScale.set(bucket, { count: values.length, sd });
-      scaleOut.push({ patch, timeBucket: bucket, count: values.length, sd });
+      patchScale.set(bucket, { count: acc.matches, sd });
+      scaleOut.push({ patch, timeBucket: bucket, count: acc.matches, sd });
     }
     scaleTable.set(patch, patchScale);
   }
@@ -371,7 +411,7 @@ export async function aggregateItemBuilds(
      FROM item_events WHERE match_id = ? ORDER BY participant_id, ts_ms, seq`,
   );
   const killsStmt = db.prepare(
-    `SELECT t_ms, killer_pid, victim_pid FROM kill_events WHERE match_id = ? ORDER BY seq`,
+    `SELECT t_ms, killer_pid, victim_pid, assist_mask FROM kill_events WHERE match_id = ? ORDER BY seq`,
   );
   const pidStmt = db.prepare(
     'SELECT participant_id, puuid FROM match_participant_ids WHERE match_id = ?',
@@ -443,6 +483,12 @@ export async function aggregateItemBuilds(
     const hasKills = killRows.length > 0;
     const pidRows = pidStmt.all(matchId) as Array<{ participant_id: number; puuid: string }>;
     const pidByPuuid = new Map(pidRows.map((r) => [r.puuid, r.participant_id]));
+    // Fill gaps from item_events (B-106): a rekey before B-105 left stale
+    // puuids in match_participant_ids, while item_events were remapped. The
+    // SQL join stays the primary source.
+    for (const e of rawEvents) {
+      if (!pidByPuuid.has(e.puuid)) pidByPuuid.set(e.puuid, e.participant_id);
+    }
 
     const items = await catalogFor(first.patch);
     const classes = classesAt(first.patch);
@@ -478,7 +524,12 @@ export async function aggregateItemBuilds(
         if (k.killer_pid !== null) {
           const k2 = kdaAt.get(k.killer_pid);
           if (k2 !== undefined) k2.kills += 1;
-          // assists approximated: not expanded from mask here (count once per killer)
+        }
+        // Assists from the stored mask (B-132), as the live threat path has.
+        for (let bit = 0; bit < 10; bit += 1) {
+          if ((k.assist_mask & (1 << bit)) === 0) continue;
+          const assister = kdaAt.get(bit + 1);
+          if (assister !== undefined) assister.assists += 1;
         }
       }
       // Items owned at ts per enemy.
@@ -566,6 +617,16 @@ export async function aggregateItemBuilds(
         else owned.set(itemId, next);
       };
 
+      // Rows of this participant, buffered so an undo can retract them
+      // (B-104): live purchase count per row key, plus the row key (or null
+      // for a purchase that emitted nothing) of each purchase per item id.
+      const live = new Map<
+        string,
+        { n: number; supportQuest: boolean; create: () => ItemBuildAccum }
+      >();
+      const purchaseKeys = new Map<number, Array<string | null>>();
+      const pathKeys = new Set<string>();
+
       const sortedEvents = [...myEvents].sort((a, b) => a.ts_ms - b.ts_ms || a.seq - b.seq);
       for (const ev of sortedEvents) {
         if (ev.event_type === 'sold' || ev.event_type === 'destroyed') {
@@ -573,12 +634,26 @@ export async function aggregateItemBuilds(
           continue;
         }
         if (ev.event_type === 'undo') {
-          applyDelta(ev.before_id ?? ev.item_id, -1);
+          // Same rule as engine netPurchasedItems: a sale undo (no before_id)
+          // only restores after_id (B-103).
+          if (ev.before_id !== null) {
+            applyDelta(ev.before_id, -1);
+            const undoneKey = purchaseKeys.get(ev.before_id)?.pop() ?? null;
+            const undone = undoneKey === null ? undefined : live.get(undoneKey);
+            if (undone !== undefined && undoneKey !== null) {
+              undone.n -= 1;
+              if (pathKeys.has(undoneKey)) seenPath.delete(ev.before_id);
+            }
+          } else if (ev.after_id === null) applyDelta(ev.item_id, -1);
           if (ev.after_id !== null && ev.after_id > 0) applyDelta(ev.after_id, 1);
           continue;
         }
         // purchase
         applyDelta(ev.item_id, 1);
+        const keysOfItem = purchaseKeys.get(ev.item_id) ?? [];
+        purchaseKeys.set(ev.item_id, keysOfItem);
+        let emittedKey: string | null = null;
+        if (!classes.has(ev.item_id)) unclassified.add(ev.item_id);
         const cls = clsOf(ev.item_id);
         const seconds = ev.ts_ms / 1000;
         const timeBucket = itemTimeBucket(seconds, itemConfig);
@@ -598,22 +673,33 @@ export async function aggregateItemBuilds(
           const key =
             `${me.championId}|${me.role}|${slotIdx}|${timeBucket}|${sb}|` +
             `${profileKey}|${laneKey}|${kind}|${ev.item_id}`;
-          accumulatePlayerWeighted(accum, key, me.puuid, baseW, me.win, () => ({
-            championId: me.championId,
-            myRole: me.role,
-            slotIdx,
-            timeBucket,
-            stateBucket: sb,
-            profileKey,
-            laneKey,
-            decisionKind: kind,
-            itemId: ev.item_id,
-            winsW: 0,
-            gamesW: 0,
-            gamesW2: 0,
-            playerWeights: new Map(),
-          }));
-          sawContribution = true;
+          emittedKey = key;
+          if (kind === 'path') pathKeys.add(key);
+          const entry = live.get(key);
+          if (entry !== undefined) {
+            entry.n += 1;
+            return;
+          }
+          live.set(key, {
+            n: 1,
+            supportQuest:
+              me.role === 'SUPPORT' && kind === 'item' && slotIdx === ITEM_QUEST_SLOT_IDX,
+            create: () => ({
+              championId: me.championId,
+              myRole: me.role,
+              slotIdx,
+              timeBucket,
+              stateBucket: sb,
+              profileKey,
+              laneKey,
+              decisionKind: kind,
+              itemId: ev.item_id,
+              winsW: 0,
+              gamesW: 0,
+              gamesW2: 0,
+              playerWeights: new Map(),
+            }),
+          });
         };
 
         if (cls === 'completed' || cls === 'boots') {
@@ -645,6 +731,20 @@ export async function aggregateItemBuilds(
           emit('item', ITEM_QUEST_SLOT_IDX, phase === 'lane' ? myLaneKey : '');
         }
         // component/consumable/excluded: no row.
+        keysOfItem.push(emittedKey);
+      }
+
+      // One game counts a row key at most once (D-149, B-104 re-buy half):
+      // a sold-then-rebought item in the same context is one observation.
+      // Exemption: SUPPORT control wards in the quest slot keep per-purchase
+      // counting (up to 2 charges in game, D-145 item 3).
+      for (const [key, entry] of live) {
+        if (entry.n <= 0) continue;
+        const times = entry.supportQuest ? entry.n : 1;
+        for (let i = 0; i < times; i += 1) {
+          accumulatePlayerWeighted(accum, key, me.puuid, baseW, me.win, entry.create);
+        }
+        sawContribution = true;
       }
     }
   };
@@ -676,6 +776,14 @@ export async function aggregateItemBuilds(
   }
 
   writeParticipantStarters(db, starterRows);
+
+  if (unclassified.size > 0) {
+    const sample = [...unclassified].sort((a, b) => a - b).slice(0, 5);
+    options.onWarn?.(
+      `${unclassified.size} purchased item id(s) without a class, aggregated as component ` +
+        `(e.g. ${sample.join(', ')}); regenerate data/item-classes.generated.json`,
+    );
+  }
 
   if (result.length === 0 && !sawContribution) return result;
 

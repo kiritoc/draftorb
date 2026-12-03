@@ -277,4 +277,41 @@ describe('ddragon ETL utilities', () => {
       await rm(tempDir, { recursive: true, force: true });
     }
   });
+
+  it('resolves a major.minor label to the newest matching Data Dragon version (B-136)', async () => {
+    const tempDir = await mkdtemp(path.join(tmpdir(), 'draftorb-test-'));
+    const fetched: string[] = [];
+    const mockFetch: typeof fetch = async (input) => {
+      const url = String(input);
+      fetched.push(url);
+      if (url.endsWith('/api/versions.json')) {
+        return new Response(JSON.stringify(['16.23.1', '16.22.2', '16.22.1']), { status: 200 });
+      }
+      if (url.includes('/runesReforged.json')) return new Response('[]', { status: 200 });
+      return new Response(JSON.stringify({ data: {} }), { status: 200 });
+    };
+    try {
+      const result = await importStaticData({
+        version: '16.22',
+        outputDir: tempDir,
+        fetchFn: mockFetch,
+      });
+      expect(result.version).toBe('16.22.2');
+      expect(result.patch).toBe('16.22');
+      const cdn = fetched.filter((url) => url.includes('/cdn/'));
+      expect(cdn).toHaveLength(3);
+      expect(cdn.every((url) => url.includes('/cdn/16.22.2/'))).toBe(true);
+      expect(result.outputPaths.champions).toBe(path.join(tempDir, '16.22', 'champions.json'));
+    } finally {
+      await rm(tempDir, { recursive: true, force: true });
+    }
+  });
+
+  it('throws a clear error when no Data Dragon version matches the label (B-136)', async () => {
+    const mockFetch: typeof fetch = async () =>
+      new Response(JSON.stringify(['16.23.1', '16.22.1']), { status: 200 });
+    await expect(
+      importStaticData({ version: '15.1', outputDir: tmpdir(), fetchFn: mockFetch }),
+    ).rejects.toThrow(/No Data Dragon version matches patch 15\.1/);
+  });
 });

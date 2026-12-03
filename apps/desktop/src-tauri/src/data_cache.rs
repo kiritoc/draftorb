@@ -6,6 +6,8 @@
 use std::fs;
 use std::path::Path;
 
+use crate::app_files::write_atomic;
+
 fn resolve(dir: &Path, name: &str) -> Result<std::path::PathBuf, String> {
     if name.is_empty()
         || name.starts_with('/')
@@ -21,7 +23,8 @@ fn resolve(dir: &Path, name: &str) -> Result<std::path::PathBuf, String> {
     Ok(path)
 }
 
-/// File content as UTF-8, or `None` when missing/not a file/not UTF-8.
+/// File content as UTF-8; `None` when the file does not exist; `Err` when it
+/// exists but cannot be read or is not UTF-8 (callers treat that as no data).
 pub fn read(dir: &Path, name: &str) -> Result<Option<String>, String> {
     let path = resolve(dir, name)?;
     match fs::read(&path) {
@@ -33,20 +36,24 @@ pub fn read(dir: &Path, name: &str) -> Result<Option<String>, String> {
     }
 }
 
-/// Atomic write (`<name>.tmp` then rename), creating parent dirs.
+/// Atomic write through `app_files::write_atomic` (`<file name>.tmp` then
+/// rename, temp file removed on failure), creating parent dirs.
 pub fn write(dir: &Path, name: &str, content: &str) -> Result<(), String> {
     let path = resolve(dir, name)?;
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-    }
-    let tmp = path.with_extension("tmp");
-    fs::write(&tmp, content).map_err(|e| e.to_string())?;
-    fs::rename(&tmp, &path).map_err(|e| e.to_string())
+    let parent = path.parent().ok_or_else(|| format!("invalid cache name: {name}"))?;
+    let file_name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or_else(|| format!("invalid cache name: {name}"))?;
+    fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    write_atomic(parent, file_name, content)
 }
 
 /// Removes every top-level entry whose name is not in `keep` (file or dir).
 /// Used after a successful download to drop stale patch directories; the
-/// cache stays consistent because `cache-meta.json` is written last.
+/// cache stays consistent because the frontend blanks `latest.json` during
+/// the download, restores it after every other file and writes
+/// `cache-meta.json` last (B-112).
 pub fn prune(dir: &Path, keep: &[String]) -> Result<(), String> {
     if !dir.exists() {
         return Ok(());
@@ -90,6 +97,27 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("draftorb-cache-{tag}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         dir
+    }
+
+    #[test]
+    fn write_leaves_no_tmp_file() {
+        let dir = temp_dir("notmp");
+        write(&dir, "16.22/champions.json", "[]").unwrap();
+        assert_eq!(read(&dir, "16.22/champions.json").unwrap().as_deref(), Some("[]"));
+        assert!(!dir.join("16.22").join("champions.json.tmp").exists());
+        assert!(!dir.join("16.22").join("champions.tmp").exists());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn write_leaves_no_tmp_file_when_the_rename_fails() {
+        let dir = temp_dir("failedrename");
+        // A directory at the target name makes the rename fail on every OS.
+        fs::create_dir_all(dir.join("16.22").join("champions.json")).unwrap();
+        assert!(write(&dir, "16.22/champions.json", "[]").is_err());
+        assert!(!dir.join("16.22").join("champions.json.tmp").exists());
+        assert!(!dir.join("16.22").join("champions.tmp").exists());
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -8,6 +8,11 @@
  * playing those pairs in `participants` rows are moved to the front of their
  * group, so pool evidence accumulates first. The pool never changes scores —
  * it only reorders ingestion (D-101/D-102).
+ *
+ * Refresh mode (`--refresh`, B-130, D-151): completed players are ordered by
+ * least recently refreshed cursor first (before the pool and rank keys), so a
+ * time budget that ends mid-list skips different players on each run instead
+ * of always the same lowest-ranked ones.
  */
 
 import type Database from 'better-sqlite3';
@@ -100,10 +105,14 @@ export function selectPlayers(
 
   const done = new Set<string>();
   const hasCursor = new Set<string>();
+  const refreshedAt = new Map<string, number>();
   if (!options.reset) {
     for (const player of allPlayers) {
       const cursor = readCursor(db, cursorKey(platform, player.puuid));
-      if (cursor !== null) hasCursor.add(player.puuid);
+      if (cursor !== null) {
+        hasCursor.add(player.puuid);
+        refreshedAt.set(player.puuid, cursor.updatedAt);
+      }
       if (cursor?.status === 'done') {
         done.add(player.puuid);
       }
@@ -116,6 +125,9 @@ export function selectPlayers(
   const ordered = [...allPlayers].sort(
     (a, b) =>
       Number(done.has(a.puuid)) - Number(done.has(b.puuid)) ||
+      (options.refresh === true && done.has(a.puuid) && done.has(b.puuid)
+        ? (refreshedAt.get(a.puuid) ?? 0) - (refreshedAt.get(b.puuid) ?? 0)
+        : 0) ||
       Number(poolPlayers.has(b.puuid)) - Number(poolPlayers.has(a.puuid)) ||
       b.rank_score - a.rank_score ||
       (a.puuid < b.puuid ? -1 : a.puuid > b.puuid ? 1 : 0),

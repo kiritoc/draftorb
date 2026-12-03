@@ -38,6 +38,7 @@ import {
   type ResolvedMatchup,
 } from './matchup-context.js';
 import { inferRoles } from './roles.js';
+import { compareCodeUnits } from './compare.js';
 
 const DAY_MS = 86_400_000;
 
@@ -466,7 +467,8 @@ export function recommendProfileRunes(
     if (a.insufficientData !== b.insufficientData) return a.insufficientData ? 1 : -1;
     const primary = b.insufficientData ? b.nEff - a.nEff : (b.winRate ?? 0) - (a.winRate ?? 0);
     if (primary !== 0) return primary;
-    return `${a.keystoneId}:${a.primaryStyleId}:${a.subStyleId}`.localeCompare(
+    return compareCodeUnits(
+      `${a.keystoneId}:${a.primaryStyleId}:${a.subStyleId}`,
       `${b.keystoneId}:${b.primaryStyleId}:${b.subStyleId}`,
     );
   });
@@ -548,7 +550,7 @@ export function recommendProfileSpells(
     if (a.insufficientData !== b.insufficientData) return a.insufficientData ? 1 : -1;
     const primary = b.insufficientData ? b.nEff - a.nEff : (b.winRate ?? 0) - (a.winRate ?? 0);
     if (primary !== 0) return primary;
-    return spellPairKey(a.spells).localeCompare(spellPairKey(b.spells));
+    return compareCodeUnits(spellPairKey(a.spells), spellPairKey(b.spells));
   });
   return picks.slice(0, topPicks);
 }
@@ -645,7 +647,7 @@ export function recommendProfileStarters(
     if (a.insufficientData !== b.insufficientData) return a.insufficientData ? 1 : -1;
     const primary = b.insufficientData ? b.nEff - a.nEff : (b.winRate ?? 0) - (a.winRate ?? 0);
     if (primary !== 0) return primary;
-    return starterBundleItemsKey(a.items).localeCompare(starterBundleItemsKey(b.items));
+    return compareCodeUnits(starterBundleItemsKey(a.items), starterBundleItemsKey(b.items));
   });
   return picks.slice(0, topPicks);
 }

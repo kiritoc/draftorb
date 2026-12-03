@@ -72,6 +72,7 @@ export const profileGameRunesSchema = z
     primaryStyleId: z.number().int().positive(),
     subStyleId: z.number().int().positive(),
     perkIds: z.array(z.number().int().positive()),
+    /** Stat shards in in-game row order: offense, flex, defense (D-154). */
     statShardIds: z.array(z.number().int().positive()),
   })
   .strict();

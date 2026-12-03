@@ -6,6 +6,8 @@
 
 import type Database from 'better-sqlite3';
 
+import { z } from '@draftorb/shared';
+
 import type { Platform, RiotClient, RiotMatchDto } from './riot';
 import { comparePatchLabels, lookupPatchIndex } from './patches';
 
@@ -61,32 +63,51 @@ export const newCursor = (
   updatedAt: 0,
 });
 
+/**
+ * Stored player cursor (B-129). Legacy cursors may lack the counters, the
+ * patch window and `status`; a present field of the wrong type rejects the
+ * whole cursor (the player is then redone from scratch).
+ */
+const playerCursorSchema = z.object({
+  status: z.enum(['partial', 'done']).optional(),
+  snapshot: z.array(z.string()),
+  processed: z.number(),
+  lastGameCreation: z.number().optional(),
+  sincePatch: z.string().optional(),
+  sincePatchIndex: z.number().optional(),
+  stored: z.number().optional(),
+  duplicates: z.number().optional(),
+  filtered: z.number().optional(),
+  invalid: z.number().optional(),
+  updatedAt: z.number().optional(),
+});
+
 export function readCursor(db: Database.Database, key: string): PlayerCursor | null {
   const row = db.prepare('SELECT value FROM ingest_state WHERE key = ?').get(key) as
     { value: string } | undefined;
   if (!row) return null;
+  let raw: unknown;
   try {
-    const parsed = JSON.parse(row.value) as Partial<PlayerCursor>;
-    if (!Array.isArray(parsed.snapshot) || typeof parsed.processed !== 'number') {
-      return null; // corrupted cursor: redo the player from scratch
-    }
-    return {
-      status: parsed.status === 'done' ? 'done' : 'partial',
-      snapshot: parsed.snapshot.filter((id): id is string => typeof id === 'string'),
-      processed: Math.max(0, Math.min(parsed.processed, parsed.snapshot.length)),
-      lastGameCreation: typeof parsed.lastGameCreation === 'number' ? parsed.lastGameCreation : 0,
-      sincePatch: typeof parsed.sincePatch === 'string' ? parsed.sincePatch : undefined,
-      sincePatchIndex:
-        typeof parsed.sincePatchIndex === 'number' ? parsed.sincePatchIndex : undefined,
-      stored: parsed.stored ?? 0,
-      duplicates: parsed.duplicates ?? 0,
-      filtered: parsed.filtered ?? 0,
-      invalid: parsed.invalid ?? 0,
-      updatedAt: parsed.updatedAt ?? 0,
-    };
+    raw = JSON.parse(row.value);
   } catch {
     return null;
   }
+  const parsed = playerCursorSchema.safeParse(raw);
+  if (!parsed.success) return null; // corrupted cursor: redo the player from scratch
+  const cursor = parsed.data;
+  return {
+    status: cursor.status === 'done' ? 'done' : 'partial',
+    snapshot: cursor.snapshot,
+    processed: Math.max(0, Math.min(cursor.processed, cursor.snapshot.length)),
+    lastGameCreation: cursor.lastGameCreation ?? 0,
+    sincePatch: cursor.sincePatch,
+    sincePatchIndex: cursor.sincePatchIndex,
+    stored: cursor.stored ?? 0,
+    duplicates: cursor.duplicates ?? 0,
+    filtered: cursor.filtered ?? 0,
+    invalid: cursor.invalid ?? 0,
+    updatedAt: cursor.updatedAt ?? 0,
+  };
 }
 
 export function writeCursor(db: Database.Database, key: string, cursor: PlayerCursor): void {
@@ -210,7 +231,9 @@ export function listUnenrichedMatches(
   limit = 1000,
 ): { matchId: string; platform: Platform }[] {
   const rows = db
-    .prepare('SELECT match_id, platform FROM matches WHERE enriched = 0 LIMIT ?')
+    .prepare(
+      'SELECT match_id, platform FROM matches WHERE enriched = 0 ORDER BY created_at DESC, match_id LIMIT ?',
+    )
     .all(limit) as { match_id: string; platform: string }[];
   return rows.map((row) => ({ matchId: row.match_id, platform: row.platform as Platform }));
 }

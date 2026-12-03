@@ -235,6 +235,40 @@ describe('recommendSetupRunes — topPlayers mode', () => {
     expect(() => setupRuneResultSchema.parse(result)).not.toThrow();
   });
 
+  it('reports data available when thin narrow pages shadow a sufficient broader page (B-114)', () => {
+    const narrow: RuneContextEntry = {
+      rankBucket: 'DIAMOND',
+      contextKey: 'lane:a.ADC:10',
+      contextLevel: 3,
+      pages: [9001, 9002, 9003].map((keystoneId) =>
+        runePage({ keystoneId, winsW: 7, gamesW: 12, gamesW2: 12, players: 5 }),
+      ),
+    };
+    const broad: RuneContextEntry = {
+      rankBucket: 'DIAMOND',
+      contextKey: 'global',
+      contextLevel: 5,
+      pages: [
+        runePage({ keystoneId: 9001, winsW: 160, gamesW: 300, gamesW2: 300, players: 60 }),
+        runePage({ keystoneId: 9002, winsW: 156, gamesW: 300, gamesW2: 300, players: 60 }),
+        runePage({ keystoneId: 9003, winsW: 153, gamesW: 300, gamesW2: 300, players: 60 }),
+        runePage({ keystoneId: 9004, winsW: 100, gamesW: 200, gamesW2: 200, players: 40 }),
+      ],
+    };
+    const result = recommendSetupRunes(draft(), CHAMP, setupData(), {
+      mode: 'topPlayers',
+      runeExport: runeExport([narrow, broad]),
+      nowMs: NOW_MS,
+    });
+    expect(result.dataAvailable).toBe(true);
+    expect(result.broaderStatistic).toBeNull();
+    // B-118: the well-evidenced page is reported from the broader context.
+    expect(result.pages[0]?.keystoneId).toBe(9001);
+    expect(result.pages[0]?.insufficientData).toBe(false);
+    expect(result.pages[0]?.sourceLevel).toBe(5);
+    expect(result.pages[0]?.source).toBe('global');
+  });
+
   it('flags lowData pages as insufficient and keeps sufficient pages usable', () => {
     // nEff = gamesW^2 / gamesW2 = 100 / 10 = 10 < minGames (25) -> lowData.
     // A distinct keystone keeps it a separate displayed page from GLOBAL_CTX.

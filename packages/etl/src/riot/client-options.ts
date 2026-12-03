@@ -20,5 +20,4 @@ export interface RiotClientOptions {
   max5xxRetries?: number;
   initialBackoffMs?: number;
   max429Retries?: number;
-  logWarnings?: boolean;
 }

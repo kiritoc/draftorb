@@ -10,6 +10,8 @@
 
 import { execFileSync } from 'node:child_process';
 
+import { z } from '@draftorb/shared';
+
 import { CliError, UsageError } from './cli-args';
 
 export const STATE_RELEASE_TAG_PATTERN = /^state-\d{8}T\d{4,6}Z$/;
@@ -28,7 +30,7 @@ function stateTagSortKey(tag: string): string {
   return tag.slice(6, 14) + tag.slice(15, -1).padEnd(6, '0');
 }
 
-function compareStateTags(a: string, b: string): number {
+export function compareStateTags(a: string, b: string): number {
   const ka = stateTagSortKey(a);
   const kb = stateTagSortKey(b);
   return ka < kb ? -1 : ka > kb ? 1 : 0;
@@ -67,6 +69,28 @@ export function pickNewestStateTagWithAssets(
     .map((release) => release.tag)
     .sort(compareStateTags);
   return tags.length > 0 ? (tags[tags.length - 1] ?? null) : null;
+}
+
+/**
+ * State releases `publish` may delete (B-121): everything but the newest
+ * `keep` tags (chronological order, mixed-width safe), and never the newest
+ * release carrying `protectedAsset` (the database backup), so exports-only
+ * publishes cannot prune away the last restorable database. `keep <= 0`
+ * disables pruning. Returned oldest first.
+ */
+export function selectStateReleasesToPrune(
+  releases: readonly StateReleaseSummary[],
+  keep: number,
+  protectedAsset: string,
+): string[] {
+  if (keep <= 0) return [];
+  const state = releases
+    .filter((release) => STATE_RELEASE_TAG_PATTERN.test(release.tag))
+    .sort((a, b) => compareStateTags(a.tag, b.tag));
+  const kept = new Set(state.slice(Math.max(0, state.length - keep)).map((r) => r.tag));
+  const newestProtected = pickNewestStateTagWithAssets(state, protectedAsset);
+  if (newestProtected !== null) kept.add(newestProtected);
+  return state.map((release) => release.tag).filter((tag) => !kept.has(tag));
 }
 
 /** `owner/name` validation for --repo / DRAFTORB_STATE_REPO values. */
@@ -182,22 +206,38 @@ export function listStateReleases(repo: string, limit = 100): StateReleaseSummar
     '-f',
     `per_page=${limit}`,
   ]);
-  const parsed = JSON.parse(out) as Array<{
-    tag_name?: unknown;
-    draft?: unknown;
-    assets?: unknown;
-  }>;
-  return parsed.flatMap((release) => {
-    if (release.draft === true || typeof release.tag_name !== 'string') return [];
-    const assets = Array.isArray(release.assets)
-      ? release.assets.flatMap((asset) => {
-          const name =
-            asset !== null && typeof asset === 'object'
-              ? (asset as { name?: unknown }).name
-              : undefined;
-          return typeof name === 'string' ? [name] : [];
-        })
-      : [];
+  return parseStateReleases(out);
+}
+
+const releasesResponseSchema = z.array(
+  z.object({
+    tag_name: z.string().optional(),
+    draft: z.boolean().optional(),
+    assets: z.array(z.object({ name: z.string().optional() })).optional(),
+  }),
+);
+
+/**
+ * Parses the GitHub releases REST response into tag + asset names, skipping
+ * drafts (B-129). A response of the wrong shape (an error object, for
+ * example) is a `CliError`, not a silent empty list.
+ */
+export function parseStateReleases(json: string): StateReleaseSummary[] {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(json);
+  } catch {
+    throw new CliError('GitHub releases response is not JSON.');
+  }
+  const parsed = releasesResponseSchema.safeParse(raw);
+  if (!parsed.success) {
+    throw new CliError(`Unexpected GitHub releases response: ${parsed.error.message}`);
+  }
+  return parsed.data.flatMap((release) => {
+    if (release.draft === true || release.tag_name === undefined) return [];
+    const assets = (release.assets ?? []).flatMap((asset) =>
+      asset.name === undefined ? [] : [asset.name],
+    );
     return [{ tag: release.tag_name, assets }];
   });
 }

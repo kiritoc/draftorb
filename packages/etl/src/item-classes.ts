@@ -24,28 +24,15 @@
  * plus overrides.
  */
 
-import { readFileSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+
+import { itemClassesFileSchema, type ItemClassEntry } from '@draftorb/shared';
 
 import type { RawDDragonItem } from './ddragon';
 import { defaultManualDataDir, resolveRepoRoot } from './config/paths';
 
-export type ItemClass =
-  | 'starter'
-  | 'quest_line'
-  | 'quest_reward'
-  | 'jungle_path'
-  | 'component'
-  | 'boots'
-  | 'completed'
-  | 'consumable'
-  | 'excluded';
-
-export interface ItemClassEntry {
-  readonly cls: ItemClass;
-  /** Lane family for quest_line/quest_reward (e.g. 'support', 'jungle'). */
-  readonly laneFamily?: string;
-}
+export type { ItemClassEntry };
 
 export type ItemClassMap = ReadonlyMap<number, ItemClassEntry>;
 
@@ -56,14 +43,15 @@ const SUPPORT_QUEST_LINE_IDS = new Set([3865, 3866, 3867, 3868]);
 const SUPPORT_QUEST_REWARD_IDS = new Set([3869, 3870, 3871, 3876, 3877]);
 
 /**
- * Control Ward item ids (D-106 role quest, BL-043b). Class `consumable`, so
+ * Control Ward item ids (D-106 role quest, BL-043b; D-148). Item 2055 is
+ * Control Ward; 3340 is the free Stealth Ward trinket every player picks up
+ * at game start and is NOT a control ward (B-119). Class `consumable`, so
  * they never advance a slot on their own; the SUPPORT role-quest slot
  * (up to 2 wards in game) is modeled in `aggregate-items.ts` from raw
- * purchase events — the only place the fact is proven present (BL-043a
- * audit). Only SUPPORT purchases are quest-slot rows; other roles buy wards
- * as ordinary consumables.
+ * purchase events. Only SUPPORT purchases are quest-slot rows; other roles
+ * buy wards as ordinary consumables.
  */
-export const CONTROL_WARD_ITEM_IDS: ReadonlySet<number> = new Set([3340]);
+export const CONTROL_WARD_ITEM_IDS: ReadonlySet<number> = new Set([2055]);
 
 /** Classic jungle pet quest / upgrade internals. */
 const JUNGLE_QUEST_IDS = new Set([
@@ -166,34 +154,43 @@ export function overridesClassesPath(): string {
   return join(defaultManualDataDir(), 'item-classes.json');
 }
 
+function readClassesFile(path: string): Record<string, ItemClassEntry> {
+  try {
+    return itemClassesFileSchema.parse(JSON.parse(readFileSync(path, 'utf8'))).items;
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new Error(`Cannot load item classes from ${path}: ${reason}`);
+  }
+}
+
+function isMissingFile(path: string): boolean {
+  try {
+    statSync(path);
+    return false;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'ENOENT';
+  }
+}
+
 /**
- * Loads generated classes plus manual overrides into a lookup map. Missing
- * generated file yields an empty map (callers treat items as unclassified).
+ * Loads generated classes plus manual overrides into a lookup map (B-102).
+ * A missing or invalid generated file throws: an empty map would silently
+ * classify every purchase as `component`. Only a missing overrides file is
+ * accepted. `paths` overrides the default locations (tests).
  */
-export function loadItemClasses(): Map<number, ItemClassEntry> {
+export function loadItemClasses(
+  paths: { generated?: string; overrides?: string } = {},
+): Map<number, ItemClassEntry> {
   const map = new Map<number, ItemClassEntry>();
-  try {
-    const raw = JSON.parse(readFileSync(generatedClassesPath(), 'utf8')) as {
-      items?: Record<string, ItemClassEntry>;
-    };
-    for (const [key, entry] of Object.entries(raw.items ?? {})) {
+  const add = (items: Record<string, ItemClassEntry>): void => {
+    for (const [key, entry] of Object.entries(items)) {
       const id = Number(key);
       if (Number.isFinite(id)) map.set(id, entry);
     }
-  } catch {
-    // Missing/invalid generated file: classes are optional at load time.
-  }
-  try {
-    const raw = JSON.parse(readFileSync(overridesClassesPath(), 'utf8')) as {
-      items?: Record<string, ItemClassEntry>;
-    };
-    for (const [key, entry] of Object.entries(raw.items ?? {})) {
-      const id = Number(key);
-      if (Number.isFinite(id)) map.set(id, entry);
-    }
-  } catch {
-    // No overrides file is fine.
-  }
+  };
+  add(readClassesFile(paths.generated ?? generatedClassesPath()));
+  const overrides = paths.overrides ?? overridesClassesPath();
+  if (!isMissingFile(overrides)) add(readClassesFile(overrides));
   return map;
 }
 

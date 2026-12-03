@@ -37,21 +37,34 @@ export function createLcuPoller(options: LcuPollerOptions): LcuPoller {
   const poll = options.poll ?? ((t?: number) => pollLcuChampSelect(undefined, t));
   let timer: ReturnType<typeof setInterval> | null = null;
   let inFlight = false;
+  // Advanced by stop(): a poll that resolves after it is not delivered (B-164).
+  let generation = 0;
 
   const emit = (state: LcuPollState): LcuPollState => {
     options.onState(state);
     return state;
   };
 
+  /** Delivers a finished poll unless stop() ran meanwhile or the kill switch turned off. */
+  const settle = (state: LcuPollState, gen: number): LcuPollState => {
+    if (gen !== generation) return state;
+    if (!options.isEnabled()) return emit({ kind: 'disabled' });
+    return emit(state);
+  };
+
   const pollOnce = async (): Promise<LcuPollState> => {
     if (!options.isEnabled()) return emit({ kind: 'disabled' });
     if (inFlight) return { kind: 'disabled' };
     inFlight = true;
+    const gen = generation;
     try {
-      return emit(await poll(options.timeoutMs));
+      return settle(await poll(options.timeoutMs), gen);
     } catch (err) {
       // pollLcuChampSelect never throws; this guards injected/test polls.
-      return emit({ kind: 'error', message: err instanceof Error ? err.message : String(err) });
+      return settle(
+        { kind: 'error', message: err instanceof Error ? err.message : String(err) },
+        gen,
+      );
     } finally {
       inFlight = false;
     }
@@ -66,6 +79,7 @@ export function createLcuPoller(options: LcuPollerOptions): LcuPoller {
       }, intervalMs);
     },
     stop() {
+      generation += 1;
       if (timer !== null) {
         clearInterval(timer);
         timer = null;

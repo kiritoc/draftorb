@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -29,6 +29,7 @@ const TEST_CLASSES = new Map<number, ItemClassEntry>([
   [9003, { cls: 'component' }],
   [2003, { cls: 'consumable' }],
   [3340, { cls: 'consumable' }],
+  [2055, { cls: 'consumable' }],
   [1001, { cls: 'boots' }],
 ]);
 
@@ -124,7 +125,12 @@ function seedGame(
     patch?: string;
     participants?: ParticipantSpec[];
     events?: EventSpec[];
-    kills?: Array<{ tMs: number; killerPid?: number | null; victimPid: number }>;
+    kills?: Array<{
+      tMs: number;
+      killerPid?: number | null;
+      victimPid: number;
+      assistMask?: number;
+    }>;
     createdAt?: number;
   } = {},
 ): void {
@@ -186,10 +192,10 @@ function seedGame(
   });
   const insertKill = db.prepare(
     `INSERT INTO kill_events (match_id, seq, t_ms, killer_pid, victim_pid, assist_mask)
-     VALUES (?, ?, ?, ?, ?, 0)`,
+     VALUES (?, ?, ?, ?, ?, ?)`,
   );
   kills.forEach((k, i) => {
-    insertKill.run(matchId, i, k.tMs, k.killerPid ?? null, k.victimPid);
+    insertKill.run(matchId, i, k.tMs, k.killerPid ?? null, k.victimPid, k.assistMask ?? 0);
   });
 }
 
@@ -301,6 +307,11 @@ describe('aggregateItemBuilds', () => {
       // slot0 starter + one completed (9001) at slot1; 9002 undo never counts.
       expect(itemRows.map((r) => r.itemId).sort()).toEqual([3865, 9001]);
       expect(findRow(rows, (r) => r.itemId === 9002)).toBeUndefined();
+      // B-104 re-buy: the sold-then-rebought 9001 counts this game once, with
+      // the same weight as the single starter purchase.
+      const starter = findRow(rows, (r) => r.itemId === 3865);
+      const rebuy = findRow(rows, (r) => r.itemId === 9001);
+      expect(rebuy?.gamesW).toBeCloseTo(starter?.gamesW ?? -1, 12);
     });
   });
 
@@ -327,6 +338,40 @@ describe('aggregateItemBuilds', () => {
       // Net purchases in window: 3865 + 2003 (consumables count in the bundle).
       expect(bundle?.bundle_json).toBe('2003:1,3865:1');
     });
+  });
+
+  it('resolves participant ids from item_events when match_participant_ids is stale', async () => {
+    const run = async (stale: boolean) => {
+      let result: { bundle: string | undefined; rows: number } = { bundle: undefined, rows: 0 };
+      await withDbAsync(async (db, tagsPath) => {
+        seedGame(db, 'm1', {
+          events: [
+            { ts: 5_000, itemId: 3865 },
+            { ts: 10_000, itemId: 2003 },
+            { ts: 50_000, itemId: 9001 },
+          ],
+        });
+        // A rekey before B-105 left the old puuids in match_participant_ids.
+        if (stale) db.prepare("UPDATE match_participant_ids SET puuid = 'old-' || puuid").run();
+        const rows = await aggregateItemBuilds(db, {
+          tagsPath,
+          fetchFn: mockFetch(),
+          itemClasses: TEST_CLASSES,
+          config: AGG_CONFIG,
+        });
+        const bundle = db
+          .prepare(
+            `SELECT bundle_json FROM participant_starters WHERE match_id = 'm1' AND participant_id = 1`,
+          )
+          .get() as { bundle_json: string } | undefined;
+        result = { bundle: bundle?.bundle_json, rows: rows.length };
+      });
+      return result;
+    };
+    const correct = await run(false);
+    expect(correct.bundle).toBe('2003:1,3865:1');
+    // Same result as with a correct map: the fallback only fills gaps.
+    expect(await run(true)).toEqual(correct);
   });
 
   it('filters non-experts and applies the mastery fallback', async () => {
@@ -496,8 +541,8 @@ describe('aggregateItemBuilds', () => {
     await withDbAsync(async (db, tagsPath) => {
       seedGame(db, 'm1', {
         events: [
-          { ts: 0, itemId: 3340 }, // me (SUPPORT) -> quest slot 7
-          { ts: 1_000, puuid: 'p-ally-0', itemId: 3340 }, // ally ADC -> plain consumable
+          { ts: 0, itemId: 2055 }, // me (SUPPORT) Control Ward -> quest slot 7
+          { ts: 1_000, puuid: 'p-ally-0', itemId: 2055 }, // ally ADC -> plain consumable
         ],
       });
       const rows = await aggregateItemBuilds(db, {
@@ -506,14 +551,48 @@ describe('aggregateItemBuilds', () => {
         itemClasses: TEST_CLASSES,
         config: AGG_CONFIG,
       });
-      const ward = findRow(rows, (r) => r.itemId === 3340);
+      const ward = findRow(rows, (r) => r.itemId === 2055);
       expect(ward).toMatchObject({
         myRole: 'SUPPORT',
         slotIdx: 7,
         decisionKind: 'item',
       });
       // The ally ADC purchase of the same ward item produced no row at all.
-      expect(rows.filter((r) => r.itemId === 3340)).toHaveLength(1);
+      expect(rows.filter((r) => r.itemId === 2055)).toHaveLength(1);
+    });
+  });
+
+  it('counts every SUPPORT control-ward purchase in the quest slot (D-149 exemption)', async () => {
+    await withDbAsync(async (db, tagsPath) => {
+      seedGame(db, 'm1', {
+        events: [
+          { ts: 10_000, itemId: 3865 },
+          { ts: 20_000, itemId: 2055 },
+          { ts: 30_000, itemId: 2055 },
+        ],
+      });
+      const rows = await aggregateItemBuilds(db, {
+        tagsPath,
+        fetchFn: mockFetch(),
+        itemClasses: TEST_CLASSES,
+        config: AGG_CONFIG,
+      });
+      const starter = findRow(rows, (r) => r.itemId === 3865);
+      const ward = findRow(rows, (r) => r.itemId === 2055);
+      expect(ward?.gamesW).toBeCloseTo(2 * (starter?.gamesW ?? -1), 12);
+    });
+  });
+
+  it('does not treat the Stealth Ward trinket (3340) as a control ward', async () => {
+    await withDbAsync(async (db, tagsPath) => {
+      seedGame(db, 'm1', { events: [{ ts: 0, itemId: 3340 }] });
+      const rows = await aggregateItemBuilds(db, {
+        tagsPath,
+        fetchFn: mockFetch(),
+        itemClasses: TEST_CLASSES,
+        config: AGG_CONFIG,
+      });
+      expect(rows.filter((r) => r.itemId === 3340)).toHaveLength(0);
     });
   });
 
@@ -528,6 +607,194 @@ describe('aggregateItemBuilds', () => {
       });
       expect(findRow(rows, (r) => r.itemId === 3865)).toBeUndefined();
       expect(db.prepare('SELECT COUNT(*) AS n FROM item_build').get()).toMatchObject({ n: 0 });
+    });
+  });
+});
+
+describe('aggregateItemBuilds undone purchases', () => {
+  it('does not count a purchase that was undone', async () => {
+    await withDbAsync(async (db, tagsPath) => {
+      seedGame(db, 'm1', {
+        events: [
+          { ts: 30_000, itemId: 9002 },
+          { ts: 31_000, itemId: 9002, eventType: 'undo', beforeId: 9002, afterId: null },
+          { ts: 40_000, itemId: 9001 },
+        ],
+      });
+      const rows = await aggregateItemBuilds(db, {
+        tagsPath,
+        fetchFn: mockFetch(),
+        itemClasses: TEST_CLASSES,
+        config: AGG_CONFIG,
+      });
+      expect(findRow(rows, (r) => r.itemId === 9002)).toBeUndefined();
+      const kept = rows.filter((r) => r.itemId === 9001 && r.decisionKind === 'item');
+      expect(kept).toHaveLength(1);
+      expect(kept[0]?.slotIdx).toBe(1);
+    });
+  });
+
+  it('counts a re-bought jungle path item after its purchase was undone', async () => {
+    await withDbAsync(async (db, tagsPath) => {
+      seedGame(db, 'm1', {
+        events: [
+          { ts: 10_000, itemId: 5002 },
+          { ts: 11_000, itemId: 5002, eventType: 'undo', beforeId: 5002, afterId: null },
+          { ts: 12_000, itemId: 5002 },
+        ],
+      });
+      const rows = await aggregateItemBuilds(db, {
+        tagsPath,
+        fetchFn: mockFetch(),
+        itemClasses: TEST_CLASSES,
+        config: AGG_CONFIG,
+      });
+      expect(rows.filter((r) => r.itemId === 5002 && r.decisionKind === 'path')).toHaveLength(1);
+    });
+  });
+});
+
+describe('item_state_scale samples (B-131)', () => {
+  const scaleRows = (db: ReturnType<typeof openDb>) =>
+    db.prepare('SELECT time_bucket, sample_count, gold_sd FROM item_state_scale').all() as Array<{
+      time_bucket: string;
+      sample_count: number;
+      gold_sd: number;
+    }>;
+
+  it('does not build a state scale from one match', async () => {
+    await withDbAsync(async (db, tagsPath) => {
+      seedGame(db, 'm1', {
+        events: Array.from({ length: 40 }, (_, i) => ({
+          ts: 1_000 + i * 1_000,
+          itemId: 2003,
+          teamGoldDiff: i * 10,
+        })),
+      });
+      await aggregateItemBuilds(db, {
+        tagsPath,
+        fetchFn: mockFetch(),
+        itemClasses: TEST_CLASSES,
+        config: AGG_CONFIG,
+      });
+      expect(scaleRows(db)).toEqual([]);
+    });
+  });
+
+  it('builds the scale from one sample per team per match', async () => {
+    await withDbAsync(async (db, tagsPath) => {
+      const diffs = Array.from({ length: 30 }, (_, i) => 100 * (i + 1));
+      diffs.forEach((d, i) => {
+        seedGame(db, `m${String(i).padStart(2, '0')}`, {
+          createdAt: i + 1,
+          events: [
+            { ts: 10_000, itemId: 2003, teamGoldDiff: d },
+            { ts: 20_000, itemId: 2003, teamGoldDiff: 99_999 }, // not the first: ignored
+            { ts: 15_000, puuid: 'p-enemy-0', itemId: 2003, teamGoldDiff: -d },
+          ],
+        });
+      });
+      await aggregateItemBuilds(db, {
+        tagsPath,
+        fetchFn: mockFetch(),
+        itemClasses: TEST_CLASSES,
+        config: AGG_CONFIG,
+      });
+      const samples = diffs.flatMap((d) => [d, -d]);
+      const mean = samples.reduce((a, b) => a + b, 0) / samples.length;
+      const sd = Math.sqrt(samples.reduce((a, b) => a + (b - mean) ** 2, 0) / samples.length);
+      const rows = scaleRows(db);
+      expect(rows).toHaveLength(1);
+      expect(rows[0]?.sample_count).toBe(30);
+      expect(rows[0]?.gold_sd).toBeCloseTo(sd, 6);
+    });
+  });
+});
+
+describe('purchase-time threat profile (B-132)', () => {
+  it('counts assists from assist_mask in the purchase-time profile', async () => {
+    await withDbAsync(async (db) => {
+      // Enemy 0 (pid 6) is AD with nothing; enemy 1 (pid 7) is AP with only
+      // assists; enemy 2 (pid 8, no damage type) gets the kills.
+      const dir = mkdtempSync(join(tmpdir(), 'draftorb-threat-tags-'));
+      const tagsPath = writeTagsFile(dir);
+      const tags = JSON.parse(readFileSync(tagsPath, 'utf8')) as Record<
+        string,
+        { damageType: string }
+      >;
+      for (const [i, c] of ENEMY_CHAMPS.entries()) {
+        const entry = tags[String(c.championId)];
+        if (entry !== undefined) entry.damageType = i === 0 ? 'AD' : i === 1 ? 'AP' : 'NONE';
+      }
+      writeFileSync(tagsPath, JSON.stringify(tags));
+      seedGame(db, 'm1', {
+        events: [{ ts: 600_000, itemId: 9001 }],
+        kills: Array.from({ length: 4 }, (_, i) => ({
+          tMs: 60_000 * (i + 1),
+          killerPid: 8,
+          victimPid: 1,
+          assistMask: 1 << (7 - 1),
+        })),
+      });
+      const rows = await aggregateItemBuilds(db, {
+        tagsPath,
+        fetchFn: mockFetch(),
+        itemClasses: TEST_CLASSES,
+        config: AGG_CONFIG,
+      });
+      rmSync(dir, { recursive: true, force: true });
+      expect(findRow(rows, (r) => r.itemId === 9001)?.profileKey).toBe('AP');
+    });
+  });
+});
+
+describe('aggregateItemBuilds sale undo', () => {
+  it('restores the slot after a sale undo', async () => {
+    await withDbAsync(async (db, tagsPath) => {
+      seedGame(db, 'm1', {
+        events: [
+          { ts: 10_000, itemId: 9001 },
+          { ts: 20_000, itemId: 9001 },
+          { ts: 30_000, itemId: 9001, eventType: 'sold' },
+          { ts: 31_000, itemId: 9001, eventType: 'undo', beforeId: null, afterId: 9001 },
+          { ts: 40_000, itemId: 9002 },
+        ],
+      });
+      const rows = await aggregateItemBuilds(db, {
+        tagsPath,
+        fetchFn: mockFetch(),
+        itemClasses: TEST_CLASSES,
+        config: AGG_CONFIG,
+      });
+      // Two copies of 9001 are owned again after the undo, so 9002 is the
+      // third completed item.
+      expect(findRow(rows, (r) => r.itemId === 9002 && r.decisionKind === 'item')?.slotIdx).toBe(3);
+    });
+  });
+});
+
+describe('aggregateItemBuilds unknown items', () => {
+  it('warns about purchased items without a class', async () => {
+    await withDbAsync(async (db, tagsPath) => {
+      seedGame(db, 'm1', {
+        events: [
+          { ts: 10_000, itemId: 3865 },
+          { ts: 20_000, itemId: 7777 },
+          { ts: 30_000, itemId: 7777 },
+        ],
+      });
+      const warnings: string[] = [];
+      await aggregateItemBuilds(db, {
+        tagsPath,
+        fetchFn: mockFetch(),
+        itemClasses: TEST_CLASSES,
+        config: AGG_CONFIG,
+        onWarn: (m) => warnings.push(m),
+      });
+      const unknown = warnings.filter((w) => w.includes('without a class'));
+      expect(unknown).toHaveLength(1);
+      expect(unknown[0]).toContain('1 purchased item id(s)');
+      expect(unknown[0]).toContain('7777');
     });
   });
 });

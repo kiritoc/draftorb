@@ -74,6 +74,26 @@ export function isTransientMatchError(error: unknown): boolean {
 }
 
 /**
+ * Errors that prove a single match can never be processed: a 400/404 for that
+ * match or a payload that fails schema validation. Callers record the match
+ * and continue; transient errors retry later; auth and unknown errors abort.
+ */
+export function isPermanentMatchError(error: unknown): boolean {
+  if (error instanceof RiotSchemaError) return true;
+  return error instanceof RiotApiError && (error.status === 400 || error.status === 404);
+}
+
+/**
+ * Deletes a stored match. `participant_challenges` and `lane_snapshots` have
+ * no FK cascade to `matches`, so their rows go explicitly (B-107).
+ */
+function deleteStoredMatch(stmts: MatchProcessContext['stmts'], matchId: string): void {
+  stmts.deleteChallenges.run(matchId);
+  stmts.deleteLaneSnapshots.run(matchId);
+  stmts.deleteMatch.run(matchId);
+}
+
+/**
  * Runs enrichment for a stored match and marks it as enriched on success.
  * Failures are logged but never abort the ingestion flow — the match
  * stays `enriched = 0` so it will be retried on the next run.
@@ -94,6 +114,7 @@ async function tryEnrich(
         (summary.failures > 0 ? ` failures=${summary.failures}` : ''),
     );
   } catch (err) {
+    if (err instanceof RiotAuthError) throw err;
     ctx.onProgress?.(`enrichment failed: ${String(err)}`);
   }
 }
@@ -209,7 +230,7 @@ export async function processMatch(
             checked_at: Date.now(),
           });
           if (repairingIncompleteMatch) {
-            ctx.stmts.deleteMatch.run(matchId);
+            deleteStoredMatch(ctx.stmts, matchId);
           }
           cursor.processed = index + 1;
           if (evaluated.outcome === 'invalid') {
@@ -241,7 +262,7 @@ export async function processMatch(
     ) {
       const persist = ctx.db.transaction(() => {
         if (repairingIncompleteMatch) {
-          ctx.stmts.deleteMatch.run(matchId);
+          deleteStoredMatch(ctx.stmts, matchId);
         }
         ctx.stmts.insertReject.run({
           match_id: matchId,

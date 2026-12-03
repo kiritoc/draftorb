@@ -22,6 +22,23 @@ import { log, type Command } from './shared';
 
 const USAGE = 'pull [--repo=owner/name] [--tag=state-YYYYMMDDTHHMM[SS]Z] [--db] [--dir=path]';
 
+/**
+ * Restores the database asset to `dbPath` (B-094). Stale `-wal`/`-shm` files
+ * left by a killed writer are removed right before the new file is renamed
+ * into place: SQLite would otherwise replay the old WAL over the snapshot. A
+ * failed decompress keeps the old database and its sidecars untouched.
+ */
+export async function restoreDatabase(assetPath: string, dbPath: string): Promise<void> {
+  // Streamed: the asset decompresses to ~5.6 GB, past the Buffer limit that
+  // made gunzipSync crash (B-083).
+  await gunzipFile(assetPath, dbPath, {
+    beforeReplace: () => {
+      rmSync(`${dbPath}-wal`, { force: true });
+      rmSync(`${dbPath}-shm`, { force: true });
+    },
+  });
+}
+
 export interface PullOptions {
   repo?: string;
   tag?: string;
@@ -117,9 +134,7 @@ async function runPull(args: string[]): Promise<void> {
       }
       const dbPath = resolveDbPath();
       try {
-        // Streamed: the asset decompresses to ~5.6 GB, past the Buffer limit
-        // that made gunzipSync crash (B-083).
-        await gunzipFile(dbAsset, dbPath);
+        await restoreDatabase(dbAsset, dbPath);
       } catch (error) {
         const detail = error instanceof Error ? error.message : String(error);
         throw new CliError(`Failed to restore ${DB_ASSET_NAME} from release ${tag}: ${detail}`);

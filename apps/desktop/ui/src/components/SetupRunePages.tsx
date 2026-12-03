@@ -20,7 +20,7 @@ import type { SetupRunePage, SetupRuneResult } from '@draftorb/shared';
 
 import type { RuneIconInfo } from '../data/runes';
 import { runeIconUrl } from '../data/runes';
-import { dataSourceLabel, pageSourceLabel, pageStatsText } from '../setup/format';
+import { dataSourceLabel, pageSourceLabel, pageStatsText, runePageReactKey } from '../setup/format';
 import { strings } from '../strings';
 import { BroaderStatisticBlock, setupEvidenceText } from './SetupEvidence';
 
@@ -32,14 +32,12 @@ export interface SetupRunePagesProps {
   /** Profile label for the myData source line; ignored for topPlayers. */
   profileLabel?: string;
   icons: ReadonlyMap<number, RuneIconInfo>;
-  /** Resolved Data Dragon version for CDN icons; null falls back to initials. */
-  iconVersion: string | null;
 }
 
-function RuneIcon({ info, iconVersion }: { info: RuneIconInfo; iconVersion: string | null }) {
+function RuneIcon({ info }: { info: RuneIconInfo }) {
   const [failed, setFailed] = useState(false);
-  const url = runeIconUrl(iconVersion, info.icon);
-  if (url === null || failed) {
+  const url = runeIconUrl(info.icon);
+  if (failed) {
     return (
       <span
         className="flex h-7 w-7 items-center justify-center rounded bg-slate-200 text-[10px] font-bold text-slate-600 dark:bg-slate-700 dark:text-slate-300"
@@ -90,12 +88,10 @@ function RunePageCard({
   page,
   rank,
   icons,
-  iconVersion,
 }: {
   page: SetupRunePage;
   rank: number;
   icons: ReadonlyMap<number, RuneIconInfo>;
-  iconVersion: string | null;
 }) {
   const resolved = pageIconIds(page)
     .map((id) => icons.get(id))
@@ -109,7 +105,7 @@ function RunePageCard({
         </span>
         <div className="flex flex-wrap items-center gap-1.5">
           {resolved.map((info) => (
-            <RuneIcon key={info.id} info={info} iconVersion={iconVersion} />
+            <RuneIcon key={info.id} info={info} />
           ))}
         </div>
       </div>
@@ -128,7 +124,6 @@ export function SetupRunePages({
   roleName,
   profileLabel,
   icons,
-  iconVersion,
 }: SetupRunePagesProps) {
   return (
     <section aria-label={strings.setupRunesTitle(championName)} className="space-y-4">
@@ -152,13 +147,7 @@ export function SetupRunePages({
       {result.pages.length > 0 ? (
         <ol className="grid grid-cols-1 gap-4 md:grid-cols-3">
           {result.pages.map((page, index) => (
-            <RunePageCard
-              key={`${page.primaryStyleId}-${page.subStyleId}-${page.keystoneId}`}
-              page={page}
-              rank={index + 1}
-              icons={icons}
-              iconVersion={iconVersion}
-            />
+            <RunePageCard key={runePageReactKey(page)} page={page} rank={index + 1} icons={icons} />
           ))}
         </ol>
       ) : (

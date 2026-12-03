@@ -70,9 +70,17 @@ export async function loadProfileExport(repoFolder: string | undefined): Promise
   return { kind: 'loaded', profile: parsed.data };
 }
 
-/** `syncedAt` is unix seconds (packages/etl/src/profile-export.ts). */
+/**
+ * `syncedAt` is unix seconds (packages/etl/src/profile-export.ts). Total
+ * (B-163): a value outside the Date range (for example microseconds) gives
+ * a labeled fallback instead of throwing during render.
+ */
 export function syncedDate(syncedAtSeconds: number): string {
-  return new Date(syncedAtSeconds * 1000).toISOString().slice(0, 10);
+  const date = new Date(syncedAtSeconds * 1000);
+  if (Number.isNaN(date.getTime()) || date.getUTCFullYear() > 9999) {
+    return strings.profileSyncedUnknown;
+  }
+  return date.toISOString().slice(0, 10);
 }
 
 export function describeProfileLoad(load: ProfileLoad): string {

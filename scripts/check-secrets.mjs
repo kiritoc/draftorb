@@ -4,9 +4,11 @@
  *
  * Fails when a Riot API key shows up in files that can reach the repository
  * or the deployed site:
- *   - `RGAPI-` followed by 16+ consecutive alphanumerics (real keys are long
- *     unbroken tokens; the repo's placeholders and test fixtures use short
- *     runs or dashes, e.g. `RGAPI-xxxx-...`, `RGAPI-test-api-key-12345`),
+ *   - `RGAPI-` followed by 16+ consecutive alphanumerics (long unbroken
+ *     tokens; the repo's placeholders and test fixtures use short runs or
+ *     dashes, e.g. `RGAPI-xxxx-...`, `RGAPI-test-api-key-12345`),
+ *   - `RGAPI-` followed by a dashed UUID, the documented key format (B-109),
+ *     except the dummy keys on `ALLOWED_DUMMY_KEYS` (redaction fixtures),
  *   - the literal value of $RIOT_API_KEY when the variable is set,
  *   - PUUID-like identifiers (BL-008): a run of exactly 78 base64url characters
  *     with at least one letter and one digit. The boundaries exclude `+/` (and
@@ -19,7 +21,9 @@
  * the root is not a git checkout, e.g. tests), `data/public` when it exists
  * (gitignored generated exports, T-110/D-079 — packed into the state release)
  * and `apps/web/dist` when it exists. Matches are reported as
- * `path: <needle name>` — the secret value itself is never printed.
+ * `path: <needle name>` — the secret value itself is never printed. A text
+ * file above the 4 MiB scan cap is reported (`path: exceeds scan cap`) instead
+ * of being skipped; binary files (a NUL byte in the first 8 KiB) are skipped.
  *
  * Usage: node scripts/check-secrets.mjs [--root DIR] [--dist DIR|off]
  */
@@ -30,6 +34,12 @@ import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const RIOT_KEY_PATTERN = /RGAPI-[A-Za-z0-9]{16,}/;
+const RIOT_UUID_KEY_PATTERN =
+  /RGAPI-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
+/** Documented dummy keys used by the B-010 redaction fixtures (lower case). */
+const ALLOWED_DUMMY_KEYS = new Set([
+  'RGAPI-' + '1a2b3c4d-1234-5678-9abc-def012345678'.toLowerCase(),
+]);
 const PUUID_PATTERN = /(?<![A-Za-z0-9_+/-])[A-Za-z0-9_-]{78}(?![A-Za-z0-9_+/=-])/g;
 const MAX_FILE_BYTES = 4 * 1024 * 1024;
 const SKIP_DIRS = new Set(['node_modules', '.git', 'dist', '.turbo', 'coverage']);
@@ -58,6 +68,15 @@ export function parseArgs(argv, root = repoRoot) {
 }
 
 /** @param {string} text */
+function hasUuidKey(text) {
+  for (const [token] of text.matchAll(RIOT_UUID_KEY_PATTERN)) {
+    const normalized = 'RGAPI-' + token.slice('RGAPI-'.length).toLowerCase();
+    if (!ALLOWED_DUMMY_KEYS.has(normalized)) return true;
+  }
+  return false;
+}
+
+/** @param {string} text */
 function hasPuuidLike(text) {
   for (const [token] of text.matchAll(PUUID_PATTERN)) {
     if (/[A-Za-z]/.test(token) && /[0-9]/.test(token)) return true;
@@ -73,6 +92,7 @@ export function secretNeedles(env = process.env) {
   /** @type {{ name: string, test: (text: string) => boolean }[]} */
   const needles = [
     { name: 'RGAPI- key pattern', test: (text) => RIOT_KEY_PATTERN.test(text) },
+    { name: 'RGAPI- UUID key', test: hasUuidKey },
     { name: 'PUUID-like identifier', test: hasPuuidLike },
   ];
   const key = env.RIOT_API_KEY;
@@ -145,13 +165,18 @@ export function collectFiles(root, distDir) {
   return [...files];
 }
 
-function isProbablyBinary(path) {
+/**
+ * @param {string} path
+ * @returns {'binary' | 'oversized' | 'text'} binary files (or unreadable ones)
+ *   are skipped; oversized text files are reported, never silently skipped.
+ */
+function classifyFile(path) {
   try {
     const buf = readFileSync(path);
-    if (buf.length > MAX_FILE_BYTES) return true;
-    return buf.subarray(0, 8192).includes(0);
+    if (buf.subarray(0, 8192).includes(0)) return 'binary';
+    return buf.length > MAX_FILE_BYTES ? 'oversized' : 'text';
   } catch {
-    return true;
+    return 'binary';
   }
 }
 
@@ -165,7 +190,13 @@ export function findSecretLeaks(root, distDir, env = process.env) {
   const needles = secretNeedles(env);
   const findings = [];
   for (const file of collectFiles(root, distDir)) {
-    if (!existsSync(file) || !statSync(file).isFile() || isProbablyBinary(file)) continue;
+    if (!existsSync(file) || !statSync(file).isFile()) continue;
+    const kind = classifyFile(file);
+    if (kind === 'binary') continue;
+    if (kind === 'oversized') {
+      findings.push(`${relative(root, file) || file}: exceeds scan cap`);
+      continue;
+    }
     let text;
     try {
       text = readFileSync(file, 'utf8');

@@ -54,7 +54,8 @@ export type Reliability = z.infer<typeof reliabilitySchema>;
 export const recommendationSchema = z
   .object({
     championId: championIdSchema,
-    score: z.number(),
+    /** Win probability (B-162: a probability, never above 1). */
+    score: z.number().min(0).max(1),
     rank: z.number().int().positive(),
     poolRank: z.number().int().positive().optional(),
     reasons: z.array(reasonSchema),

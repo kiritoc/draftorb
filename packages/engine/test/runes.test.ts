@@ -145,6 +145,59 @@ describe('computeEnemyDamageMix', () => {
 });
 
 describe('recommendRunes', () => {
+  it('a pick that passes the evidence gate in a broader matched context is not returned as lowData (B-118)', () => {
+    const exp = runeExp([
+      ctx(
+        LANE1_KEY,
+        3,
+        [9001, 9002, 9003].map((id) => mkPage(id, 7, 12, 12, { players: 5 })),
+      ),
+      ctx('global', 5, [
+        mkPage(9001, 160, 300, 300, { players: 60 }),
+        mkPage(9002, 156, 300, 300, { players: 60 }),
+        mkPage(9003, 153, 300, 300, { players: 60 }),
+        mkPage(9004, 100, 200, 200, { players: 40 }),
+      ]),
+    ]);
+    const pages = recommendRunes(draft(), CHAMP, exp, runeData()).pages;
+    expect(pages[0]?.keystoneId).toBe(9001);
+    expect(pages[0]?.contextKey).toBe('global');
+    expect(pages[0]?.nEff).toBeCloseTo(300, 6);
+    expect(pages[0]?.lowData).toBe(false);
+    expect(pages.map((p) => p.keystoneId)).toEqual([9001, 9002, 9003]);
+  });
+
+  it('a pick thin in every matched context keeps its most specific sighting (B-118)', () => {
+    const exp = runeExp([
+      ctx(LANE1_KEY, 3, [mkPage(9001, 7, 12, 12, { players: 5 })]),
+      ctx('global', 5, [mkPage(9001, 9, 15, 15, { players: 2 })]),
+    ]);
+    const page = recommendRunes(draft(), CHAMP, exp, runeData()).pages[0];
+    expect(page?.contextKey).toBe(LANE1_KEY);
+    expect(page?.lowData).toBe(true);
+  });
+
+  it('never lets thin pages push a sufficient page out of topPages', () => {
+    // Narrow context: three thin pages (nEff 12). Global: the same three
+    // pages, well evidenced, plus a sufficient fourth page D (B-114).
+    const exp = runeExp([
+      ctx(
+        LANE1_KEY,
+        3,
+        [9001, 9002, 9003].map((id) => mkPage(id, 7, 12, 12, { players: 5 })),
+      ),
+      ctx('global', 5, [
+        mkPage(9001, 160, 300, 300, { players: 60 }),
+        mkPage(9002, 156, 300, 300, { players: 60 }),
+        mkPage(9003, 153, 300, 300, { players: 60 }),
+        mkPage(9004, 100, 200, 200, { players: 40 }),
+      ]),
+    ]);
+    const result = recommendRunes(draft(), CHAMP, exp, runeData());
+    expect(result.pages.length).toBeGreaterThan(0);
+    expect(result.pages.some((p) => !p.lowData && (p.players ?? 0) >= 3)).toBe(true);
+  });
+
   it('scores pages from the most specific lane context', () => {
     // n_eff = gamesW^2 / gamesW2 = 1600/40 = 40 for both pages.
     const strong = mkPage(8001, 30, 40, 40, { pickShare: 0.6, players: 12 });

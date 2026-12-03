@@ -9,6 +9,8 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+type State = LcuPollState;
+
 describe('createLcuPoller', () => {
   it('emits disabled without calling the poll when the flag is off', async () => {
     const poll = vi.fn(async () => SNAPSHOT);
@@ -107,5 +109,42 @@ describe('createLcuPoller', () => {
     expect(poll).toHaveBeenCalledTimes(1);
     expect(states[states.length - 1]).toEqual({ kind: 'disabled' });
     poller.stop();
+  });
+
+  it('drops a pending result when the kill switch turns off (B-164)', async () => {
+    let release: ((s: State) => void) | undefined;
+    let enabled = true;
+    const states: State[] = [];
+    const poller = createLcuPoller({
+      isEnabled: () => enabled,
+      onState: (s) => states.push(s),
+      poll: () =>
+        new Promise<State>((resolve) => {
+          release = resolve;
+        }),
+    });
+    const pending = poller.pollOnce();
+    enabled = false;
+    release?.(SNAPSHOT);
+    expect(await pending).toEqual({ kind: 'disabled' });
+    expect(states).toEqual([{ kind: 'disabled' }]);
+  });
+
+  it('does not deliver a pending result after stop() (B-164)', async () => {
+    let release: ((s: State) => void) | undefined;
+    const states: State[] = [];
+    const poller = createLcuPoller({
+      isEnabled: () => true,
+      onState: (s) => states.push(s),
+      poll: () =>
+        new Promise<State>((resolve) => {
+          release = resolve;
+        }),
+    });
+    const pending = poller.pollOnce();
+    poller.stop();
+    release?.(SNAPSHOT);
+    await pending;
+    expect(states).toEqual([]);
   });
 });

@@ -4,32 +4,116 @@ Severity: S1 blocker, S2 major, S3 minor, S4 cosmetic. Status: OPEN, INVESTIGATI
 
 ## Open
 
-| ID    | Sev | Area           | Title                                                                                                                                                                                                                                                        | Status | Found by/date              | Ticket  |
-| ----- | --- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------ | -------------------------- | ------- |
-| B-091 | S3  | shared         | `gameStateSchema.kills` was `nonnegative` but SPECS §8.2/`stateBucket` treat it as a signed team kill diff — the first real producer (BL-042a LCD mapper) emitted `-3` and failed schema validation                                                          | FIXED  | Devin Review/PR #218       | BL-042a |
-| B-090 | S3  | etl            | Local `data/DraftOrb.sqlite` is a 0-byte file (with stale `-shm`/`-wal`); database content lives only in the private state releases, so local ETL commands see an empty DB until `pnpm etl pull --db` restores it                                            | OPEN   | Devin/2026-11-28           | BL-043a |
-| B-089 | S3  | desktop        | Header "Baseline ranking" pill is unconditional: once a validated backtest report ships (D-133 `matchup.enabled`), the pill keeps claiming baseline ranking while matchup layers are active — needs to be driven by the same report gate as `matchupEnabled` | FIXED  | Devin Review/PR #194       | –       |
-| B-088 | S3  | desktop        | Setup loaders (`setup-runes`, `setup-spells`, `setup-starters`) served stale cache files dropped by a same-patch refresh: the download keeps the patch directory and no loader checked the current manifest's file list                                      | FIXED  | Devin Review/PR #179       | BL-031b |
-| B-087 | S3  | engine         | `recommendStarters` ranked the cross-role `global` level as a peer of the champion/role levels, so a Jungle pet could displace role-specific Top bundles; slots now fill narrowest-level first                                                               | FIXED  | Devin Review/PR #179       | BL-031b |
-| B-086 | S3  | engine         | `recommendStarters`/`recommendSummoners` filled display slots by shrunk score before the D-102 evidence gate, so thin picks could push sufficient ones out and the setup screen reported insufficient data despite a usable recommendation                   | FIXED  | Devin Review/PR #179       | BL-031b |
-| B-083 | S2  | etl            | `etl pull --db` crashes on the current database: `gunzipSync` cannot return the ~5.6 GB `DraftOrb.sqlite` buffer (`length` out of range, max 2,147,483,647); needs streaming decompression instead of loading the asset into memory                          | FIXED  | Devin/2026-11-27           | –       |
-| B-082 | S3  | engine+desktop | Setup rune path counted every expert page as sufficient: thin pages (`lowData` or below the D-102 distinct-player gate) suppressed the D-103 broader-statistic fallback, and pre-D-102 (manifest v5) rune exports were accepted as evidence-compliant        | FIXED  | Devin Review/PR #173       | BL-030a |
-| B-081 | S3  | engine         | `recommendProfileRunes`/`recommendProfileSpells` filtered profile games to `role === 'SUPPORT'` only, so the "my data" setup path silently returned nothing for TOP/JUNGLE (D-097 scope)                                                                     | FIXED  | Devin/2026-11-28           | BL-030a |
-| B-081 | S3  | desktop        | Pool editor repo-file actions gave no visible feedback: the status message rendered at the top of the modal while the transfer buttons sit at the bottom, so a successful "Export to repo file" looked like a no-op                                          | FIXED  | owner/2026-11-27           | –       |
-| B-079 | S3  | etl            | ETL end-to-end on Windows is unverified (AUDIT §5j): the Windows CI job proves install + `pnpm check` + better-sqlite3 prebuilt, but no ticket runs the real pipeline there                                                                                  | OPEN   | Devin/2026-11-26           | BL-003  |
-| B-078 | S4  | etl            | `aggregate.test.ts` timed out twice at the 15s vitest limit on `windows-latest` CI (plus a vitest worker RPC timeout); passed on rerun with no code change — suspected slow-runner flake                                                                     | FIXED  | Devin/2026-11-26           | BL-026  |
-| B-080 | S3  | desktop        | Matchup layers pinned off: the backtest report is not part of the aggregate archive, so `PickScreen` cannot drive `matchupEnabled` from `backtest-draft.json` yet                                                                                            | FIXED  | Devin/2026-11-26           | BL-014  |
-| B-077 | S4  | docs           | SETUP.md is stale in two spots: `pnpm etl pull` is listed under "Planned" although it is implemented (`commands/pull.ts`), and the badge section implies `profile-sync` writes `data/public/profiles/` without the required `--publish` flag                 | FIXED  | Devin/2026-11-26           | BL-026  |
-| B-076 | S2  | etl            | `publish-public` packed patch files the manifest does not cover (`champions.bootstrap.json`/`champions.derived.json`), so `verifyArchive` rejected every release archive                                                                                     | FIXED  | Devin/2026-11-26           | #149    |
-| B-075 | S4  | desktop        | `loadPickData` zod-validates only the files `RecommendData` needs; every other manifest file is `JSON.parse`d without a schema check                                                                                                                         | FIXED  | review/2026-11-25          | BL-009  |
-| B-074 | S3  | desktop        | Pick screen "Blind pick" switch could never change recommendations: engine ORs `blindPick` with unknown lane roles, so the flag is unobservable                                                                                                              | FIXED  | review/2026-11-25          | BL-009  |
-| B-073 | S2  | desktop        | Aggregate download-at-launch failed with `TypeError: Failed to fetch`: GitHub release assets send no CORS headers, so the webview `fetch` is blocked                                                                                                         | FIXED  | Devin/2026-11-21           | BL-010b |
-| B-072 | S3  | etl            | Riot API error redaction kept an 8-character PUUID prefix in public workflow logs (D-078 point 9)                                                                                                                                                            | FIXED  | review/2026-11-17          | –       |
-| B-071 | S1  | etl            | Scheduled ETL refresh never saves progress: the unbudgeted `matches --refresh` step hits the 360-minute timeout and the B-070 guard refuses the snapshot                                                                                                     | FIXED  | Devin/2026-11-17           | –       |
-| B-067 | S4  | etl            | `check-key` prints `undefined` for the league name                                                                                                                                                                                                           | FIXED  | Devin/2026-11-12           | –       |
-| B-068 | S4  | docs           | "512 MiB release-asset cap" was a self-imposed 25% headroom rule, not a GitHub limit (real cap: 2 GiB/file)                                                                                                                                                  | FIXED  | external review/2026-11-12 | –       |
-| B-069 | S2  | etl            | `profile-sync` marked every match `invalid`: Riot renamed `spell1Id`/`spell2Id` to `summoner1Id`/`summoner2Id` in newer game versions; `extractProfileGame` required the old names                                                                           | FIXED  | Devin/2026-11-13           | –       |
-| B-070 | S1  | etl            | Corrupt `DraftOrb.sqlite.gz` published by a timeout-cancelled run broke every ETL refresh (`integrity_check` errors)                                                                                                                                         | FIXED  | Devin/2026-11-15           | –       |
+| ID    | Sev | Area           | Title                                                                                                                                                                                                                                                                  | Status | Found by/date              | Ticket       |
+| ----- | --- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | -------------------------- | ------------ |
+| B-175 | S3  | desktop        | After the F-01 fix, an unreadable settings or pool file was treated as corrupt and replaced by defaults on the next save                                                                                                                                               | FIXED  | review batch/2026-11-30    | TS-65        |
+| B-174 | S4  | etl            | The Riot client option `logWarnings` was stored and never read                                                                                                                                                                                                         | FIXED  | review batch/2026-11-30    | TS-64 item 6 |
+| B-173 | S3  | etl            | Match-id redaction required 10 or more digits, so 9-digit ids on non-EUW platforms (for example `OC1_612345678`) reached logs                                                                                                                                          | FIXED  | review batch/2026-11-30    | TS-64 item 5 |
+| B-172 | S4  | etl            | `pnpm etl classify-items` ignored unknown flags (a typo such as `--chek` ran the write path) and did not validate its version argument                                                                                                                                 | FIXED  | review batch/2026-11-30    | TS-64 item 4 |
+| B-171 | S3  | etl            | `pnpm etl publish` used a predictable temp directory for the database backup, accepted `--keep=8x`, and uploaded the database without checking that the state repo is private                                                                                          | FIXED  | review batch/2026-11-30    | TS-64 item 3 |
+| B-170 | S3  | etl            | `pnpm etl matches --dry-run` printed full player puuids                                                                                                                                                                                                                | FIXED  | review batch/2026-11-30    | TS-64 item 2 |
+| B-169 | S4  | etl            | `ingestMatches` reported players never reached after a budget or early stop as processed                                                                                                                                                                               | FIXED  | review batch/2026-11-30    | TS-64 item 1 |
+| B-168 | S4  | etl            | The rune export ordered `statShardIds` offense/defense/flex while the profile export used defense/flex/offense                                                                                                                                                         | FIXED  | review batch/2026-11-30    | TS-63        |
+| B-167 | S4  | desktop        | A nav aria-label, the rank option texts (raw enum codes such as GRANDMASTER) and the "pp" unit bypassed the `strings` module                                                                                                                                           | FIXED  | review batch/2026-11-30    | TS-62        |
+| B-166 | S4  | desktop        | Recommendation reason badges took their word from the level sign and always said " vs ", so an ally synergy could read "counter vs <ally>"; the countered-by warning printed the raw role code                                                                         | FIXED  | review batch/2026-11-30    | TS-61        |
+| B-165 | S4  | desktop        | `parseTar` ignored a ustar prefix of exactly 155 bytes (no NUL terminator), so such an entry was read under a truncated name                                                                                                                                           | FIXED  | review batch/2026-11-30    | TS-60        |
+| B-164 | S4  | desktop        | A poll already in flight was still delivered after `stop()` or after the LCU / Live Client kill switch turned off                                                                                                                                                      | FIXED  | review batch/2026-11-30    | TS-59        |
+| B-163 | S4  | desktop        | A schema-valid but out-of-range profile `syncedAt` made `syncedDate` throw during render, blanking the app                                                                                                                                                             | FIXED  | review batch/2026-11-30    | TS-57        |
+| B-162 | S4  | shared         | Table schemas accepted rows with `wins_w > games_w`, and with matchup layers off the engine returned that unclamped `p0` as a score above 1                                                                                                                            | FIXED  | review batch/2026-11-30    | TS-56        |
+| B-161 | S4  | engine         | Level thresholds, priors and fed-enemy thresholds were literals in logic; the L3 value was duplicated by `hardCounterDeltaPp` and `BASELINE_PRIOR_WINRATE` was unused                                                                                                  | FIXED  | review batch/2026-11-30    | TS-55        |
+| B-160 | S4  | engine         | Engine tie-breaks used `localeCompare` with the host collation, and lint covered neither locale-sensitive APIs in the engine nor Date/Math.random in `packages/shared`                                                                                                 | FIXED  | review batch/2026-11-30    | TS-54        |
+| B-159 | S4  | engine         | A `PersonalizeConfig` without `blendMode` silently used the legacy rankNorm blend although D-089 makes logit the default                                                                                                                                               | FIXED  | review batch/2026-11-30    | TS-53        |
+| B-158 | S4  | engine         | A reason's level used the raw `deltaPp` while the displayed delta and the counteredBy warning used the rounded one, so they disagreed at a threshold                                                                                                                   | FIXED  | review batch/2026-11-30    | TS-52        |
+| B-157 | S4  | desktop        | The BL-002 `report_metrics` spike command ships in production builds and every launch writes `%TEMP%/draftorb-spike-metrics.json`                                                                                                                                      | OPEN   | review batch/2026-11-30    | F-11         |
+| B-156 | S4  | desktop        | The `profile_file.rs` and `repo_pool.rs` Rust tests left their temp directories behind                                                                                                                                                                                 | FIXED  | review batch/2026-11-30    | F-10         |
+| B-155 | S4  | desktop        | A malformed LCU gameflow-phase body was reported as a healthy idle phase `""` instead of unavailable                                                                                                                                                                   | FIXED  | review batch/2026-11-30    | F-08         |
+| B-154 | S4  | desktop        | Pick-screen orchestration (data loaders, engine call, draft transitions) lived inside `PickScreen.tsx` and was duplicated in `SetupScreen.tsx` and `DraftSlot.tsx`, so no test could reach it (refactor R4)                                                            | FIXED  | review batch/2026-11-30    | R4           |
+| B-153 | S3  | desktop        | The LCU "Use <role>" button did nothing when the detected role was disabled by the coverage verdict, with no explanation                                                                                                                                               | FIXED  | review batch/2026-11-30    | TS-50        |
+| B-152 | S3  | desktop        | A draft slot holding a champion id missing from the cached catalog rendered as empty and offered no Clear                                                                                                                                                              | FIXED  | review batch/2026-11-30    | TS-49        |
+| B-151 | S3  | desktop        | `ChampionPicker` did not scroll the keyboard-highlighted option into view, so Enter could select a champion the user could not see                                                                                                                                     | FIXED  | review batch/2026-11-30    | TS-48        |
+| B-150 | S3  | desktop        | On first launch the pick screen showed "no cache yet" as a red load failure for the whole launch download                                                                                                                                                              | FIXED  | review batch/2026-11-30    | TS-47        |
+| B-149 | S4  | desktop        | Expert rune pages used a React key of styles and keystone only, so two top pages differing in minor runes or stat shards got the same key                                                                                                                              | FIXED  | review batch/2026-11-30    | TS-46        |
+| B-148 | S3  | desktop        | Holding Backspace on the ban target removed one ban per auto-repeat once the query was empty, and client-supplied bans removed that way were never restored                                                                                                            | FIXED  | review batch/2026-11-30    | TS-45        |
+| B-147 | S3  | desktop        | Escape in the champion picker inside the pool editor also closed the whole editor, discarding unsaved edits                                                                                                                                                            | FIXED  | review batch/2026-11-30    | TS-44        |
+| B-146 | S3  | desktop        | The pick screen rendered two `PoolEditor` instances at different tree positions, so unsaved pool edits (and the dropped-champions notice) were lost when the screen switched from loading/error/no-role to ready                                                       | FIXED  | review batch/2026-11-30    | TS-43        |
+| B-145 | S3  | desktop        | Rune and rune-tree icons used the versioned Data Dragon path, which returns 403, so every icon on the setup screen fell back to an initial letter                                                                                                                      | FIXED  | review batch/2026-11-30    | TS-42        |
+| B-144 | S4  | desktop        | The Live Client poller forked a second timer chain when `stop()` then `start()` ran during an in-flight poll, exceeding `intervalMs` and undercutting the D-147 backoff                                                                                                | FIXED  | review batch/2026-11-30    | TS-41        |
+| B-143 | S3  | desktop        | Settings writes used a render-time snapshot, so of two overlapping changes one was lost (including the LCU kill switch), and write failures were unhandled or silent                                                                                                   | FIXED  | review batch/2026-11-30    | TS-40        |
+| B-142 | S4  | engine         | `PersonalizedEntry` / `PersonalizeResult` were hand-written in the engine although the shared package defines the same contract, and no test parsed engine output with the shared schema                                                                               | FIXED  | review batch/2026-11-30    | TS-38        |
+| B-141 | S3  | engine         | With `pairMainEffectAdjust` on, pair main effects were averaged over a candidate set that includes pool-only champions, so the pool changed `score(c)` and reasons (D-024)                                                                                             | FIXED  | review batch/2026-11-30    | TS-36        |
+| B-140 | S4  | engine         | `recommendItems` said "won more often" for every data pick including negative-score picks and avoid entries, returned every non-picked item when `avoidItems` was 0, and documented complete lists                                                                     | FIXED  | review batch/2026-11-30    | TS-51        |
+| B-139 | S3  | engine         | Item `pickShare` at back-off levels that merge several contexts was a capped sum of per-context shares, so common items reported 100 %                                                                                                                                 | FIXED  | review batch/2026-11-30    | TS-37        |
+| B-138 | S3  | engine         | The item recommender's `slotIdx` was one lower than the ETL `slot_idx`, so every completed-item lookup read the previous slot and starters were offered at any game time                                                                                               | FIXED  | review batch/2026-11-30    | TS-35        |
+| B-137 | S4  | etl            | `pnpm etl sample-report` threw `RangeError: Maximum call stack size exceeded` when one role file had more rows than the spread-argument limit                                                                                                                          | FIXED  | review batch/2026-11-30    | TS-32        |
+| B-136 | S3  | etl            | `pnpm etl static` writes catalogs under Data Dragon's newest patch while `export` reads them under the database's latest patch, so the scheduled run fails `validate-export` when the two differ                                                                       | FIXED  | review batch/2026-11-30    | TS-31        |
+| B-135 | S3  | etl            | `patch-meta.json` was built from a hand-checked `ingest_state` row instead of the shared `patchMetaSchema`, so a malformed snapshot was exported and then rejected by the desktop loader                                                                               | FIXED  | review batch/2026-11-30    | TS-30        |
+| B-134 | S4  | etl            | `export` did not compare the target patch with the patch the aggregates were computed for, so aggregates of one patch could be published under another without a warning                                                                                               | FIXED  | review batch/2026-11-30    | TS-29        |
+| B-133 | S3  | etl            | `prune` did not recount `participants.champion_games`, so players who lost games kept a stale count and stayed experts on games that no longer exist                                                                                                                   | FIXED  | review batch/2026-11-30    | TS-34        |
+| B-132 | S3  | etl            | Purchase-time enemy threat in item-build aggregation ignored assists (`assist_mask` stored but never read), skewing `profile_key` toward killers and away from the live threat computation                                                                             | FIXED  | review batch/2026-11-30    | TS-33        |
+| B-131 | S3  | etl            | `item_state_scale` counted every purchase event as a sample, so `minStateMatches` (30) could be met by a single match and correlated samples fed the published gold scale                                                                                              | FIXED  | review batch/2026-11-30    | TS-28        |
+| B-130 | S3  | etl            | `matches --refresh` with a time budget always started from the same players, so the lowest-ranked completed players were skipped on every run and their cursors aged                                                                                                   | FIXED  | review batch/2026-11-30    | TS-26        |
+| B-129 | S3  | etl            | Stored and external JSON (bootstrap champion catalog, player and profile cursors, GitHub releases response) was consumed through `as` casts instead of zod: damaged input crashed with raw errors or produced string-concatenated counters                             | FIXED  | review batch/2026-11-30    | TS-27        |
+| B-128 | S3  | etl            | `profile-sync` rewrote a failed profile's export (code, workflow comment and D-070 say it is kept), exported a failed first sync as a fresh empty profile, and a sync resumed over several runs stored the oldest chunk's game time as its cursor                      | FIXED  | review batch/2026-11-30    | TS-25        |
+| B-127 | S3  | etl            | `profile-sync` had no skip path for a permanently failing match: one 404 or schema-invalid id froze the profile's cursor, so new games were never discovered                                                                                                           | FIXED  | review batch/2026-11-30    | TS-24        |
+| B-126 | S3  | etl            | `backfill-challenges` and `backfill-profile-starters` stamped any non-transient error (including bugs and `TypeError: terminated`) as permanent "no data"; `backfill-summoners` aborted on the same 404 match forever                                                  | FIXED  | review batch/2026-11-30    | TS-23        |
+| B-125 | S3  | desktop        | The Live Client Data reader speaks plain HTTP while Riot documents that API as HTTPS with a self-signed certificate; if the game accepts only TLS, every request fails and looks like "not in a game" (latent: reader off by default, no screen uses it)               | OPEN   | review batch/2026-11-30    | F-12         |
+| B-124 | S4  | desktop        | Two atomic-write implementations in the desktop shell with different temp-file naming (`data_cache` replaced the extension, so `a.json`/`a.csv` shared `a.tmp` and `*.tmp` entries were written in place); neither removed its temp file on failure                    | FIXED  | review batch/2026-11-30    | F-06         |
+| B-123 | S3  | desktop        | The "loopback-only" LCU and Live Client Data HTTP clients honored proxy settings and followed redirects (the LCU one with certificate checks disabled); Basic auth, non-2xx handling and bad playerlist JSON had no test                                               | FIXED  | review batch/2026-11-30    | F-05         |
+| B-122 | S3  | desktop        | LCU lockfile discovery blocked an async-runtime worker and held the cache mutex across the PowerShell process probe (no timeout); the throttle and cache rules had no unit test                                                                                        | FIXED  | review batch/2026-11-30    | F-04         |
+| B-121 | S2  | etl            | `publish` pruned old state releases without looking at their assets (plain string sort, no `--cleanup-tag`), so exports-only publishes could delete every database backup; and an exports-only release broke the scheduled restore                                     | FIXED  | review batch/2026-11-30    | TS-10        |
+| B-120 | S2  | etl            | `team_gold_diff` and lane snapshots used `currentGold` (unspent gold) instead of `totalGold`; snapshots also stored a NULL position (coordinate object read as a string) and a CS without jungle monsters                                                              | FIXED  | review batch/2026-11-30    | TS-14        |
+| B-104 | S2  | etl            | Item-build aggregation counted undone purchases (a purchase reverted by `ITEM_UNDO` kept its `item_build` row) and a re-bought item counted one game twice                                                                                                             | FIXED  | review batch/2026-11-30    | TS-12        |
+| B-119 | S2  | etl            | `CONTROL_WARD_ITEM_IDS` held the Stealth Ward trinket (3340) instead of Control Ward (2055), so the SUPPORT role-quest slot aggregated trinket pickups and ignored real Control Ward purchases                                                                         | FIXED  | review batch/2026-11-30    | TS-11        |
+| B-118 | S2  | engine         | Runes, summoner spells and starter bundles judged evidence only at a pick's narrowest sighting, so picks thin in a narrow context but well evidenced one level broader were labelled insufficient and ranked below rare broad picks                                    | FIXED  | review batch/2026-11-30    | TS-17        |
+| B-117 | S2  | desktop        | LCU auto-fill never reset between champ-select sessions: after a dodge or between games the previous lobby's picks and bans stayed and the new lobby's bans were dropped at the 10-ban cap                                                                             | FIXED  | review batch/2026-11-30    | TS-22        |
+| B-116 | S4  | desktop        | LCU auto-fill badged a manual ban "auto" when the client also reported it, and counted ids blocked by the 10-ban cap as auto                                                                                                                                           | FIXED  | review batch/2026-11-30    | TS-58        |
+| B-115 | S2  | desktop        | The LCU session schema did not match the champ-select payload seen in public captures (nested `actions`, `theirTeam`, position letter case), so a real session was expected to fail validation and auto-fill nothing                                                   | FIXED  | review batch/2026-11-30    | TS-18        |
+| B-114 | S2  | engine         | `recommendRunes` ranked pages by shrunk score before the D-102 evidence gate (B-086 was fixed for spells and starters only), so thin pages could push a sufficient page out of the top pages and the setup screen reported insufficient data                           | FIXED  | review batch/2026-11-30    | TS-16        |
+| B-113 | S2  | desktop        | After a role switch the pick screen ranked the new role with the previous role's dataset until the new load finished, with no loading indicator                                                                                                                        | FIXED  | review batch/2026-11-30    | TS-19        |
+| B-112 | S2  | desktop        | A same-patch aggregate refresh was not atomic: an interrupted write left a cache mixing two releases that passed every consistency check                                                                                                                               | FIXED  | review batch/2026-11-30    | TS-20        |
+| B-111 | S3  | desktop        | The aggregate download timeout covered only the response headers: a transfer that stalled after the headers left `ensureData` pending for the whole session                                                                                                            | FIXED  | review batch/2026-11-30    | TS-39        |
+| B-110 | S2  | desktop        | Every aggregate download failure (HTTP error, corrupt archive, incompatible manifest version, cache write error) was swallowed and shown as "(offline)", so an online user was never told to update the program                                                        | FIXED  | review batch/2026-11-30    | TS-21        |
+| B-109 | S2  | scripts        | `check-secrets` could not detect a key in the documented `RGAPI-` + dashed-UUID format, silently skipped text files above 4 MiB, and CI never gives it the `RIOT_API_KEY` value                                                                                        | FIXED  | review batch/2026-11-30    | TS-08        |
+| B-108 | S2  | scripts        | `live-client-probe` dumps kept other players' identifiers (`riotId`, `riotIdTagLine`, event names such as `KillerName`) and its output directory was not gitignored, while the script told the user to attach the dumps to a public issue                              | FIXED  | review batch/2026-11-30    | TS-09        |
+| B-107 | S3  | etl            | `prune` (and the `matches` reject paths) left orphan rows with puuids in `participant_challenges` and `lane_snapshots`, which have no FK cascade to `matches`                                                                                                          | FIXED  | review batch/2026-11-30    | TS-06        |
+| B-106 | S3  | etl            | Item-build aggregation resolved timeline participant ids only through `match_participant_ids`, so a database rekeyed before B-105 kept losing item builds and starter bundles without a message                                                                        | FIXED  | review batch/2026-11-30    | TS-07        |
+| B-105 | S2  | etl            | `rekey` did not remap `match_participant_ids`, `participant_starters` and `participant_challenges`, so after a key change item builds and starter bundles silently shrank to matches timelined after the rekey                                                         | FIXED  | review batch/2026-11-30    | TS-07        |
+| B-103 | S2  | etl+engine     | Sale-undo timeline events (`ITEM_UNDO` with `beforeId = 0`) were dropped at extraction, and both undo replays removed `item_id` first, under-counting a restored item when two copies were owned                                                                       | FIXED  | review batch/2026-11-30    | TS-13        |
+| B-102 | S2  | etl            | `loadItemClasses()` swallowed every read/parse failure of the item classes files, so a broken `data/item-classes.generated.json` silently classified every purchase as `component` and emptied the item builds                                                         | FIXED  | review batch/2026-11-30    | TS-15        |
+| B-101 | S2  | etl            | The unenriched-match retry pass of `matches` ignored `--time-budget`, `--call-budget` and an early stop, had no failure limit, and counted `RiotAuthError` as an ordinary enrichment failure                                                                           | FIXED  | review batch/2026-11-30    | TS-04        |
+| B-100 | S2  | etl            | One non-transient timeline error (404, schema) aborted every timeline run at the same match, so all older pending matches were never processed                                                                                                                         | FIXED  | review batch/2026-11-30    | TS-05        |
+| B-099 | S2  | etl            | Riot client read the response body outside its retry block: a connection reset or timeout after the headers escaped as a raw `TypeError: terminated` (aborting `matches`, or marking backfill matches permanently without data)                                        | FIXED  | review batch/2026-11-30    | TS-03        |
+| B-097 | S3  | desktop        | Lockfile process probe spawned PowerShell without `CREATE_NO_WINDOW` from the GUI-subsystem release build (visible console flashes every 30 s while the client is closed) and also spawned `pwsh` after `powershell` had answered                                      | FIXED  | review batch/2026-11-30    | F-02         |
+| B-098 | S3  | desktop        | Lockfile process probe decodes PowerShell output as UTF-8; Windows PowerShell 5.1 writes redirected output in the OEM code page, so an install path with a non-ASCII character may never be found (suspected, not verified)                                            | OPEN   | review batch/2026-11-30    | F-02         |
+| B-096 | S2  | desktop        | `load_app_file` reported every read failure (permission, directory, non-UTF-8) as a missing file, so an unreadable `pool.json`/`settings.json` loaded as empty with no notice and the next save overwrote it                                                           | FIXED  | review batch/2026-11-30    | F-01         |
+| B-095 | S3  | desktop        | No CI job runs the 30 Rust unit tests of the desktop shell (`cargo test` never runs on Windows); not fixed in the 2026-11-30 batch because this checkout's `.github/` predates the `windows` CI job                                                                    | OPEN   | review batch/2026-11-30    | F-03         |
+| B-094 | S2  | etl            | `pull --db` replaced only the main database file; stale `-wal`/`-shm` sidecars from a killed writer were replayed by SQLite over the restored snapshot                                                                                                                 | FIXED  | review batch/2026-11-30    | TS-02        |
+| B-093 | S2  | etl            | `rekey` deleted `players` rows and `match-ingest:` cursors of every match it did not scan (failed fetch, rejected key, `--limit`) and exited 0                                                                                                                         | FIXED  | review batch/2026-11-30    | TS-01        |
+| B-092 | S3  | docs           | Baseline `pnpm format:check` fails on the three review handoff files committed under `fable-instructions/` (not Prettier-formatted); `pnpm check` stops before the tests                                                                                               | OPEN   | review batch/2026-11-30    | –            |
+| B-091 | S3  | shared         | `gameStateSchema.kills` was `nonnegative` but SPECS §8.2/`stateBucket` treat it as a signed team kill diff — the first real producer (BL-042a LCD mapper) emitted `-3` and failed schema validation                                                                    | FIXED  | Devin Review/PR #218       | BL-042a      |
+| B-090 | S3  | etl            | Local `data/DraftOrb.sqlite` is a 0-byte file (with stale `-shm`/`-wal`); database content lives only in the private state releases, so local ETL commands see an empty DB until `pnpm etl pull --db` restores it (since B-094 the restore removes the stale sidecars) | OPEN   | Devin/2026-11-28           | BL-043a      |
+| B-089 | S3  | desktop        | Header "Baseline ranking" pill is unconditional: once a validated backtest report ships (D-133 `matchup.enabled`), the pill keeps claiming baseline ranking while matchup layers are active — needs to be driven by the same report gate as `matchupEnabled`           | FIXED  | Devin Review/PR #194       | –            |
+| B-088 | S3  | desktop        | Setup loaders (`setup-runes`, `setup-spells`, `setup-starters`) served stale cache files dropped by a same-patch refresh: the download keeps the patch directory and no loader checked the current manifest's file list                                                | FIXED  | Devin Review/PR #179       | BL-031b      |
+| B-087 | S3  | engine         | `recommendStarters` ranked the cross-role `global` level as a peer of the champion/role levels, so a Jungle pet could displace role-specific Top bundles; slots now fill narrowest-level first                                                                         | FIXED  | Devin Review/PR #179       | BL-031b      |
+| B-086 | S3  | engine         | `recommendStarters`/`recommendSummoners` filled display slots by shrunk score before the D-102 evidence gate, so thin picks could push sufficient ones out and the setup screen reported insufficient data despite a usable recommendation                             | FIXED  | Devin Review/PR #179       | BL-031b      |
+| B-083 | S2  | etl            | `etl pull --db` crashes on the current database: `gunzipSync` cannot return the ~5.6 GB `DraftOrb.sqlite` buffer (`length` out of range, max 2,147,483,647); needs streaming decompression instead of loading the asset into memory                                    | FIXED  | Devin/2026-11-27           | –            |
+| B-082 | S3  | engine+desktop | Setup rune path counted every expert page as sufficient: thin pages (`lowData` or below the D-102 distinct-player gate) suppressed the D-103 broader-statistic fallback, and pre-D-102 (manifest v5) rune exports were accepted as evidence-compliant                  | FIXED  | Devin Review/PR #173       | BL-030a      |
+| B-081 | S3  | engine         | `recommendProfileRunes`/`recommendProfileSpells` filtered profile games to `role === 'SUPPORT'` only, so the "my data" setup path silently returned nothing for TOP/JUNGLE (D-097 scope)                                                                               | FIXED  | Devin/2026-11-28           | BL-030a      |
+| B-081 | S3  | desktop        | Pool editor repo-file actions gave no visible feedback: the status message rendered at the top of the modal while the transfer buttons sit at the bottom, so a successful "Export to repo file" looked like a no-op                                                    | FIXED  | owner/2026-11-27           | –            |
+| B-079 | S3  | etl            | ETL end-to-end on Windows is unverified (AUDIT §5j): the Windows CI job proves install + `pnpm check` + better-sqlite3 prebuilt, but no ticket runs the real pipeline there                                                                                            | OPEN   | Devin/2026-11-26           | BL-003       |
+| B-078 | S4  | etl            | `aggregate.test.ts` timed out twice at the 15s vitest limit on `windows-latest` CI (plus a vitest worker RPC timeout); passed on rerun with no code change — suspected slow-runner flake                                                                               | FIXED  | Devin/2026-11-26           | BL-026       |
+| B-080 | S3  | desktop        | Matchup layers pinned off: the backtest report is not part of the aggregate archive, so `PickScreen` cannot drive `matchupEnabled` from `backtest-draft.json` yet                                                                                                      | FIXED  | Devin/2026-11-26           | BL-014       |
+| B-077 | S4  | docs           | SETUP.md is stale in two spots: `pnpm etl pull` is listed under "Planned" although it is implemented (`commands/pull.ts`), and the badge section implies `profile-sync` writes `data/public/profiles/` without the required `--publish` flag                           | FIXED  | Devin/2026-11-26           | BL-026       |
+| B-076 | S2  | etl            | `publish-public` packed patch files the manifest does not cover (`champions.bootstrap.json`/`champions.derived.json`), so `verifyArchive` rejected every release archive                                                                                               | FIXED  | Devin/2026-11-26           | #149         |
+| B-075 | S4  | desktop        | `loadPickData` zod-validates only the files `RecommendData` needs; every other manifest file is `JSON.parse`d without a schema check                                                                                                                                   | FIXED  | review/2026-11-25          | BL-009       |
+| B-074 | S3  | desktop        | Pick screen "Blind pick" switch could never change recommendations: engine ORs `blindPick` with unknown lane roles, so the flag is unobservable                                                                                                                        | FIXED  | review/2026-11-25          | BL-009       |
+| B-073 | S2  | desktop        | Aggregate download-at-launch failed with `TypeError: Failed to fetch`: GitHub release assets send no CORS headers, so the webview `fetch` is blocked                                                                                                                   | FIXED  | Devin/2026-11-21           | BL-010b      |
+| B-072 | S3  | etl            | Riot API error redaction kept an 8-character PUUID prefix in public workflow logs (D-078 point 9)                                                                                                                                                                      | FIXED  | review/2026-11-17          | –            |
+| B-071 | S1  | etl            | Scheduled ETL refresh never saves progress: the unbudgeted `matches --refresh` step hits the 360-minute timeout and the B-070 guard refuses the snapshot                                                                                                               | FIXED  | Devin/2026-11-17           | –            |
+| B-067 | S4  | etl            | `check-key` prints `undefined` for the league name                                                                                                                                                                                                                     | FIXED  | Devin/2026-11-12           | –            |
+| B-068 | S4  | docs           | "512 MiB release-asset cap" was a self-imposed 25% headroom rule, not a GitHub limit (real cap: 2 GiB/file)                                                                                                                                                            | FIXED  | external review/2026-11-12 | –            |
+| B-069 | S2  | etl            | `profile-sync` marked every match `invalid`: Riot renamed `spell1Id`/`spell2Id` to `summoner1Id`/`summoner2Id` in newer game versions; `extractProfileGame` required the old names                                                                                     | FIXED  | Devin/2026-11-13           | –            |
+| B-070 | S1  | etl            | Corrupt `DraftOrb.sqlite.gz` published by a timeout-cancelled run broke every ETL refresh (`integrity_check` errors)                                                                                                                                                   | FIXED  | Devin/2026-11-15           | –            |
 
 ## Duplicate bug IDs (not renumbered)
 
@@ -55,7 +139,771 @@ Review notes that predate the bug log live in [Review history](#review-history) 
 - Fix (commit/ticket):
 ```
 
+## Open (details)
+
+### B-157 — report_metrics spike command ships in production builds — OPEN
+
+- Severity / Area: S4 / desktop (`src-tauri/src/main.rs` `report_metrics`; `ui/src/metrics.ts`, `ui/src/main.tsx` call it on every launch; `apps/desktop/scripts/bench.ts` reads the file)
+- Steps to reproduce: launch the installed app; `%TEMP%/draftorb-spike-metrics.json` is (re)written with a frontend-supplied string.
+- Expected / Actual: expected spike-only instrumentation to stay out of the shipped program; actual it runs on every launch.
+- Environment: code reading (Rust review F-11).
+- Suspected cause: the command exists for the BL-002 benchmark, which measures the release binary, so it cannot simply be limited to debug builds.
+- Fix (commit/ticket): none in this batch, by the finding's own recommendation (record only). Any fix changes the benchmark workflow and needs an owner decision (for example an opt-in environment variable read by both the command and `bench.ts`).
+
+### B-125 — Live Client Data reader uses plain HTTP; Riot documents HTTPS — OPEN
+
+- Severity / Area: S3 / desktop (`apps/desktop/src-tauri/src/live_client.rs` `DEFAULT_BASE_URL`, `http_client`; D-147 item 1; SPECS §9 item 2; review finding F-12)
+- Steps to reproduce: enable `liveClientEnabled`, start a real game, poll `lcd_game_state_snapshot`.
+- Expected / Actual: expected in-game payloads; suspected actual: if the game client answers only over TLS, every request fails with `unavailable`/`request-failed` for the whole game.
+- Environment: not reproduced; needs Windows and a running game. The four `live_client` unit tests use a plain-HTTP stub and cannot detect it.
+- Evidence: `live_client.rs` (plain HTTP by design, D-147 item 1, "real-game validation pending"); Riot's developer documentation lists `https://127.0.0.1:2999/liveclientdata/...` with a self-signed certificate; SPECS §9 item 2 says `https://`; `scripts/live-client-probe.ts` tries HTTPS then HTTP and records which answered, but no result is in the repository.
+- Planned fix: PROPOSED D-150 (amends D-147 item 1) lists the two candidate implementations; nothing changes in code until the owner reports the probe result.
+- Fix (commit/ticket): none yet. Owner request: run `pnpm exec tsx scripts/live-client-probe.ts` during a real game and report which protocol the Live Client endpoints answered on; do not commit or paste the dump.
+
+### B-098 — Lockfile process probe may mis-decode a non-ASCII install path — OPEN
+
+- Severity / Area: S3 / desktop (`apps/desktop/src-tauri/src/lcu.rs` `lockfile_from_process` / `lockfile_next_to_exe`; review finding F-02, defect 3)
+- Steps to reproduce (suspected): install League of Legends under a path containing a non-ASCII character, start the client, open the pick screen with LCU reading on.
+- Expected / Actual: expected the lockfile to be found next to the client executable; suspected actual: the probe output is decoded with `String::from_utf8_lossy` while Windows PowerShell 5.1 writes redirected output in the console OEM code page, the decoded path is wrong, `is_file()` fails and discovery fails on every probe.
+- Environment: not reproduced; needs Windows with both `powershell` and `pwsh`.
+- Suspected cause: output encoding of the PowerShell child process.
+- Candidate fix (not implemented by owner decision of 2026-11-30, because it can only be confirmed on Windows): prefix the probe script with `[Console]::OutputEncoding = [System.Text.Encoding]::UTF8;` and check the result under `CREATE_NO_WINDOW` with both PowerShell editions.
+- Fix (commit/ticket): none yet.
+
+### B-095 — No CI job runs the Rust unit tests of the desktop shell — OPEN
+
+- Severity / Area: S3 / desktop (CI, review finding F-03; the workflow edit was approved by the owner on 2026-11-30)
+- Steps to reproduce: search the workflows for `cargo`: no step runs `cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml`.
+- Expected / Actual: expected the existing Rust tests (file-name allowlist, cache-path traversal checks, repo-folder rules, kill-switch defaults) to run in CI on Windows, the only supported platform; actual they run only when someone runs them by hand.
+- Environment: `cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml` passes 30/30 locally on macOS 26 arm64 (rustc 1.100.0); never run on Windows.
+- Why not fixed here: the planned edit adds a step to the `windows` job of `.github/workflows/ci.yml`, after `pnpm check` and next to the Tauri spike build. That job does not exist in this checkout: the import commit `4db978f` ("init from zip") changed no file under `.github/`, so `ci.yml` is still the BL-008 version (a `test` matrix on ubuntu and windows running `pnpm test`, no `pnpm check` on Windows, no Tauri build) and `release.yml` is missing, while `docs/PROGRESS.md` (BL-002 entry) and D-130 describe both. Editing the stale file would not reach the owner's real workflow.
+- Planned fix (for the owner's up-to-date `ci.yml`): in the `windows` job, after `pnpm check`, add a step `name: Desktop shell Rust tests`, `run: cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml`, `if: ${{ !cancelled() }}`; document the command in `docs/TESTING.md` (Layers) and `docs/SETUP.md` (Desktop app (dev)). Do not add Rust to `pnpm check` or to the Ubuntu jobs. A failing pre-existing Rust test on the first Windows run is its own bug.
+- Fix (commit/ticket): none yet.
+
+### B-092 — Baseline `pnpm format:check` fails on the committed review handoff files — OPEN
+
+- Severity / Area: S3 / docs
+- Steps to reproduce: on the snapshot commit `4db978f` ("init from zip"), run `pnpm check` (or `pnpm format:check`).
+- Expected / Actual: expected a green format check; actual Prettier warns on `fable-instructions/draftorb-opus-start-here.md`, `fable-instructions/draftorb-rust-review-handoff.md` and `fable-instructions/draftorb-typescript-review-handoff.md`, so `pnpm check` exits 1 before `pnpm test` runs. `pnpm typecheck`, `pnpm lint` and `pnpm test` (198 files, 2085 tests) are green on their own.
+- Environment: macOS 26 (arm64), Node 26.12.1, pnpm 12.15.0.
+- Suspected cause: the review handoff files were committed with the snapshot. The Rust handoff states they are not meant to be committed.
+- Fix (commit/ticket): not fixed in the 2026-11-30 review batch (the files are the batch's instructions and are not edited). The owner removes `fable-instructions/` (or formats it) before pushing. Until then the batch gate is "no new failure compared with the baseline": typecheck, lint and tests green, and Prettier warns on these three files only.
+
 ## Fixed
+
+### B-175 — Unreadable settings or pool file was replaced by the next save — FIXED
+
+- Severity / Area: S3 / desktop (`settings.ts` `loadSettings`/`saveSettings`, `pool/pool-store.ts` `loadPool`/`savePool`)
+- Steps to reproduce: the settings or pool file is locked when the app starts (antivirus, sync client), then change a setting or save the pool.
+- Expected / Actual: expected the intact file to survive; actual defaults (or an empty pool) were written over it, dropping `repoFolder` and `lcuEnabled: false` (which re-enables League client reading).
+- Environment: unit tests (macOS, Node 26); reachable since Rust F-01 (B-096) made the shell report read errors.
+- Suspected cause: the `catch` branches returned the same result as corrupt content and nothing remembered the failed read.
+- Fix (commit/ticket): a failed read returns defaults with `unreadable: true` and new notices `settingsUnreadable` / `poolUnreadable`; while the flag is set, `saveSettings` / `savePool` reject with `settingsUnreadableSaveBlocked` / `poolUnreadableSaveBlocked` without calling `save_app_file`; the next successful read clears it. The rejection surfaces through the existing save-failure messages (B-143, the pool editor). Final-review fix: only the pick screen's own `loadPool()` sets or clears the pool guard (App's sync-status read is `loadPool({ probe: true })`), so a later successful probe can no longer unblock a save of the empty fallback pool; and the shell tags a non-UTF-8 file with `invalid content: ` (`app_files.rs` `INVALID_CONTENT_PREFIX`), which both loaders treat as corrupt content (reset, saves allowed) instead of an unreadable file that would block saves forever. D-155 PROPOSED. Regression tests: `settings-store.test.ts` and `pool/pool-store.test.ts` "unreadable … (B-175)"; `pool-store.test.ts` "a probe read never lifts the guard set by the editor read" and "treats undecodable content as corrupt"; `settings-store.test.ts` "undecodable settings file"; Rust `load_fails_for_non_utf8_content` checks the prefix.
+
+### B-174 — Dead logWarnings option in the Riot client — FIXED
+
+- Severity / Area: S4 / etl (`riot/client.ts`, `riot/client-options.ts`, `commands/rekey.ts`)
+- Steps to reproduce: n/a (dead option).
+- Expected / Actual: expected every option to have an effect; actual `logWarnings` was assigned in the constructor and never used, so `rekey`'s `{ logWarnings: false }` did nothing.
+- Environment: code reading; typecheck.
+- Suspected cause: leftover from an earlier logging design.
+- Fix (commit/ticket): option, field and the two call-site arguments removed. No behaviour change, so no failing test is possible; the typecheck now rejects the option.
+
+### B-173 — Match-id redaction missed 9-digit ids — FIXED
+
+- Severity / Area: S3 / etl (`riot/types.ts` `redactMatchIds`)
+- Steps to reproduce: a Riot error on `/lol/match/v5/matches/OC1_612345678`.
+- Expected / Actual: expected the id redacted in the error message, URL and body (D-078 point 9); actual left as is.
+- Environment: unit test (macOS, Node 26).
+- Suspected cause: quantifier `{10,}` sized for EUW ids.
+- Fix (commit/ticket): the quantifier is `{8,}`. Regression test: `riot/client.test.ts` "redacts 9-digit match ids such as OC1_612345678 (B-173)".
+
+### B-172 — classify-items: non-strict flags and unvalidated version — FIXED
+
+- Severity / Area: S4 / etl (`commands/classify-items.ts` `runClassifyItems`)
+- Steps to reproduce: `pnpm etl classify-items --chek`, or `pnpm etl classify-items latest`.
+- Expected / Actual: expected a usage error; actual `--chek` silently regenerated `item-classes.generated.json`, and `latest` reached Data Dragon as a version.
+- Environment: unit tests with fetch stubbed (macOS, Node 26).
+- Suspected cause: `args.includes('--check')` and the first non-flag argument, without `parseArgs` or `parseVersion`.
+- Fix (commit/ticket): strict `parseArgs` with a `check` boolean, at most one positional, validated by `parseVersion` (`commands/shared.ts`); errors are `UsageError` with the usage line. Regression tests: new `commands/classify-items.test.ts`.
+
+### B-171 — publish: predictable temp dir, lenient --keep, no privacy check before DB upload — FIXED
+
+- Severity / Area: S3 / etl (`commands/publish.ts` `parsePublishArgs`, `runPublish`)
+- Steps to reproduce: `pnpm etl publish --db --repo=<public repo>`; or `--keep=8x`.
+- Expected / Actual: expected a refusal before any upload to a non-private repo (D-078, D-122), an unpredictable temp path and a usage error for `8x`; actual the backup was written under `draftorb-publish-<Date.now()>` in the shared temp dir, `parseInt` accepted `8x`, and only `check-state-private` (a separate command) checked visibility.
+- Environment: unit tests with `gh` mocked (macOS, Node 26).
+- Suspected cause: the command predates the privacy check and `pull.ts`'s `mkdtempSync` pattern.
+- Fix (commit/ticket): `mkdtempSync(join(tmpdir(), 'draftorb-publish-'))`; `--keep` must match `/^\d+$/` (0 stays valid); with `--db`, `assertPrivate(repo, fetchRepoVisibility(repo))` runs before any work or `gh release create`. Regression tests: new `commands/publish.test.ts` ("rejects a non-numeric --keep such as 8x", "refuses to upload the database to a repository that is not private"). The temp-dir change has no unit test (it would need a filesystem mock).
+
+### B-170 — matches --dry-run printed puuids — FIXED
+
+- Severity / Area: S3 / etl (`commands/matches.ts` `runMatches` dry-run preview)
+- Steps to reproduce: `pnpm etl matches euw1 --dry-run`.
+- Expected / Actual: expected no puuid in output (D-078 point 9: no player identifiers in logs); actual one puuid per selected player, which would land in a public workflow log if the preview ran there.
+- Environment: unit test (macOS, Node 26).
+- Suspected cause: the preview line included `player.puuid`.
+- Fix (commit/ticket): the preview prints the 1-based index, pool/rank reason, `rank_score` and done/pending only. Regression test: `commands/matches.test.ts` dry-run test asserts no puuid and identifies rows by `rank_score`.
+
+### B-169 — matches counted unreached players as processed — FIXED
+
+- Severity / Area: S4 / etl (`matches.ts` `ingestMatches`)
+- Steps to reproduce: `pnpm etl matches euw1 --time-budget <small>` that stops before the last player.
+- Expected / Actual: expected the summary to count only players reached; actual `players.length - playersSkipped`, so every unreached player counted as processed.
+- Environment: unit test (macOS, Node 26).
+- Suspected cause: the count was derived from the selection, not from the results.
+- Fix (commit/ticket): `playersProcessed = playerResults.length - playersSkipped` (reached and not skipped; `playerResults` also holds skipped players), used by the log line and the result. Regression test: `matches.test.ts` "stops at the time budget before starting another player" now expects 0 processed.
+
+### B-168 — Stat-shard order differed between the rune and profile exports — FIXED
+
+- Severity / Area: S4 / etl (`export/runes.ts` `parseRunePage`, `profile-export.ts`), shared schema docs
+- Steps to reproduce: export the same rune page through `pnpm etl export` and `pnpm etl profile-sync`.
+- Expected / Actual: expected one array; actual `[offense, defense, flex]` vs `[defense, flex, offense]`, so pages could not be compared across sources and no consumer could tell which shard is which.
+- Environment: unit tests (macOS, Node 26).
+- Suspected cause: no documented order.
+- Fix (commit/ticket): both exporters write `[offense, flex, defense]` (in-game row order); JSDoc on the three shared schema fields, a `docs/DATA_MODEL.md` note and decision D-154. No engine change. Exported bytes change: re-export and re-run profile-sync. Regression tests: `export/runes.test.ts` "exports stat shards in offense, flex, defense order (B-168)"; `profile-export.test.ts` expectation updated to the new order.
+
+### B-167 — UI text outside the strings module — FIXED
+
+- Severity / Area: S4 / desktop (`components/Nav.tsx`, `screens/PickScreen.tsx`, `screens/SetupScreen.tsx`, `components/RecommendationCard.tsx`)
+- Steps to reproduce: open the rank selector on the pick or setup screen.
+- Expected / Actual: expected display names from `strings.ts` (CONVENTIONS); actual raw codes ("GRANDMASTER"), a hard-coded `aria-label="Screens"` and a literal "pp".
+- Environment: unit tests (macOS, Node 26).
+- Suspected cause: text written inline.
+- Fix (commit/ticket): `strings.navLabel`, `strings.rankNames` (typed `satisfies Record<Rank, string>`; option values stay enum codes) and `strings.deltaPp(sign, value)`. Rank options now read Iron … Challenger. Regression tests: new `strings.test.ts` (rank names cover `rankSchema.options`, deltaPp format) and `AppShell.test.ts` "labels the nav from the strings module (B-167)".
+
+### B-166 — Reason badges ignored reason.type — FIXED
+
+- Severity / Area: S4 / desktop (`components/RecommendationCard.tsx`, `strings.ts`)
+- Steps to reproduce: matchup layers on (D-133); an ally synergy reason with a negative level, or an enemy counter reason with a positive level.
+- Expected / Actual: expected wording by reason type; actual "counter vs <ally>" / "synergy vs <enemy>", lane reasons named only `with[0]` (an ally for lane-full), and the warning showed "(MID)".
+- Environment: static-render unit tests (macOS, Node 26); scores unaffected.
+- Suspected cause: ported unchanged from the frozen web card.
+- Fix (commit/ticket): badge noun by `reason.type` (synergy with / matchup vs / lane / comp / blind), tooltip "favourable L<n>" / "unfavourable L<n>" / "neutral", warning role through `roleSchema` + `strings.roleNames`. Class B decision D-153 records the new wording for the owner; SPECS §5 sentence added. `apps/web` untouched. Regression tests: new `components/recommendation-card.test.ts`.
+
+### B-165 — parseTar dropped a 155-byte ustar prefix — FIXED
+
+- Severity / Area: S4 / desktop (`data/aggregates.ts` `parseTar`)
+- Steps to reproduce: an archive entry whose ustar prefix fills all 155 bytes (the ETL writer `tar-create.ts` allows it).
+- Expected / Actual: expected the full name; actual the prefix was dropped (`indexOf(0)` returned -1) and `verifyArchive` rejected the archive as missing the file.
+- Environment: unit test (macOS, Node 26); unreachable with today's short archive paths.
+- Suspected cause: the prefix was applied only when a NUL was found, unlike the name field.
+- Fix (commit/ticket): a missing NUL means a full-length prefix. Regression test: `data/aggregates.test.ts` "reads an entry whose ustar prefix is exactly 155 bytes (B-165)" (the test `tarEntry` helper now writes the prefix field for names over 100 bytes).
+
+### B-164 — In-flight poll delivered after stop() or after the kill switch flipped — FIXED
+
+- Severity / Area: S4 / desktop (`lcu/lcu-poller.ts`, `live-client/live-client-poller.ts` `pollOnce`, `stop`)
+- Steps to reproduce: turn the LCU kill switch off (or unmount the pick screen) while a poll is awaiting (up to the 8 s cap).
+- Expected / Actual: expected nothing more merged after the switch-off; actual one more snapshot reached `onState` and could be merged into the draft before the next tick reported `disabled`.
+- Environment: unit tests (macOS, Node 26).
+- Suspected cause: `isEnabled()` was read only before the poll and `stop()` only cleared the timer.
+- Fix (commit/ticket): a generation counter advanced by `stop()` (and by `start()` for the Live Client poller, shared with B-144) is captured before the await; afterwards a stale result is returned without `onState`, and a result arriving after the flag turned off emits `disabled`. `pollOnce` without `start()` still emits. Regression tests: "drops a pending result when the kill switch turns off (B-164)" and "does not deliver a pending result after stop() (B-164)" in both poller test files.
+
+### B-163 — Out-of-range profile syncedAt crashed the app at render — FIXED
+
+- Severity / Area: S4 / desktop (`profile/profile-export.ts` `syncedDate`; called by `describeProfileLoad` and `RecordBadge` during render)
+- Steps to reproduce: a profile export with `syncedAt` above 8.64e12 (for example microseconds) while a repo folder is set.
+- Expected / Actual: expected a fallback label; actual `toISOString()` threw `RangeError: Invalid time value` and, with no error boundary, the window went blank on every launch.
+- Environment: unit test (macOS, Node 26); needs a faulty export.
+- Suspected cause: `profileExportSchema.syncedAt` has no upper bound and `syncedDate` was not total.
+- Fix (commit/ticket): `syncedDate` returns the new string `profileSyncedUnknown` ("unknown date") when the date is invalid or past year 9999. The shared schema is not tightened (the ETL uses it). Regression test: `profile/profile-export.test.ts` "returns a fallback instead of throwing for an out-of-range syncedAt (B-163)".
+
+### B-162 — Table schemas accepted wins_w > games_w; score could exceed 1 — FIXED
+
+- Severity / Area: S4 / shared schemas (`schemas/tables.ts`, `schemas/reasons.ts`)
+- Steps to reproduce: a corrupt export with baseline row `[7,"DIAMOND",70,50,50,50]`.
+- Expected / Actual: expected the file to be rejected; actual it validated and, with matchup layers off (the desktop default), the champion ranked first with score 1.14 ("114 %").
+- Environment: unit tests (macOS, Node 26); needs a corrupt export (the ETL is the only producer).
+- Suspected cause: each weight was validated alone; `recommendationSchema.score` was unbounded.
+- Fix (commit/ticket): the baseline, ally-pair, enemy-pair, lane-vs and lane-full tuples refine `wins_w <= games_w + 1e-6`; `recommendationSchema.score` is bounded to [0, 1]. No `n_eff <= games` check (golden rows violate it by design) and no engine clamp (D-133 needs the layers-off score to equal the baseline). The desktop loader parses with these schemas, so a corrupt file is rejected whole. Two plain schema fixtures in `shared/test/index.test.ts` used score 12.5 and now use 0.625. Regression tests: `shared/test/recommend-data.test.ts` "weighted wins never exceed weighted games (B-162)"; `engine/test/recommend-ranking.test.ts` seeded property `0 <= score <= 1` with matchup layers on and off.
+
+### B-161 — Engine thresholds hard-coded in logic; BASELINE_PRIOR_WINRATE unused — FIXED
+
+- Severity / Area: S4 / engine maintainability (`levels.ts`, `config.ts`, `recommend.ts`, `context-chain.ts`, `personalize.ts`, `items/context.ts`, `items/config.ts`)
+- Steps to reproduce: n/a (no wrong output); tuning one of two duplicated numbers would desynchronise the level badge and the hard-counter warning.
+- Expected / Actual: CONVENTIONS: config numbers live in `config.ts`, no magic numbers in logic; actual literals 1.0/2.5/4.5, three 0.5 priors and 0.34/1.5 in logic.
+- Environment: unit tests (macOS, Node 26).
+- Suspected cause: numbers added inline over time.
+- Fix (commit/ticket): `LEVEL_THRESHOLDS_PP` and `GLOBAL_PRIOR` in `config.ts`; `hardCounterDeltaPp = -LEVEL_THRESHOLDS_PP.l3`; `BASELINE_PRIOR_WINRATE` used by `baselinePrior` and `recommend.ts`; `context-chain.ts` (the single GLOBAL_PRIOR left after B-118) and the personalization neutral prior use `GLOBAL_PRIOR`; `ItemsConfig.fedMinShare` (0.34) and `fedEqualShareMult` (1.5). Every value identical; goldens unchanged; `items/analytic.ts` weights left for later as the finding says. Tests: `config.test.ts` "named thresholds and priors (B-161)"; existing `levels.test.ts` boundaries pass unchanged.
+
+### B-160 — Engine tie-breaks depended on the host locale; purity lint gaps — FIXED
+
+- Severity / Area: S4 / engine (`runes.ts`, `summoners.ts`, `starters.ts`, `profile-setup.ts`), lint (`eslint.config.mjs`)
+- Steps to reproduce: run rune/summoner/starter/profile setup ranking with an exact tie on a `th`, `cs` or `sk` locale.
+- Expected / Actual: expected the same order on every machine; actual ten "deterministic" tie-breaks followed the runtime's default collation (under `th`, `"1:14"` vs `"11:4"` compare equal).
+- Environment: unit and lint-regression tests (macOS, Node 26); no difference for `fr` or `en`.
+- Suspected cause: `localeCompare` without a fixed collation; the lint blocks did not restrict it, and the shared block restricted imports only.
+- Fix (commit/ticket): new `packages/engine/src/compare.ts` `compareCodeUnits` (UTF-16 code-unit order) at all ten call sites; engine lint rejects `localeCompare` and `toLocale*` calls; the shared block gets the engine's `Date.now` / `Math.random` / argument-less `Date` rules (test files exempt, as in the engine). Exact-tie order can differ from the previous ICU order; goldens are unaffected. Regression tests: `packages/engine/test/compare.test.ts`, `packages/engine/test/lint-regression.test.ts` (localeCompare/toLocaleString), new `packages/shared/test/lint-regression.test.ts` (Math.random, Date.now).
+
+### B-159 — Omitted blendMode selected the legacy blend — FIXED
+
+- Severity / Area: S4 / engine (`personalize.ts` `personalize`)
+- Steps to reproduce: call `personalize` with a hand-built config that omits `blendMode`.
+- Expected / Actual: expected the D-089 default `'logit'`; actual `config.blendMode === 'logit'` was false, so the rankNorm blend ran.
+- Environment: unit test (macOS, Node 26); no current caller affected (only `DEFAULT_PERSONALIZE_CONFIG` is used).
+- Suspected cause: the field is optional but was compared without a default, unlike its sibling optionals.
+- Fix (commit/ticket): `const blendMode = config.blendMode ?? 'logit'` resolved once and used at both sites. No constant changes. Regression test: `personalize.test.ts` "applies the logit default when blendMode is omitted (B-159)".
+
+### B-158 — Reason level used the raw delta, the display and warning the rounded one — FIXED
+
+- Severity / Area: S4 / engine (`recommend-reasons.ts` `buildReasons`)
+- Steps to reproduce: a counter pair with raw delta -4.497 pp and n 500 (matchup layers enabled).
+- Expected / Actual: expected one value everywhere; actual shown -4.50 pp, level -2 (L2) and a hard-counter warning (which uses the rounded value).
+- Environment: unit test (macOS, Node 26); only reachable with matchup layers enabled.
+- Suspected cause: `levelFromConfig` and `mapDeltaPpToLevel` received the unrounded delta.
+- Fix (commit/ticket): levels for pair, lane, comp and blind reasons use `roundDeltaPp(deltaPp)`; thresholds and `mapDeltaPpToLevel` unchanged; golden suite passes unedited. Class B decision D-152 and a SPECS §5 clarification. Regression test: `recommend-reasons.test.ts` "computes levels from the displayed (rounded) delta (B-158)".
+
+### B-156 — Rust profile_file/repo_pool tests left temp directories behind — FIXED
+
+- Severity / Area: S4 / desktop Rust tests (`src-tauri/src/profile_file.rs`, `src-tauri/src/repo_pool.rs`)
+- Steps to reproduce: `cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml`, then list `draftorb-profile-*` / `draftorb-repopool-*` in the temp directory.
+- Expected / Actual: expected no leftovers (the `app_files` and `data_cache` tests clean up); actual 11 directories left per run (measured on macOS).
+- Environment: macOS, `cargo test`.
+- Suspected cause: the tests never removed their directories.
+- Fix (commit/ticket): every test removes its directory at the end, as the `app_files` tests do (F-10 temp-dir half; the user-agent half rode with F-05, B-123). Evidence: 0 leftovers after a run, 11 before.
+
+### B-155 — Malformed gameflow-phase body reported as a healthy idle state — FIXED
+
+- Severity / Area: S4 / desktop Rust (`src-tauri/src/lcu.rs` `lcu_champ_select_snapshot`)
+- Steps to reproduce: the LCU answers the gameflow-phase GET with invalid JSON or a non-string JSON value.
+- Expected / Actual: expected `unavailable`, like the session branch's `bad-session-json`; actual `{"state":"ok","phase":"","session":null}`, shown as "waiting".
+- Environment: Rust unit test (macOS); cosmetic and unlikely.
+- Suspected cause: `unwrap_or(Value::Null)` then `as_str().unwrap_or_default()`.
+- Fix (commit/ticket): new `parse_phase(body) -> Option<String>` accepts only a JSON string; otherwise the command returns `unavailable("bad-phase-json")` (`reason` is a free string: contract unchanged). Class B (approved through the full-scope decision). Regression test: `lcu.rs` `parse_phase_accepts_only_a_json_string`.
+
+### B-154 — Pick-screen orchestration was untestable and duplicated (refactor R4) — FIXED
+
+- Severity / Area: S4 / desktop maintainability (`screens/PickScreen.tsx`, `screens/SetupScreen.tsx`, `components/DraftSlot.tsx`)
+- Steps to reproduce: n/a (structure). `PickScreen.tsx` was 747 lines with business logic in the component (CONVENTIONS), the pick-data and catalog loaders were repeated in `SetupScreen` with different semantics, the "new champion clears the role" rule existed twice, and the engine result was copied from an effect into five states (one committed render paired a new reset key with old lists).
+- Expected / Actual: expected pure, tested transitions and one loader; actual none of it was reachable without a DOM.
+- Environment: unit tests (macOS, Node 26); no DOM test environment for the hook.
+- Suspected cause: features accreted in the screen component.
+- Fix (commit/ticket): refactor R4 (class B, approved through the full-scope decision): `pick/use-pick-data.ts` `usePickData(role | null, dataReadyNonce)` (role-tagged data, catalog, icon version, `status` loading/noCache/error/ready) used by both screens; `pick/run-recommend.ts` `runRecommend` (pure, wraps the try/catch) used through `useMemo`; `pick/draft-entry.ts` `assignChampion`, `pickPatch`, `rolePatch` used by `applyEntryPick`, `applyEntryRole` and `DraftSlot.handleChampion`. The matchup-config load stays in `PickScreen`, reset to null for every new dataset (D-133). No visual change, no engine/shared/`apps/web` change, LCU merge untouched. Setup now keeps the current role's data on a reload like the pick screen. Tests: `pick/draft-entry.test.ts` transitions, `pick/run-recommend.test.ts`. Work-item id: a bug id, because a backlog id needs an owner-created GitHub issue.
+
+### B-153 — "Use <role>" did nothing for a role disabled by the coverage verdict — FIXED
+
+- Severity / Area: S3 / desktop (`components/LcuStatusBar.tsx`, `screens/PickScreen.tsx`, `components/AppShell.tsx`)
+- Steps to reproduce: the coverage verdict (D-126) disables a role, the client assigns it, click "Use <role>".
+- Expected / Actual: expected the button only for a selectable role, otherwise an explanation; actual `App.role` silently changed, `activeRole` fell back to the previous role, the hint and button stayed and nothing visible happened.
+- Environment: static-render unit test (macOS, Node 26).
+- Suspected cause: `LcuStatusBar` never received `enabledRoles`; the button called `setRole` without an eligibility check.
+- Fix (commit/ticket): `AppShell` passes `enabledRoles` to `PickScreen` (new optional prop); `PickScreen` computes `roleAvailability(enabledRoles)[detectedRole].enabled` (the `RoleSelector` rule) into the new `LcuStatusBar` prop `roleSelectable` (default true); when false the bar shows "Detected role: <role>" plus `strings.roleNeedsData` and no button. Refines D-146 item 6 without a new decision; one sentence added to the BL-041b paragraph of SPECS. Regression test: `components/lcu-status-bar.test.ts`.
+
+### B-152 — Slot with an id missing from the catalog looked empty and could not be cleared — FIXED
+
+- Severity / Area: S3 / desktop (`components/ChampionPicker.tsx`)
+- Steps to reproduce: the cached `champions.json` is older than the live patch (new champion, or the offline stale cache) and the client auto-fills that champion into a slot.
+- Expected / Actual: expected "Champion <id>" and a Clear option; actual the "Search champion…" placeholder with an auto badge and no Clear, while the id still fed `draftInput` and the blocked ids.
+- Environment: static-render unit test (macOS, Node 26); trigger needs an id absent from the cache.
+- Suspected cause: label and Clear option both came from `champions.find(...)`.
+- Fix (commit/ticket): `hasValue = value !== null` drives the Clear entry and the option indices; the label falls back to `strings.championFallback(value)` like other consumers; new exported pure `pickerOptions(hasValue, filtered)`. The portrait stays conditional on a catalog entry; `lcu-autofill.ts` unchanged. Regression tests: `components/champion-picker.test.ts` fallback label and `pickerOptions` cases.
+
+### B-151 — ChampionPicker did not keep the highlighted option visible — FIXED
+
+- Severity / Area: S3 / desktop (`components/ChampionPicker.tsx`; used by draft slots, the pool editor and Setup)
+- Steps to reproduce: open the picker and press ArrowDown past the visible options, or ArrowUp once to wrap.
+- Expected / Actual: expected the highlighted option to stay visible; actual it left the `max-h-60` box (focus stays on the search input, only `aria-activedescendant` moves). Breaks the CONVENTIONS rule "keep champion pickers keyboard accessible".
+- Environment: code reading. No automated regression test is possible: the behaviour depends on layout and `scrollIntoView`, `renderToStaticMarkup` renders the picker closed and the repository has no DOM test environment (adding one is a new dependency needing a decision). The "every bug fix adds a regression test" rule cannot be met here.
+- Suspected cause: the `DraftEntryBar` scroll effect was never ported to the picker.
+- Fix (commit/ticket): `listboxRef` on the listbox and the same `[open, active]` effect calling `scrollIntoView({ block: 'nearest' })`; the search input gets `sticky top-0` so it stays visible while the list scrolls (small visual change for the owner to check). Not verified: ArrowDown past the visible options and ArrowUp wrap in a draft slot, the pool editor and Setup.
+
+### B-150 — No cache on first launch was shown as a red failure — FIXED
+
+- Severity / Area: S3 / desktop (`screens/PickScreen.tsx` load effect and status branch, `screens/SetupScreen.tsx`)
+- Steps to reproduce: first launch with no cache; open the pick screen while the launch download runs.
+- Expected / Actual: expected a neutral downloading message; actual red "Failed to load data: No aggregate data cached yet …" until the download finished.
+- Environment: unit test of the extracted view helper (macOS, Node 26); no DOM test environment.
+- Suspected cause: `loadPickData` returning null was stored in `loadError` and rendered through `strings.loadFailed`.
+- Fix (commit/ticket): new `pick/pick-load-view.ts` `pickLoadView` (precedence: no eligible role, error, no cache, ready/loading); no cache is `downloading` while `dataReadyNonce === 0` and the neutral `pickNoData` afterwards. `PickScreen` keeps a separate `noCache` state; `SetupScreen` uses the same helper. New string `dataDownloading` ("Downloading champion data…"). Regression test: `pick/pick-load-view.test.ts`.
+
+### B-149 — Duplicate React keys for expert rune pages — FIXED
+
+- Severity / Area: S4 / desktop (`components/SetupRunePages.tsx` page list key)
+- Steps to reproduce: "Top players" setup for a champion whose top pages share keystone and trees.
+- Expected / Actual: expected unique keys; actual React's duplicate-key warning (and possible card reuse).
+- Environment: unit test of the key helper (macOS, Node 26).
+- Suspected cause: the engine identifies a page by styles, keystone, `selectedPerkIds` and `statShardIds`; the UI key used only the first three.
+- Fix (commit/ticket): new `runePageReactKey(page)` in `setup/format.ts` joins styles, keystone, `perkIds` and `statShardIds` in engine order (unsorted). Showing stat shards on the card stays out of scope. No engine change. Regression test: `setup/format.test.ts` "rune page key separates pages that share keystone and styles".
+
+### B-148 — Holding Backspace on the ban target deleted the ban list — FIXED
+
+- Severity / Area: S3 / desktop (`components/DraftEntryBar.tsx` `handleKeyDown`, `pick/draft-entry.ts`)
+- Steps to reproduce: on the ban target type "yas" and hold Backspace.
+- Expected / Actual: expected the query to clear and at most one ban per key press; actual every auto-repeat removed a ban (ten in a fraction of a second), and `markLcuBanRemoved` kept client bans removed until New game.
+- Environment: logic read; unit test of the extracted predicate (macOS, Node 26).
+- Suspected cause: no `event.repeat` guard on the Backspace branch.
+- Fix (commit/ticket): new `removesLastBanOnKey(key, repeat, query, activeIndex)` in `pick/draft-entry.ts`, used with `event.repeat`; a repeated Backspace falls through to the digit branch and does nothing. SPECS §BL-022 line now says one ban per key press, auto-repeat ignored. Regression test: `pick/draft-entry.test.ts` "removes the last ban only on a non-repeated Backspace".
+
+### B-147 — Escape in the pool editor's champion picker closed the whole editor — FIXED
+
+- Severity / Area: S3 / desktop (`components/ChampionPicker.tsx` keydown listener, `components/PoolEditor.tsx` `handleCancel`)
+- Steps to reproduce: in Edit pool, add champions, open the add-form champion picker, press Escape to dismiss the list.
+- Expected / Actual: expected only the list to close; actual the modal `<dialog>` also received its native `cancel` for the same key press, `handleCancel` closed the editor and the next open reset the working copy.
+- Environment: code path read; unit test of the extracted handler (macOS, Node 26). WebView2 dialog cancel behaviour not run.
+- Suspected cause: the picker's document `keydown` listener never called `preventDefault()`.
+- Fix (commit/ticket): exported `closePickerOnEscape(event, close)` cancels Escape and closes the list; the listener (only registered while the list is open) uses it, so Escape with a closed list still closes the editor. No dirty-check added to `PoolEditor`. Regression test: `components/champion-picker.test.ts`.
+
+### B-146 — Two PoolEditor instances lost unsaved edits on a pick-screen branch switch — FIXED
+
+- Severity / Area: S3 / desktop (`screens/PickScreen.tsx`, `components/PickRecommendations.tsx`)
+- Steps to reproduce: during "Loading…" or the no-cache message, open Edit pool, import JSON or tick roles, wait for the pick data to load.
+- Expected / Actual: expected the open editor to keep the working copy; actual the dialog re-opened from the stored pool and the textarea content was gone, without a message. The dropped-champions notice was duplicated in two states and lost the same way.
+- Environment: element-tree unit test (macOS, Node 26); no DOM test environment, so state preservation itself is not exercised.
+- Suspected cause: one editor in the status branch of `PickScreen`, another inside `PickRecommendations`; a branch change unmounted one and mounted the other.
+- Fix (commit/ticket): `PickScreen` owns the only `PoolEditor` and one `poolDropped` state; new hook-free `PickScreenFrame` renders every branch with the same root `<div>`, a keyed body fragment and the editor at a fixed child index. `PickRecommendations` no longer renders the editor and takes `poolDropped` as a prop. `PoolEditor` unchanged; no visual change. Regression tests: `pick-screen-frame.test.ts` (root type and editor index identical across branches), `pick-recommendations.test.ts` "does not render the pool editor" and "renders the dropped-champions notice from poolDropped".
+
+### B-145 — Rune icon URL used a versioned path that returns 403 — FIXED
+
+- Severity / Area: S3 / desktop (`data/runes.ts` `runeIconUrl`, `components/SetupRunePages.tsx` `RuneIcon`)
+- Steps to reproduce: open the setup screen with a rune page.
+- Expected / Actual: expected rune icons; actual initial-letter placeholders (the `onError` fallback hid the failure).
+- Environment: checked on 2026-11-30 over HTTPS from macOS: `https://ddragon.leagueoflegends.com/cdn/16.23.1/img/perk-images/Styles/Domination/Electrocute/Electrocute.png` and the `7200_Domination.png` tree icon return 403 `application/xml`; the same paths under `cdn/img/` return 200 `image/png`.
+- Suspected cause: rune icons are not documented by Riot; the code reused the versioned champion/item form.
+- Fix (commit/ticket): `runeIconUrl(icon)` builds `cdn/img/<icon>`; the version parameter and the `iconVersion` prop of `SetupRunePages` are removed (champion and item icons stay versioned; `apps/web` untouched, D-121). Regression tests: `data/runes.test.ts` "builds the unversioned CDN URL" (records the check) and `setup-rune-pages.test.ts` "renders rune icons from the unversioned CDN path (B-145)".
+
+### B-144 — Live Client poller forked two timer chains on restart during a poll — FIXED
+
+- Severity / Area: S4 / desktop (`live-client/live-client-poller.ts` `tick`, `start`, `stop`)
+- Steps to reproduce: `start(); stop(); start();` while the first poll is pending.
+- Expected / Actual: expected one poll per `intervalMs`; actual two chains (6 polls in 3 s at 1000 ms instead of 3).
+- Environment: fake-timer unit test (macOS, Node 26). No screen uses this poller yet (D-147).
+- Suspected cause: `tick` only checked `stopped`, which `start()` had cleared again when the first poll resumed.
+- Fix (commit/ticket): a generation counter advanced by `start()` and `stop()`; `tick(gen)` ends when its generation is stale. `pollOnce`, the busy result and the backoff are unchanged. Regression test: `live-client-poller.test.ts` "restart during an in-flight poll keeps a single chain (B-144)".
+
+### B-143 — Settings writes lost overlapping changes and hid write failures — FIXED
+
+- Severity / Area: S3 / desktop (`App.tsx` `saveFolder`, `changeLcuEnabled`, `changeTheme`; `settings.ts` `saveRepoFolder`; `SettingsScreen.tsx` `save`)
+- Steps to reproduce: click Save for the repo folder, untick the LCU box before `check_repo_folder` returns; or make `save_app_file` reject.
+- Expected / Actual: expected both changes stored and a visible message on a failed write; actual the folder write landed last without `lcuEnabled` (also dropped in memory), a failed folder write was an unhandled rejection, and failed LCU/theme writes were swallowed by `.catch(() => {})`.
+- Environment: unit tests (macOS, Node 26); no DOM test environment, App/SettingsScreen wiring checked by typecheck, lint and build only.
+- Suspected cause: each handler serialized the `settings` captured at render time and replaced state wholesale.
+- Fix (commit/ticket): refactor R3: `createSettingsStore` serializes updates on one promise chain starting from the latest stored value; a rejected change keeps the value and the queue continues. `saveRepoFolder` returns `{ settings: current, error: "Could not save the settings: <detail>" }` on a failed write (both paths). `App.tsx` routes the three handlers through the store and shows failures as the app notice (restoring the stored value after the optimistic theme change); `SettingsScreen.save` catches. New string `settingsSaveFailed`. Regression tests: `settings-store.test.ts` "overlapping updates keep both fields", "a rejected write keeps the stored value and the queue usable"; `repo-folder.test.ts` failed-write cases for set and clear.
+
+### B-142 — Personalize output types duplicated the shared schema types — FIXED
+
+- Severity / Area: S4 / engine (`personalize.ts`), shared (`schemas/personalized.ts`)
+- Steps to reproduce: change a field on one side only; it compiles and ships unvalidated.
+- Expected / Actual: expected one definition (CONVENTIONS: types live in `packages/shared`); actual two packages exported a type named `PersonalizedEntry`.
+- Environment: code reading; no wrong output today (fields matched).
+- Suspected cause: the engine interfaces predate the shared schema.
+- Fix (commit/ticket): the engine re-exports the shared `PersonalizedEntry` and aliases `PersonalizeResult` to the shared `PersonalizedResult` (names kept for the frozen `apps/web`, D-121). Guard tests: `packages/engine/test/personalize.test.ts` parses a sufficient-data, an insufficient-data and a `rankNorm` result with `personalizedResultSchema` (these passed before the change too: the types matched).
+
+### B-141 — pairMainEffectAdjust let the pool change score(c) — FIXED
+
+- Severity / Area: S3 / engine (`recommend.ts` `recommend`, `recommend-pool.ts` `buildCandidateSet`)
+- Steps to reproduce: `pairMainEffectAdjust: true`, one known enemy with pair rows, add an off-role champion with a pair row to the pool.
+- Expected / Actual: expected identical scores with and without the pool (D-024); actual every candidate's score and `deltaPp` moved.
+- Environment: seeded property test (macOS, Node 26). Latent: the flag is PROPOSED and off by default (D-088); only the backtest enables it, without a pool.
+- Suspected cause: `pairMainEffects` received `candidateSet.candidates`, which includes pool champions.
+- Fix (commit/ticket): `CandidateSet.roleCandidates` holds the roleProb-threshold set before pool ids are added; `recommend` averages main effects over it. D-088 Update names that set. No golden change (flag off in every golden). Regression test: `recommend-pool-contract.test.ts` seeded invariance property now runs with `pairMainEffectAdjust` false and true.
+
+### B-140 — recommendItems: false reason, avoidItems 0 returned everything, wrong docs — FIXED
+
+- Severity / Area: S4 / engine (`items/recommend.ts` `pickReasons`, avoid lists, JSDoc; `items/types.ts`)
+- Steps to reproduce: `recommendItems` with `avoidItems: 0`, or read the reasons of an `avoid` entry.
+- Expected / Actual: expected an empty avoid list and no positive claim for below-average items; actual `slice(-0)` returned all non-picked items and every data entry said "players who bought X in this context won more often".
+- Environment: unit tests (macOS, Node 26). Not reachable from the shipped app.
+- Suspected cause: the reason ignored the score; `slice(-0)` equals `slice(0)`.
+- Fix (commit/ticket): the reason is emitted only for `score > 0`; a shared `avoidList` returns `[]` when `avoidItems <= 0` (data and analytic paths); JSDoc and `ItemRecommendationResult.picks` now say top `topItems` picks (D-093). Regression tests: `packages/engine/test/items.test.ts` "returns no avoid entries when avoidItems is 0 (data and analytic)" and "never says won more often for avoid entries or negative-score picks".
+
+### B-139 — Merged-level item pickShare was a capped sum of shares — FIXED
+
+- Severity / Area: S3 / engine (`items/recommend.ts` `mergeContexts`, `items/types.ts`)
+- Steps to reproduce: three slot contexts differing only in state bucket with item shares 0.40, 0.50 and 0.45; the `profileTime` level merges them.
+- Expected / Actual: expected 18/40 = 0.45; actual `min(1, 1.35)` = 1, an invented number (golden rule 8), also used as the sort tie-breaker.
+- Environment: unit test (macOS, Node 26). Not reachable from the shipped app.
+- Suspected cause: each export `pickShare` is relative to its own context total; the engine added them.
+- Fix (commit/ticket): `mergeContexts` recovers each context's total as `gamesW / pickShare` from any row with a positive share and sums them over every merged context; `pickShare` = merged item weight / summed total, omitted when no total is recoverable. No export or schema change. Regression test: `packages/engine/test/items.test.ts` "merged-level pickShare is a weighted share".
+
+### B-138 — Item recommender slot index was off by one against the ETL slot_idx — FIXED
+
+- Severity / Area: S3 / engine (`items/context.ts` `deriveItemContext`, `items/recommend.ts`)
+- Steps to reproduce: `recommendItems` with no completed item at 10:00, or with one completed item.
+- Expected / Actual: expected first-item statistics, then second-item statistics; actual starter candidates at 10:00 and first-item statistics for the second purchase.
+- Environment: unit tests (macOS, Node 26). Not reachable from the shipped app (only `scripts/items-smoke.ts` and tests call `recommendItems`).
+- Suspected cause: the ETL stores a completed purchase at the number of completed items owned after it; the engine queried with the number owned before the next purchase, and had no starter-window rule.
+- Fix (commit/ticket): `slotIdx` is 0 only with no completed item inside `starterWindowSeconds`, otherwise owned + 1; `recommendItems` returns no picks at `ITEM_QUEST_SLOT_IDX` or more (full inventory). Doc comments fixed; D-093 PROPOSED clarification. Regression tests: `packages/engine/test/items.test.ts` "indexes the next purchase like the ETL slot_idx (B-138)", "returns no picks when six completed items are owned", data-layer fixtures moved to slot 2.
+
+### B-137 — sample-report threw RangeError on large role files — FIXED
+
+- Severity / Area: S4 / etl (`export/sample-report.ts` `buildSampleReport`)
+- Steps to reproduce: run `pnpm etl sample-report` on an export where one role file has about 125,000 rows or more.
+- Expected / Actual: expected a report; actual `RangeError: Maximum call stack size exceeded`.
+- Environment: reproduced by a unit test with 200,000 rows (macOS, Node 26); current exported files are below the limit.
+- Suspected cause: `pooled.push(...nEffs)` passes one argument per row.
+- Fix (commit/ticket): append with a loop. Regression test: `export/sample-report.test.ts` "handles files with more rows than the spread-argument limit (B-137)".
+
+### B-136 — Static catalogs and export could target different patches — FIXED
+
+- Severity / Area: S3 / etl (`ddragon.ts` `importStaticData`, `.github/workflows/etl.yml`)
+- Steps to reproduce: Data Dragon lists patch X+1 while the newest stored match is on X; the scheduled run imports catalogs into `data/public/X+1/`, exports `X` without catalogs and `validate-export` throws on the missing `champions.json`.
+- Expected / Actual: expected catalogs for the exported patch; actual nothing is published until X+1 matches arrive (the previous exports release stays, so the app shows stale data).
+- Environment: code path read and unit-tested (macOS, Node 26); Data Dragon timing not observed.
+- Suspected cause: `static` only accepted a full version, and the export hint passed a `major.minor` label that was then used as a CDN version.
+- Fix (commit/ticket): script half: `importStaticData` resolves a `major.minor` label to the newest matching `versions.json` entry (shared `resolvePatchVersions`, moved from `item-catalog.ts` to `patches.ts`) and throws `No Data Dragon version matches patch <label>` otherwise. Regression tests: `ddragon.test.ts` "resolves a major.minor label to the newest matching Data Dragon version (B-136)" and the unknown-label case. Workflow half: `etl.yml` gains a non-fatal step before `Rebuild aggregates and export` that reads the database's latest patch label (same query as `latestPatch`) and runs `pnpm etl static <label>` when `data/public/<label>/champions.json` is missing. Not run: no CI in this run.
+
+### B-135 — patch-meta.json was not validated against its shared schema — FIXED
+
+- Severity / Area: S3 / etl (`aggregate-meta.ts` `readAggregateSnapshot`, `export/index.ts`)
+- Steps to reproduce: store `{"currentPatchIndex":5}` under `ingest_state` key `aggregate:snapshot`, then `pnpm etl export`.
+- Expected / Actual: expected the file to be omitted with a warning; actual a `patch-meta.json` with `aggregatedAt: ""` was written, `validate-export` accepted it and the desktop fail-closed gate (`patchMetaSchema`) rejects it, failing the whole data load.
+- Environment: reproduced by a unit test (macOS, Node 26).
+- Suspected cause: `AggregateSnapshotMeta` was a hand-written copy of `PatchMeta` and the reader filled missing fields with defaults.
+- Fix (commit/ticket): `AggregateSnapshotMeta` is now an alias of the shared `PatchMeta`; new `readAggregateSnapshotState` parses with `patchMetaSchema` and returns absent / invalid / ok; export omits `patch-meta.json` and warns when the stored row is invalid; `recordAggregateSnapshot` parses before writing. Regression tests: `export/region-and-config.test.ts` "omits patch-meta.json and warns when the stored snapshot is invalid (B-135)" and the valid round-trip case.
+
+### B-134 — Export did not compare the target patch with the aggregate snapshot — FIXED
+
+- Severity / Area: S4 / etl (`export/index.ts` `exportJson`, `aggregate-meta.ts`)
+- Steps to reproduce: `pnpm etl aggregate 16.21`, then `pnpm etl export` while the latest stored patch is 16.22.
+- Expected / Actual: expected a warning; actual data computed as of 16.21 was published under `16.22/` (`manifest.patch`, `latest.json`) silently; only `patch-meta.json` showed the mismatch.
+- Environment: reproduced by a unit test (macOS, Node 26).
+- Suspected cause: the recorded snapshot was read only to write `patch-meta.json`.
+- Fix (commit/ticket): the snapshot is read once before the existing guard; when its patch differs from the export target, `export` warns `aggregates were computed for patch <a> but are exported as <b>; run pnpm etl aggregate for the target patch first`. It stays a warning (refusing to move `latest.json` would change the D-051 pointer rule). An absent snapshot stays silent. Regression test: `export/region-and-config.test.ts` "warns when the aggregate snapshot patch differs from the exported patch (B-134)" (with the matching-snapshot negative case).
+
+### B-133 — `champion_games` went stale after a prune — FIXED
+
+- Severity / Area: S3 / etl (`prune.ts` `pruneMatches`; expert gates in the rune, summoner, starter and item aggregators)
+- Steps to reproduce: a player with 3 stored games on one champion across two patches; prune the older patch.
+- Expected / Actual: expected `champion_games = 2` on the surviving rows; actual 3 until the next game on that champion is enriched, so expert status depended on ingestion history and two databases with identical rows could aggregate differently.
+- Environment: reproduced by a unit test (macOS, Node 26).
+- Suspected cause: denormalised count refreshed only at enrichment.
+- Fix (commit/ticket): inside the prune transaction, the puuids of pruned matches are collected and, after the deletes, `champion_games` is recounted for their rows with the same definition as `countChampionGames`; `--dry-run` writes nothing. Aggregators unchanged. Regression test: `prune.test.ts` "recounts champion_games for players who lost games to the prune (B-133)" (includes the dry-run check). Owner follow-up: the next `prune` plus re-aggregation picks up corrected counts.
+
+### B-132 — Purchase-time enemy threat ignored assists — FIXED
+
+- Severity / Area: S3 / etl (`aggregate-items.ts` `killsStmt`, `KillEventRow`, `enemyProfileAt`; D-084)
+- Steps to reproduce: an enemy with 0 kills and many assists before a purchase.
+- Expected / Actual: expected the engine threat formula `(kills + 0.5 * assists) / (deaths + 1)` to see the assists; actual assists were always 0 offline, so `threatShare` and the `AD|AP|mixed` `profile_key` of aggregated rows were skewed toward killers, unlike the live path.
+- Environment: reproduced by a unit test (macOS, Node 26).
+- Suspected cause: the query did not select `assist_mask`.
+- Fix (commit/ticket): `assist_mask` is selected and expanded per participant (bit `pid - 1`). D-084 Update line. The seed helper takes an optional `assistMask`. Regression test: `aggregate-items.test.ts` "counts assists from assist_mask in the purchase-time profile". Owner follow-up: re-run `pnpm etl aggregate` and `export` (no refetch).
+
+### B-131 — `item_state_scale` counted every purchase event — FIXED
+
+- Severity / Area: S3 / etl (`aggregate-items.ts` pass 1; engine `config.ts` `minStateMatches` doc; D-085)
+- Steps to reproduce: one stored match with 40 purchases in the `0-5` bucket; run `pnpm etl aggregate`.
+- Expected / Actual: expected no scale row (one match); actual a row built from 40 correlated samples, used for z-scores and published in `state-scale.json`. The header claimed one sample per team per match; the de-duplication variables were declared and voided. All values were held in arrays.
+- Environment: reproduced by unit tests (macOS, Node 26).
+- Suspected cause: unfinished de-duplication.
+- Fix (commit/ticket): pass 1 reads purchases ordered by match, keeps the first per (match, team, time bucket), accumulates running sums (no arrays), and compares the distinct-match count with `minStateMatches`; `sample_count` stores that count. Value 30 unchanged. Header, `minStateMatches` JSDoc, DATA_MODEL and a PROPOSED clarification under D-085 updated. Regression tests in `aggregate-items.test.ts`: "does not build a state scale from one match" and "builds the scale from one sample per team per match" (hand-computed sd). Owner follow-up: re-run `pnpm etl aggregate` and `export` (after the TS-14 refetch).
+
+### B-130 — `--refresh` with a time budget always started from the same players — FIXED
+
+- Severity / Area: S3 / etl (`matches-select.ts` `selectPlayers`, `matches.ts` budget checks; D-151)
+- Steps to reproduce: the scheduled `matches euw1 --refresh --time-budget 240` when one refresh pass does not fit the budget.
+- Expected / Actual: expected every completed player to be refreshed over successive runs; actual the fixed pool/rank order made the same bottom of the list starve, with no log signal beyond "Time budget reached".
+- Environment: ordering reproduced by a unit test (macOS, Node 26); starvation depends on real run times (LIKELY).
+- Suspected cause: deterministic order not designed for budgeted runs.
+- Fix (commit/ticket): in refresh mode completed players are ordered by cursor `updatedAt` ascending before the pool and rank keys (new D-151, class B approval); non-refresh order unchanged; budget stops log the number of selected players not reached; module header updated. Regression test: `matches-select.test.ts` "refresh mode orders done players by oldest cursor first (B-130)" (asserts the old order without `refresh`); existing ordering tests unchanged.
+
+### B-129 — Stored JSON consumed through `as` casts instead of zod — FIXED
+
+- Severity / Area: S3 / etl (`commands/derive-roles.ts`, `matches-store.ts` `readCursor`, `profile-sync.ts` `readCursor`, `state-release.ts` `listStateReleases`)
+- Steps to reproduce: a bootstrap catalog `{"1":null}` for `derive-roles`; an ingest cursor with `"stored":"3"`; a releases API error object for `pull`/`publish`.
+- Expected / Actual: expected a clear error or a clean restart of that player; actual a raw `TypeError`, string concatenation in progress counters (`ctx.base.stored + run.stored`), or an error object treated as a list.
+- Environment: reproduced by unit tests (macOS, Node 26).
+- Suspected cause: casts instead of the repository's zod rule ("never trust stored data").
+- Fix (commit/ticket): `derive-roles` validates the bootstrap catalog with `championsMapSchema` and throws a `CliError` naming the file before invalidating the manifest or writing; ETL-internal `playerCursorSchema` and `profileCursorSchema` (legacy cursors without counters still accepted, defaults 0; a wrong-typed field rejects the cursor, so the player/profile restarts); new `parseStateReleases` validates the releases response and throws a `CliError` on mismatch. No migration, no new dependency. Regression tests: `derive-roles.test.ts` "rejects an invalid bootstrap catalog without rewriting champions.json (B-129)", `matches-store.test.ts` "readCursor returns null for non-numeric counters" / "readCursor accepts a legacy cursor without counters", `pull.test.ts` `parseStateReleases` cases.
+
+### B-128 — `profile-sync` rewrote exports on failure — FIXED
+
+- Severity / Area: S3 / etl (`profile-sync.ts` `syncProfile`/`syncProfiles`, `profile-export.ts` `writeProfileExports`; D-070)
+- Steps to reproduce: (1) a profile whose sync fails mid-run; (2) a first sync that fails; (3) a sync limited by `maxGames` resumed over three runs.
+- Expected / Actual: expected the previous export kept, no export before a completed sync, and `last_game_creation` = newest game; actual (1) `writeProfileExports` regenerated every profile's file from the database, (2) the first insert stamped `synced_at = now()` so a failed first sync exported `gameCount: 0` as fresh, (3) `maxCreatedSeen` lived only in memory, so the last (oldest) chunk set the cursor.
+- Environment: reproduced by unit tests (macOS, Node 26).
+- Suspected cause: the export ran for all profiles; first-insert timestamp; in-memory maximum.
+- Fix (commit/ticket): `writeProfileExports` takes `skipIds` (failed this run) and also skips profiles with `synced_at = 0`; both keep their existing file and stay in `index.json`; the first insert stores `synced_at = 0` (no migration; the success path stamps it); `ProfileCursor.maxCreatedSeen` is persisted with every cursor write and seeds the next run. Restores D-070 and the existing comments. Regression tests: `profile-sync.test.ts` (the failing-sync test now runs a day later and checks the bytes, "a failed first sync writes no profile file (B-128)", "a sync resumed over three runs ends with lastGameCreation of the newest game (B-128)") and `profile-export.test.ts` "skipIds keeps the existing file and its index entry (B-128)".
+
+### B-127 — `profile-sync` had no skip path for a permanently failing match — FIXED
+
+- Severity / Area: S3 / etl (`profile-sync.ts` `syncProfile`)
+- Steps to reproduce: a listed match id whose detail returns 404 (or fails the schema) during `pnpm etl profile-sync`.
+- Expected / Actual: expected the id counted invalid and the sync to continue; actual the unguarded `getMatch` threw out of `syncProfile`, the cursor stayed before the id, and every later run resumed at it without relisting, so `synced_at` and the exported "my data" stopped advancing (the scheduled run only warns).
+- Environment: reproduced by unit tests (macOS, Node 26).
+- Suspected cause: no permanent-error branch (as `ingestMatches` has).
+- Fix (commit/ticket): the detail fetch is guarded; `isPermanentMatchError` (R1) counts the id as `invalid` and advances the cursor (persisted by the existing cursor writes; not counted in `fetched`, `maxCreatedSeen` untouched); any other error, auth included, still fails the sync. Regression test: `profile-sync.test.ts` "skips a match whose detail returns 404 and keeps syncing (B-127)" (a second run lists and stores a newer id); the existing `failOn` tests still fail the profile.
+
+### B-126 — Backfills classified unknown errors as permanent; `backfill-summoners` aborted on the same match forever — FIXED
+
+- Severity / Area: S3 / etl (`challenges-backfill.ts`, `profile-starters-backfill.ts`, `summoners-backfill.ts`; R1 predicate from B-100)
+- Steps to reproduce: a backfill run where one match fails with an error that is neither auth nor transient (a bug, `TypeError: terminated`), or a 404 match in `backfill-summoners`.
+- Expected / Actual: expected only proven-permanent failures to be stamped and the rest to abort the run; actual two backfills wrote permanent "checked, nothing to record" markers for unknown errors, while `backfill-summoners` rethrew the 404 and, the match staying first in its pending order, aborted every later run at it.
+- Environment: reproduced by unit tests (macOS, Node 26).
+- Suspected cause: no shared permanent classification (TS-05 added `isPermanentMatchError`).
+- Fix (commit/ticket): the two marking backfills mark only under `isPermanentMatchError` (400/404, schema) and rethrow anything else; `backfill-summoners` counts a permanent failure as skipped and continues (no placeholder spell ids), and throws `RiotSchemaError` for a schema mismatch. The "participant not found" branch is unchanged but now hints at running `profile-sync` first. Regression tests: `profile-starters-backfill.test.ts` (the permanent case now uses a 404; new "leaves the row NULL and rejects on an unknown error"), `challenges.test.ts` "does not mark rows on an unknown error", new `summoners-backfill.test.ts`.
+
+### B-124 — Two atomic-write implementations with different temp-file naming — FIXED
+
+- Severity / Area: S4 / desktop (`apps/desktop/src-tauri/src/app_files.rs` `write_atomic`, `data_cache.rs` `write`; review finding F-06 with refactor R2, F-07 cache comment)
+- Steps to reproduce: make the rename fail (a directory at the target name) when writing `pool.json`, `pool.config.json` or a cache file.
+- Expected / Actual: expected no temp file left behind and one naming scheme; actual `<name>.tmp` (or `<stem>.tmp` in the cache) stayed on disk (for `repo_pool::write` an untracked `pool.config.json.tmp` in the user's git clone), and `data_cache::write` used `with_extension("tmp")`, contrary to its doc comment.
+- Environment: reproduced by unit tests on macOS 26 arm64 (rustc 1.100.0).
+- Suspected cause: duplicated helper.
+- Fix (commit/ticket): `app_files::write_atomic` is the single helper and removes its temp file when the write or the rename fails; `data_cache::write` resolves and validates the name, creates the parent and delegates to it (temp name `<file name>.tmp`). `resolve`, its errors, `save_to` creating the config dir and `repo_pool::write` never creating folders are unchanged. Doc comments of `data_cache::read` (it returns `Err` for a directory or non-UTF-8, `None` only when missing; F-07), `data_cache::write` and `prune` (consistency now rests on the B-112 pointer order) corrected. Regression tests: `write_atomic_removes_the_tmp_file_when_the_rename_fails` (app_files), `write_leaves_no_tmp_file` and `write_leaves_no_tmp_file_when_the_rename_fails` (data_cache); existing tests unchanged.
+
+### B-123 — Loopback-only HTTP clients honored proxies and followed redirects — FIXED
+
+- Severity / Area: S3 / desktop (`apps/desktop/src-tauri/src/lcu.rs` and `live_client.rs` `http_client`; review findings F-05, F-09 and the user-agent part of F-10)
+- Steps to reproduce: set `HTTP_PROXY`/`ALL_PROXY` without a loopback `NO_PROXY`, or have the local port answer `302` to another host.
+- Expected / Actual: expected requests to stay on 127.0.0.1 (D-144 item 2 justifies disabling certificate checks by that); actual both `reqwest` clients used the system proxy (LCU/LCD reading then failed with `request-failed`) and followed up to 10 redirects.
+- Environment: redirect behaviour reproduced by unit tests on macOS 26 arm64 (rustc 1.100.0). No proxy test (process-wide env and a global client would make it order-dependent).
+- Suspected cause: builder defaults.
+- Fix (commit/ticket): both builders add `.no_proxy()` and `.redirect(reqwest::redirect::Policy::none())`; the LCU comment now describes what is enforced; the user agent is `concat!("DraftOrb/", env!("CARGO_PKG_VERSION"))` (F-10). Builders stay separate; no endpoint or timeout change; `Cargo.toml`/`Cargo.lock` unchanged. D-144 Update line. Regression tests: `lcu_get_does_not_follow_redirects`, `fetch_game_snapshot_does_not_follow_redirects`; F-09 tests `lcu_get_sends_basic_auth_for_the_riot_user`, `lcu_get_maps_a_non_success_status_to_an_error`, `fetch_game_snapshot_rejects_bad_playerlist_json` (the test helpers now send raw responses).
+
+### B-122 — Lockfile discovery blocked inside an async command and held the cache mutex across a process spawn — FIXED
+
+- Severity / Area: S3 / desktop (`apps/desktop/src-tauri/src/lcu.rs` `find_lockfile`, `LockfileCache`, `lcu_champ_select_snapshot`; review findings F-04 with refactor R1, F-07 comments)
+- Steps to reproduce: League client closed, pick screen open; the async command calls `find_lockfile`, which spawns PowerShell while holding a `std::sync::Mutex`, then reads the file with blocking I/O. A second poll after the 8 s TypeScript timeout blocks another worker on the mutex.
+- Expected / Actual: expected discovery off the async workers and no lock held across a blocking spawn; actual a worker stalled for the whole PowerShell start-up and any concurrent call parked another worker; the logic was welded to a global and untestable.
+- Environment: code path; the new unit tests run on macOS 26 arm64 (rustc 1.100.0).
+- Suspected cause: one function mixed cache rules, throttle and a blocking spawn under the lock.
+- Fix (commit/ticket): `LockfileCache::plan` (Found / Throttled / Probe; stamps `last_probe` before the lock is released) and `record_probe`; `find_lockfile` binds the plan, unlocks, probes, then locks again to record; the command runs discovery and the file read through `tauri::async_runtime::spawn_blocking` (new reason `lockfile-task-failed` for a join error; existing reasons byte-identical). The cached path is no longer cleared when the file disappears, so a client restart is seen on the next poll without a new probe. Resolution order, the 30 s throttle, the kill-switch-first order, poison tolerance and the payloads are unchanged. Doc comments of `find_lockfile` and `static_lockfile_candidates` corrected (F-07). Regression tests: `plan_probes_once_then_throttles`, `plan_prefers_a_static_candidate_and_caches_it`, `record_probe_ignores_missing_files_and_caches_existing_ones`, `plan_finds_the_remembered_path_again_after_it_reappears`; `find_lockfile_prefers_the_env_override_and_caches_it` unchanged.
+
+### B-121 — `publish` pruning could delete every DB backup; exports-only releases broke the scheduled restore — FIXED
+
+- Severity / Area: S2 / etl + CI (`commands/publish.ts` `runPublish`, `state-release.ts`; `.github/workflows/etl.yml` "Fetch database state"; D-091)
+- Steps to reproduce: run `pnpm etl publish` (exports only, default `--keep 8`) eight times, or once while the scheduled ETL is active.
+- Expected / Actual: expected the newest database backup to survive and the scheduled run to restore it; actual pruning kept the newest 8 tags by plain string order whatever their assets (the last DB release could be deleted, tags were left behind), and `etl.yml` restores from the newest `state-*` tag whatever its assets, so the next run stopped at "Could not download DraftOrb.sqlite.gz".
+- Environment: code path; the TypeScript half is reproduced by unit tests (macOS, Node 26). LIKELY for the workflow half (depends on `gh release download --pattern` failing when no asset matches).
+- Fix, TypeScript half (commit `fix(etl): never prune the newest database backup when publishing state`): new pure `selectStateReleasesToPrune` (chronological `compareStateTags`, keeps the newest `keep` tags plus the newest release carrying `DraftOrb.sqlite.gz`; `keep <= 0` disables pruning); `runPublish` uses it and deletes with `--cleanup-tag`. D-091 Update; SETUP.md line. Regression tests in `pull.test.ts`: "prune selection keeps the newest release carrying the DB asset", "prune selection orders mixed-width tags chronologically", "ignores non-state tags and prunes nothing with keep 0".
+- Fix, workflow half (commit `chore(ci): restore the ETL database from the newest release that has it`; approved by the owner on 2026-11-30): the "Fetch database state" step of `etl.yml` lists releases through `gh api repos/$STATE_REPO/releases?per_page=100` and picks, with the same normalized sort key, the newest `state-*` tag whose assets include `$DB_FILE`. Upload and prune steps unchanged. Not run: no CI in the 2026-11-30 batch; checked with Prettier, a YAML parser and a local bash run of the extracted snippet with a stubbed `gh`. Owner follow-up: one manual `workflow_dispatch` run.
+
+### B-120 — `team_gold_diff` and lane snapshots used `currentGold` (unspent gold) — FIXED
+
+- Severity / Area: S2 / etl (`timeline-events.ts` `frameGoldTimeline`, `timeline-snapshots.ts` `extractLaneSnapshots`, `riot/schemas.ts`; D-085)
+- Steps to reproduce: a timeline frame where one team has just shopped (`currentGold` near 0, `totalGold` high).
+- Expected / Actual: expected the gold lead from gold earned; actual the difference of unspent gold, so a team that had just shopped read as behind. This feeds `item_state_scale.gold_sd`, `state-scale.json` and every `item_build` state bucket. `lane_snapshots.position` was always NULL (the payload holds `{ x, y }`) and `cs` omitted jungle monsters.
+- Environment: reproduced by unit tests (macOS, Node 26); field meanings from Riot's public sample timeline (LIKELY, not from a payload fetched by this project).
+- Suspected cause: field choice at implementation.
+- Fix (commit/ticket): the frame schema declares `totalGold`; team gold uses `totalGold ?? currentGold`; snapshots store `gold` from `totalGold` (fallback `currentGold`), `cs` = `minionsKilled + jungleMinionsKilled` when both exist, `position` = `"x,y"` for a coordinate object. No migration (the column is TEXT). D-085 Update (ACCEPTED, owner 2026-11-30); DATA_MODEL updated. Regression tests: `timeline.test.ts` "uses totalGold for team_gold_diff (B-120)" and "falls back to currentGold when totalGold is absent", `timeline-snapshots.test.ts` "reads total gold, total cs and the coordinate position of real frames (B-120)". Owner follow-up: reset the `item-events` and `lane-snapshots` extractor runs, refetch timelines (batched with B-103), then `pnpm etl aggregate` and `export`; expect changed `state-scale.json` values.
+
+### B-104 — Undone purchases still counted, and a re-buy counted one game twice — FIXED
+
+- Severity / Area: S2 / etl (`aggregate-items.ts` replay in `processMatch`; review finding TS-12)
+- Steps to reproduce: (undo) events purchase 9002 at 30 s, `undo` (beforeId 9002) at 31 s, purchase 9001 at 40 s; (re-buy) purchase, sell and re-buy 9001 in one time bucket; run `pnpm etl aggregate`.
+- Expected / Actual: expected only 9001 at slot 1 and one game counted once; actual the undone 9002 kept a slot-1 row (misclicks inflated pick shares and win-rate samples), and the re-buy gave `gamesW = 2w`, `gamesW2 = 2w²` (`n_eff = 2` from one game).
+- Environment: code path; reproduced by unit tests (macOS, Node 26).
+- Suspected cause: rows were accumulated at each purchase and never retracted; per-purchase counting (D-145 items 2 and 3).
+- Fix, undo half (commit `fix(etl): retract item-build rows of undone purchases`): rows are buffered per participant during the replay; an undo with a `before_id` retracts the latest purchase of that item (an undone path item can be counted again). Regression tests: "does not count a purchase that was undone", guard "counts a re-bought jungle path item after its purchase was undone".
+- Fix, re-buy half (commit `fix(etl): count a re-bought item once per game in item builds`; approved by the owner on 2026-11-30, new D-149 amends D-145 items 2 and 3): each row key is accumulated at most once per participant per game; SUPPORT control wards in the quest slot keep per-purchase counting. Regression tests: the extended "nets undo/sold/destroyed and ignores non-item classes" (re-buy weight equals a single purchase) and the guard "counts every SUPPORT control-ward purchase in the quest slot (D-149 exemption)". `docs/DATA_MODEL.md` and the file header updated. Owner follow-up: re-run `pnpm etl aggregate` and `export`.
+
+### B-119 — `CONTROL_WARD_ITEM_IDS` held the trinket (3340), not Control Ward (2055) — FIXED
+
+- Severity / Area: S2 / etl (`item-classes.ts` `CONTROL_WARD_ITEM_IDS`, `aggregate-items.ts` quest-slot branch; D-145 item 3)
+- Steps to reproduce: aggregate a SUPPORT game with a Control Ward purchase (2055) and the game-start trinket (3340).
+- Expected / Actual: expected one slot-7 row for 2055; actual one slot-7 row for 3340 (the trinket) and nothing for 2055, so every published SUPPORT quest-slot context described trinket pickups.
+- Environment: reproduced by unit tests (macOS, Node 26); item identities from Data Dragon and Riot's Live Client Data sample.
+- Suspected cause: the BL-043a audit labelled 3340 "Control Ward".
+- Fix (commit/ticket): `CONTROL_WARD_ITEM_IDS = {2055}`; doc comment, SPECS §8.2, DATA_MODEL and a dated correction note in `docs/reports/role-quest-data-audit.md` updated; new D-148 amends D-145 item 3 (ACCEPTED, owner 2026-11-30). `participant_starters` untouched. Regression tests in `aggregate-items.test.ts`: "routes SUPPORT control-ward purchases to the quest slot only for SUPPORT" now uses 2055, and "does not treat the Stealth Ward trinket (3340) as a control ward". Owner follow-up: re-run `pnpm etl aggregate` and `export`; measure SUPPORT purchases of 2055 on the real database.
+
+### B-118 — Evidence judged only at the narrowest sighting — FIXED
+
+- Severity / Area: S2 / engine (`runes.ts`, `summoners.ts`, `starters.ts`, new `context-chain.ts`; D-059 item 4; refactor R2)
+- Steps to reproduce: a narrow context with picks A, B, C at nEff 12 (5 players) and a broader context with the same picks at nEff 300 (60 players) plus a weaker D (nEff 200); call any of the three recommenders.
+- Expected / Actual: expected A, B, C reported from the broader context as sufficient; actual each pick was scored and reported at its first (narrowest) sighting, so A, B, C were thin and, with the evidence-first ordering (B-086/B-114), the rare D ranked first and the standard picks showed no percentage.
+- Environment: reproduced by the engine tests (macOS, Node 26).
+- Suspected cause: the export keeps rows with n_eff >= 10 while the gate needs 25; first sighting won regardless of evidence.
+- Part 1 (commit `refactor(engine): share the context-chain scoring of runes, spells and starters`): `scoreContextChain` replaces the three copies of the scoring chain; behaviour unchanged.
+- Part 2 (commit `fix(engine): score each pick where it first passes the evidence gate`): `scoreContextChain` keeps the first sighting unless it is thin and a broader context passes `meetsEvidenceGate`; every reported field comes from that one context; first-sighting order is kept; rows without `players` never pass, so legacy exports behave as before. Each recommender keeps its comparator (starters still order by level before score, B-087) and the rune adaptation hint. D-059 item 4 amended (Update, ACCEPTED owner 2026-11-30); SPECS §8.1, §8.3, §18.5, the shared schema comments and the three file comments updated. No schema shape, export, migration or parameter change; goldens unchanged. Regression tests: "a pick that passes the evidence gate in a broader matched context is not returned as lowData (B-118)" and "a pick thin in every matched context keeps its most specific sighting (B-118)" in `runes.test.ts`, `summoners.test.ts` and `starters.test.ts`; the B-114 `setup.test.ts` case now asserts the broader `source`; `context-chain.test.ts` covers order, estimates and the rule.
+
+### B-117 — LCU auto-fill never reset between champ-select sessions — FIXED
+
+- Severity / Area: S2 / desktop (`apps/desktop/ui/src/lcu/lcu-autofill.ts`, `screens/PickScreen.tsx` poller; D-146, SPECS §9)
+- Steps to reproduce: lobby A fills nine picks and ten bans; a dodge or the end of the game leads to lobby B, whose first snapshots carry no picks.
+- Expected / Actual: expected lobby B to start from an empty client-filled draft; actual absence never erased, the ban list stayed at the cap so B's bans were never appended, recommendations were scored against A's picks and A's own pick was prefilled on the setup screen, while the status line said "reading champion select".
+- Environment: code path; the pure functions are unit-tested (macOS, Node 26). Not verified against a real client.
+- Suspected cause: no session identity in the snapshot; the poll-state transition was unused.
+- Fix (commit/ticket): new pure `startLcuSession` (drops auto champions, auto roles and auto bans, clears the auto memory, keeps manual edits and `confirmed`) and `trackLcuSession` (a snapshot after at least one `idle`/`disabled` poll starts a session; `error`/`unavailable` ticks and the first snapshot do not). The `PickScreen` poller resets at a session start, merges the snapshot on the result and commits once; it never clears on `idle` (the setup screen still needs the draft). Requires B-116 (done first). D-146 Update (ACCEPTED, owner 2026-11-30) plus a PROPOSED open point (a confirmed draft stays frozen across sessions); SPECS §9 updated. Regression tests in `lcu-autofill.test.ts`: "startLcuSession clears client-owned values and keeps manual edits", "a second lobby does not inherit the first", "a reset on the empty state changes nothing", "starts a session on a snapshot after idle or disabled only". Owner to verify with a real client: two champ selects in a row (dodge or two games).
+
+### B-116 — Manual bans were badged "auto" when the client also reported them — FIXED
+
+- Severity / Area: S4 / desktop (`apps/desktop/ui/src/lcu/lcu-autofill.ts` `applyLcuSnapshot`; D-146 item 4)
+- Steps to reproduce: ban 777 by hand, then receive a client snapshot with bans `[777, 360]`.
+- Expected / Actual: expected `autoBans = [360]` (D-146: a ban the user adds manually stays manual even when the client also reports it); actual `autoBans = [777, 360]`, so the manual ban showed the "auto" badge, ids blocked by the cap were listed as auto, and `hasLcuAutoFields` could be true with no visible auto field. With the session reset of TS-22 such a ban would have been removed at the next champ select.
+- Environment: reproduced by unit tests (macOS, Node 26).
+- Suspected cause: `autoBans` was set to every client ban not removed by the user.
+- Fix (commit/ticket): `autoBans` is derived from ownership: an id already listed stays auto only if it was auto before, an id appended in this call is auto, an id blocked by the cap is not. Restores documented D-146 behaviour (no decision change). Done before TS-22, as that finding requires. Regression tests in `lcu-autofill.test.ts`: "a manual ban the client also reports stays manual (B-116)", the extended "respects the 10-ban cap", and the guard "keeps an auto ban auto on the next snapshot".
+
+### B-115 — LCU session schema did not match the real champ-select payload — FIXED
+
+- Severity / Area: S2 / desktop (`apps/desktop/ui/src/lcu/lcu-types.ts`, `lcu-map.ts`; D-144 item 6)
+- Steps to reproduce: feed `mapLcuSessionJson` a session shaped like public captures of `GET /lol-champ-select/v1/session`: `actions` as an array of action groups, enemies under `theirTeam`, `assignedPosition` such as `"utility"` or `"top"`.
+- Expected / Actual: expected a snapshot; actual the flat `actions` schema rejected nested groups (every poll -> `lcu-session-invalid`), `theirTeam` was stripped (no enemy ever filled) and lower-case positions mapped to no role.
+- Environment: reproduced with hand-built fixtures (macOS, Node 26). Not verified against a real client: no real capture exists in the repository.
+- Suspected cause: the schema was written against hand-made fixtures.
+- Fix (commit/ticket): `actions` accepts a flat array or an array of groups and is flattened; `theirTeam` is declared and preferred over `enemyTeam`; `POSITION_TO_ROLE` lookups upper-case the position first. Ban rule, local-player strategy and `LcuDraftSnapshot` shape unchanged; no identifier fields declared. D-144 item 6 Update (ACCEPTED, owner 2026-11-30); the `live-client-map.ts` vocabulary comment corrected. Regression tests: `lcu-map.test.ts` "maps a session in the captured client shape (B-115)" and `lcu-client.test.ts` "maps a session with nested action groups to a snapshot (B-115)"; the existing fixtures and the `{ actions: {} }` rejection still pass. Owner follow-up: one real, redacted champ-select capture would turn this tolerant schema into a verified one.
+
+### B-114 — `recommendRunes` lacked the B-086 evidence-first ordering — FIXED
+
+- Severity / Area: S2 / engine (`packages/engine/src/runes.ts` `recommendRunes`; D-059 item 4, SPECS §8.1)
+- Steps to reproduce: a rune export whose narrow lane context holds three thin pages (nEff 12, 5 players) and whose global context holds the same pages plus a sufficient fourth page; call `recommendSetupRunes` in `topPlayers` mode.
+- Expected / Actual: expected the sufficient page among the returned pages and `dataAvailable: true`; actual the three thin pages filled `topPages`, the sufficient one was cut and the setup screen showed the D-103 broader-statistic fallback.
+- Environment: reproduced by the new engine tests (macOS, Node 26).
+- Suspected cause: B-086 applied the evidence-first comparator to `recommendSummoners`/`recommendStarters` only.
+- Fix (commit/ticket): the rune sort puts pages passing `meetsEvidenceGate` first, then shrunk score, pick share and key; nothing else changes (scoring context, `lowData`, `nEff`, adaptation hint stay; no schema or export change; no golden file changed). D-059 item 4 amended by an Update line (ACCEPTED, owner 2026-11-30); SPECS §8.1 and the `runes.ts` header updated. Regression tests: `runes.test.ts` "never lets thin pages push a sufficient page out of topPages", `setup.test.ts` "reports data available when thin narrow pages shadow a sufficient broader page (B-114)". The residual (evidence judged at the narrowest sighting) is TS-17.
+
+### B-113 — Role switch showed recommendations from the previous role's dataset — FIXED
+
+- Severity / Area: S2 / desktop (`apps/desktop/ui/src/screens/PickScreen.tsx` pick-data load and recommend effects)
+- Steps to reproduce: on the pick screen, switch the role (role selector or LCU "Use <role>").
+- Expected / Actual: expected a loading state until the new role's data is loaded; actual `pickData` was neither cleared nor tagged, so the recommend effect ran with `userRole = newRole` on the old role's baselines and pair/lane tables and rendered both lists, the bucket badge row and the minimal note as a normal ranking for the new role.
+- Environment: code path; the pure helper is unit-tested (macOS, Node 26). How long the wrong lists stayed visible needs runtime.
+- Suspected cause: `PickData` carries no role; the load effect reset only `matchupConfig`.
+- Fix (commit/ticket): new `pick/pick-data-role.ts` (`LoadedPickData`, `pickDataForRole`); `PickScreen` stores the dataset with the role it was loaded for and derives `pickData` for the current role (a mismatch reads as loading; a same-role `dataReadyNonce` reload keeps the current lists); the recommend effect clears the four lists and the error when no data matches. Side effect: during a switch the screen takes the "Loading…" branch, so `PickRecommendations` unmounts (its "Hide my pool" toggle resets) and `DraftEntryBar` remounts; the draft state lives in `PickScreen` and survives. Regression test: `apps/desktop/ui/src/pick/pick-data-role.test.ts`. Owner to verify in the desktop program: switch roles on the pick screen and confirm the lists show "Loading…" then the new role's ranking.
+
+### B-112 — Same-patch refresh was not atomic — FIXED
+
+- Severity / Area: S2 / desktop (`apps/desktop/ui/src/data/aggregates.ts` `downloadAggregates`/`readConsistentMeta`, `export-data.ts` `loadCachedRelease`; D-124, SPECS §20)
+- Steps to reproduce: cache holds 16.22 generated at T1; the next launch downloads 16.22 generated at T2 and `data_cache_write` fails (or the window closes) at entry k.
+- Expected / Actual: expected the previous consistent cache or a detectable inconsistency (D-124); actual entries before k were T2, the rest T1, pointer and meta T1 (same patch, so "consistent"): the pick screen scored from two ETL runs under the older date, or failed with `cached aggregate missing` when the new manifest had landed.
+- Environment: code path; reproduced by the new unit tests (macOS, Node 26).
+- Suspected cause: the only check compared patch labels; nothing marked a write in progress.
+- Fix (commit/ticket): after verification the download blanks `latest.json`, writes patch files, then the other root files, then `latest.json`, then `cache-meta.json`, then prunes; `loadCachedRelease` returns null for a blank pointer; `readConsistentMeta` also requires equal `generatedAt`; an unchanged release (same patch, `generatedAt` and manifest text) skips the write phase, which also ends the accidental self-repair of a damaged cache file by an identical re-download. Trade-off (recorded under D-124): a failure during the write phase discards the previous cache until the next successful download. Offline launches are unaffected (the fetch fails before any write). D-124 Update line, SPECS §20 and the module comment updated. Regression tests: `aggregates.test.ts` ("invalidates the pointer first and restores it last", "leaves the pointer invalid when a data write fails", "skips the write phase when the same release is already cached", guard "an interrupted same-patch refresh reads as no cache") and `export-data.test.ts` ("treats an empty latest.json as nothing cached").
+
+### B-111 — Download timeout covered only the response headers — FIXED
+
+- Severity / Area: S3 / desktop (`apps/desktop/ui/src/data/aggregates.ts` `withTimeout`, `fetchWithTimeout`, `downloadAggregates`)
+- Steps to reproduce: the release host sends headers, then the body stalls.
+- Expected / Actual: expected a timeout and the cache fallback; actual the 15 s limit was raced against `fetch` only (the browser branch even cleared its abort timer when `fetch` resolved), `response.arrayBuffer()` never settled, the header showed "No data loaded yet" for the whole session and no stale notice appeared.
+- Environment: code path; reproduced by the new unit test with fake timers (macOS, Node 26). That the Tauri HTTP plugin resolves at headers and has no body timeout was not verified at runtime.
+- Suspected cause: deadline scoped to the headers.
+- Fix (commit/ticket): new `fetchArchive(url)` runs the fetch, the HTTP status check and the body read under one deadline in both branches (the browser branch also aborts its request on timeout); the deadline is the new UI constant `DOWNLOAD_TIMEOUT_MS = 60_000` (was `FETCH_TIMEOUT_MS = 15_000` for the headers only; not a tuned engine parameter). The message stays `download timed out` and is classified `network` (B-110). Regression test: `aggregates.test.ts` "falls back when the body never arrives" (cold cache gives `none`, warm cache gives `stale: true`).
+
+### B-110 — Every download failure was reported as "(offline)" — FIXED
+
+- Severity / Area: S2 / desktop (`apps/desktop/ui/src/data/aggregates.ts` `downloadAggregates`/`ensureData`, `data-status.ts`, `strings.ts`)
+- Steps to reproduce: publish an archive whose manifest `schemaVersion` this build does not accept (or a corrupt archive, or a 404) and launch the program online.
+- Expected / Actual: expected the header to say why fresh data is missing (SPECS §20 requires a stale-data notice); actual a bare `catch {}` turned every failure into `stale: true` or `none`, the header said "Cached data generated ... (offline)" and the pick screen told the user to check the connection.
+- Environment: code path; reproduced by the new unit tests (macOS, Node 26).
+- Suspected cause: the failure cause was discarded.
+- Fix (commit/ticket): new `DataFailure` (`network`, `http`, `invalid-archive`, `incompatible`, `cache-write`) and `AggregateDownloadError`; `downloadAggregates` tags each phase (fetch, HTTP status, archive parsing/verification, cache writes) and reports a manifest `schemaVersion` other than `MANIFEST_SCHEMA_VERSION` as `incompatible`; `ensureData` attaches the failure to both fallback results, never on success. The header text comes from `strings.dataFailureReason` (new strings: "offline", "download failed", "download failed verification", "newer data format: update DraftOrb", "download could not be saved", and `dataNoneFailed` "No data loaded (<reason>)"); `pickNoData` now reads "No aggregate data cached yet — the header shows why; restart DraftOrb to retry." Fallback behaviour unchanged; no URL or body is logged. SPECS §20 updated. Regression tests: `aggregates.test.ts` (one case per failure, stale fallback keeps the failure; the two `{ kind: 'none' }` assertions now include the failure) and `data-status.test.ts` (stale + incompatible has no "offline", stale + network has it, failed first download differs from the empty state). Owner to verify in the desktop program: first launch with no cache offline, and an offline launch with a cache.
+
+### B-109 — `check-secrets` could not detect the documented key format — FIXED
+
+- Severity / Area: S2 / scripts + CI (`scripts/check-secrets.mjs` `secretNeedles`, `isProbablyBinary`; `.github/workflows/ci.yml`, `etl.yml`)
+- Steps to reproduce: commit a file containing a key in the format of `.env.example` (`RGAPI-` + dashed UUID) and run `node scripts/check-secrets.mjs`.
+- Expected / Actual: expected a failure; actual the only key needle required 16 consecutive alphanumerics (a dashed UUID has at most 12), the literal-value needle needs `RIOT_API_KEY` in the environment and neither workflow step sets it, and files above 4 MiB were skipped silently.
+- Environment: reproduced by the new unit tests (macOS, Node 26).
+- Suspected cause: the needle was tuned to tolerate the B-010 redaction fixtures.
+- Fix, script half (commit `fix(scripts): detect UUID-shaped Riot keys and oversized files in check-secrets`): new `RGAPI- UUID key` needle with an explicit allow-list for the documented dummy key; a NUL byte in the first 8 KiB still means binary (skipped) but a text file above the cap is reported as `path: exceeds scan cap`; the matched value is never printed. `docs/SETUP.md` and `docs/TESTING.md` describe the needle. Regression tests in `scripts/check-secrets.test.ts`: "fails on a planted UUID-shaped key", "reports a text file above the scan cap"; the placeholder test names the allow-list.
+- Fix, workflow half (commit `chore(ci): pass the Riot key to the check-secrets steps`; approved by the owner on 2026-11-30): the `check-secrets` step of the `ci.yml` `lint` job and the "Scan exports for leaked secrets" step of `etl.yml` get `RIOT_API_KEY: ${{ secrets.RIOT_API_KEY }}` as step-level env (empty on fork pull requests: the literal-value needle is then skipped). Not run: no CI in the 2026-11-30 batch; the YAML was checked with Prettier and a YAML parser only. The edit was made on this checkout's `.github/`, which predates the reviewed snapshot (see B-095); the two edited steps match the reviewed lines.
+
+### B-108 — `live-client-probe` dumps kept other players' identifiers — FIXED
+
+- Severity / Area: S2 / scripts (`scripts/live-client-probe.ts` `redactPersonalData`, `.gitignore`; D-078 point 9)
+- Steps to reproduce: run `pnpm exec tsx scripts/live-client-probe.ts` during a game and read `live-*.json`.
+- Expected / Actual: expected no other player's identifier in the dumps; actual redaction covered five key names only, so `riotId`/`riotIdTagLine` (documented in Riot's Live Client Data API) and player names under event keys were written as received, the existing test pinned `riotId` passing through, and `live-probe-output/` was not ignored although the header said it was.
+- Environment: code; reproduced by the unit tests (macOS, Node 26). Event key names `KillerName`, `VictimName`, `Assisters`, `Recipient`, `Acer` and the LCU `puuid`/`summonerId` are LIKELY (not verified against a real dump).
+- Suspected cause: key-name-only redaction with a short list.
+- Fix (commit/ticket): `REDACTED_KEYS` adds `riotId`, `riotIdTagLine`, `puuid`, `summonerId`, `accountId`, `KillerName`, `VictimName`, `Assisters`, `Recipient`, `Acer` (an array value becomes one `'[redacted]'`); a second pass blanks every removed string of 3+ characters wherever it reappears inside other string values (non-mutating, same signature). `live-probe-output/` is gitignored; the header and the final console message no longer ask to attach the dumps unreviewed. No dependency, nothing new fetched. Regression tests in `scripts/live-client-probe.test.ts`: "redacts player identifiers at any depth" (now expects `riotId` redacted; it pinned the leak) and "redacts names repeated under other keys".
+
+### B-107 — `prune` left orphan rows in `participant_challenges` and `lane_snapshots` — FIXED
+
+- Severity / Area: S3 / etl (`prune.ts` `pruneMatches`, `matches-process.ts` reject paths, `matches-persist.ts`; D-122)
+- Steps to reproduce: store matches with challenges and lane snapshots, run `pnpm etl prune` past their patch.
+- Expected / Actual: expected every raw row of a pruned match gone (D-122 bounds the puuid surface with the retention window); actual only tables with `ON DELETE CASCADE` were cleaned, so challenges JSON (10 puuid rows per match) and snapshots stayed forever. The same happened when `matches` rejected a repaired incomplete match.
+- Environment: code path; reproduced by the new unit tests (macOS, Node 26).
+- Suspected cause: migrations 019/020 created the two tables without a foreign key.
+- Fix (commit/ticket): `pruneMatches` deletes both tables' rows for each pruned match inside the prune transaction and sweeps orphan rows (no `matches` row) on every run, even when nothing is prunable (`--dry-run` only counts them); new optional `PruneResult` fields `orphanChallenges`/`orphanSnapshots`, logged by `commands/prune.ts`. The two reject paths of `processMatch` delete both tables' rows with the match (new `deleteLaneSnapshots` statement). No migration. D-122 Update (class B approval) and `docs/DATA_MODEL.md` updated. Regression tests: `prune.test.ts` (extended cutoff test, new "sweeps pre-existing orphan rows even when nothing is prunable"), `matches.test.ts` "rejecting a repaired incomplete match removes its challenges and snapshot rows". Owner follow-up: the next `prune` removes existing orphans.
+
+### B-106 — Item-build aggregation had no participant-id fallback for stale `match_participant_ids` — FIXED
+
+- Severity / Area: S3 / etl (`aggregate-items.ts` `aggregateItemBuilds`; reader-side hardening of review finding TS-07)
+- Steps to reproduce: a database rekeyed before B-105 (`match_participant_ids.puuid` stale, `participants`/`item_events` remapped); run `pnpm etl aggregate`.
+- Expected / Actual: expected the same item builds and starter bundles as with a correct map; actual both the SQL join and the fallback map came from the stale table, so every affected participant was skipped silently.
+- Environment: code path; reproduced by the new unit test (macOS, Node 26).
+- Suspected cause: no second source for the participant id.
+- Fix (commit/ticket): after loading the per-match participant map, missing puuids are filled from the `item_events` rows already loaded (each carries `participant_id` and `puuid`); the SQL join stays the primary source. D-060 Update line mentions it. Regression test: `aggregate-items.test.ts` "resolves participant ids from item_events when match_participant_ids is stale" (asserts the stale case equals the correct-map case).
+
+### B-105 — `rekey` did not remap the timeline-era puuid tables — FIXED
+
+- Severity / Area: S2 / etl (`rekey.ts` `rekeyPuuids` apply transaction; D-060)
+- Steps to reproduce: change `RIOT_API_KEY`, run `pnpm etl rekey`, then `pnpm etl aggregate`.
+- Expected / Actual: expected item builds and starter bundles from every timelined match; actual `aggregateItemBuilds` joins `participants` to `match_participant_ids` by puuid, the join missed for every match timelined before the rekey, and those participants were skipped without a message (`extractor_runs` still marks the matches done, so nothing is refetched).
+- Environment: code path; reproduced by the new unit test (macOS, Node 26).
+- Suspected cause: the three tables were added after D-060 and never added to the rekey.
+- Fix (commit/ticket): the apply transaction updates `match_participant_ids`, `participant_starters` and `participant_challenges` with the same per-match old->new pairs as `participants`/`item_events` (plain `UPDATE`, no `OR REPLACE`). D-060 has an Update line; the module header lists the tables. Regression test: `rekey.test.ts` "remaps match_participant_ids, participant_starters and participant_challenges". The optional reader-side fallback is its own work item.
+
+### B-103 — Sale-undo events were dropped at extraction — FIXED
+
+- Severity / Area: S2 / etl + engine (`timeline-events.ts` `extractTimelineEvents`, `aggregate-items.ts` replay, engine `item-context.ts` `netPurchasedItems`)
+- Steps to reproduce: a timeline with `ITEM_PURCHASED 3078`, `ITEM_SOLD 3078`, `ITEM_UNDO {beforeId: 0, afterId: 3078}` (the sale-undo shape recorded in `docs/reports/d082-audit.md`).
+- Expected / Actual: expected three `item_events` rows, the item owned again; actual `event.itemId ?? event.beforeId ?? event.afterId` stopped at `0` and the event was discarded, so the item stayed sold: later completed items were written one slot too low, enemy threat profiles under-counted items and starter bundles could miss an item. The replays also removed `item_id` for a sale undo, which is only harmless while a single copy is owned.
+- Environment: code path; reproduced by the new unit tests (macOS, Node 26).
+- Suspected cause: `??` does not skip `0`; replay fallback order.
+- Fix (commit/ticket): extraction picks the first positive id; both replays (aggregator and engine) remove `before_id` when present, remove `item_id` only when both ids are absent, then add `after_id`. The `beforeId 0 / afterId > 0` shape stays a sale undo (the trinket purchase-undo ambiguity, audit open question 4, is not resolved here). Header comment of `timeline-events.ts` and `docs/DATA_MODEL.md` updated. Regression tests: `timeline.test.ts` "keeps an ITEM_UNDO that reverts a sale", `packages/engine/test/item-context.test.ts` "netPurchasedItems restores a sold copy on a sale undo (before_id null)", `aggregate-items.test.ts` "restores the slot after a sale undo". Stored matches recover only after the owner resets their `item-events` extractor runs, refetches the timelines and re-aggregates (batch it with the TS-14 refetch).
+
+### B-102 — `loadItemClasses()` swallowed every failure — FIXED
+
+- Severity / Area: S2 / etl (`item-classes.ts` `loadItemClasses`, `aggregate-items.ts`, `packages/shared` item schemas)
+- Steps to reproduce: corrupt `data/item-classes.generated.json` (invalid JSON or a wrong shape) and run `pnpm etl aggregate`.
+- Expected / Actual: expected a clear error (the B-047 pattern for the tags loader); actual both reads were in a bare `try/catch` with `as` casts, the map came back empty, every purchase defaulted to `component` (emits nothing), `item_build` was rewritten with only quest-slot rows and the command reported success. Item ids added by later patches were also classified `component` without notice.
+- Environment: code path; reproduced by the new unit tests (macOS, Node 26).
+- Suspected cause: optional-at-load-time design of the loader.
+- Fix (commit/ticket): new shared `itemClassEntrySchema` and `itemClassesFileSchema` (`patch`/`version` optional), reused by `itemClassesExportSchema`; `ItemClassEntry` now comes from the schema (the duplicated `ItemClass` union is gone). `loadItemClasses(paths?)` validates both files and throws `Cannot load item classes from <path>: <reason>`; only a missing overrides file (`ENOENT`) is accepted. `aggregateItemBuilds` warns once with the count and up to five purchased item ids that have no class (the `component` default is unchanged). `export` now fails on a broken generated file instead of omitting `item-classes.json`. Regression tests: `item-classes.test.ts` (`loadItemClasses` describe: invalid JSON, wrong shape, unknown cls, broken overrides, missing generated file, missing overrides accepted), `packages/shared/test/index.test.ts` (`itemClassesFileSchema`), `aggregate-items.test.ts` "warns about purchased items without a class".
+
+### B-101 — Unenriched-match retry pass ignored the run budgets — FIXED
+
+- Severity / Area: S2 / etl (`matches.ts` `ingestMatches`, `matches-reprocess.ts`, `matches-store.ts` `listUnenrichedMatches`, `enrichment.ts`)
+- Steps to reproduce: league-v4 or champion-mastery endpoints fail while match-v5 works; run `matches --refresh --time-budget 240` (as `etl.yml` does).
+- Expected / Actual: expected the step to exit near its budget (B-071); actual after the player loop the pass retried up to 1000 unenriched matches with no deadline, call budget or failure limit (each failing call costs 5 attempts), so the step could exceed the job timeout and lose the run's snapshot (B-070/B-071 failure mode). It also ran after an early stop, and a rejected key was counted as a failure instead of aborting.
+- Environment: code path; reproduced by the new unit tests (macOS, Node 26).
+- Suspected cause: budgets were checked at player boundaries only; the pass took no limits.
+- Fix (commit/ticket): `reprocessUnenrichedMatches` takes `{ deadline, callBudget }` and checks them before each match, stops after 3 consecutive matches with failures, and rethrows `RiotAuthError`; `ingestMatches` passes the run's limits and skips the pass after an early stop (still awaited, B-044); `enrichment.ts` and `tryEnrich` rethrow `RiotAuthError` so the CLI exits with code 3; `listUnenrichedMatches` orders by `created_at DESC, match_id`. Regression tests in `matches.test.ts`: "does not reprocess unenriched matches beyond the call budget", "skips the reprocess pass after an early stop", "stops at the time budget before starting another player", "stops the reprocess pass after 3 consecutive matches with failures", "aborts when enrichment hits RiotAuthError in the reprocess pass"; the B-044 test still passes.
+
+### B-100 — One permanent timeline error blocked timeline ingestion — FIXED
+
+- Severity / Area: S2 / etl (`timeline.ts` `runTimelinePipelineInner`; refactor R1)
+- Steps to reproduce: a stored match whose timeline returns 404 or fails `riotMatchTimelineSchema`; run `pnpm etl timeline`.
+- Expected / Actual: expected that match to be recorded and skipped; actual the error was rethrown, nothing was written to `extractor_runs`, and because pending matches are ordered newest first every later run reached the same match and aborted again (the workflow step only warns), so `item_events`, `kill_events`, `participant_starters`, `starter_ctx` and `item_build` stopped growing.
+- Environment: code path; reproduced by the new unit tests (macOS, Node 26).
+- Suspected cause: no permanent branch in the catch block.
+- Fix (commit/ticket): new `isPermanentMatchError` in `matches-process.ts` (`RiotSchemaError`, or `RiotApiError` 400/404: the set `processMatch` already rejects; R1). The timeline catch tests auth (rethrow), transient (unchanged), permanent (mark every pending extractor done plus the reserved marker row `error:permanent` in one immediate transaction, count `invalid`, reset the consecutive-failure counter, log the class name only), then rethrows anything else. `invalid` is in the result, the pipeline log and both command summaries; `docs/DATA_MODEL.md` mentions the marker. Regression tests in `timeline.test.ts`: "skips a match whose timeline returns 404 and continues with older matches", the schema variant, and "rethrows an unknown error without marking the match".
+
+### B-099 — Riot client read the response body outside the retry block — FIXED
+
+- Severity / Area: S2 / etl (`riot/client.ts` `RiotClient.request`)
+- Steps to reproduce: a Riot response whose connection closes after the headers (`response.text()` rejects with `TypeError: terminated`, or a `TimeoutError` during the body).
+- Expected / Actual: expected the network retry path (backoff, then `RiotApiError` with status 0); actual the raw error escaped: `matches`, `timeline` and `backfill-summoners` ended with "Fatal error: terminated" (exit 1), while `backfill-challenges`, `backfill-profile-starters` and `profile-sync` recorded the match as permanently without data.
+- Environment: code path; reproduced by the new unit tests (macOS, Node 26).
+- Suspected cause: `updateFromHeaders` and `response.text()` ran after the `try` that wraps the fetch.
+- Fix (commit/ticket): the header update and the body read moved inside the existing `try`, so they share the network retry count, backoff and final `RiotApiError(..., 0, ...)`. The 401/403, 429 and 5xx branches, retry counts and backoff values are unchanged. Regression tests in `riot/client.test.ts`: "retries a response whose body read fails, then succeeds" and "throws RiotApiError status 0 when the body read keeps failing".
+
+### B-097 — Lockfile process probe opened visible console windows — FIXED
+
+- Severity / Area: S3 / desktop (`apps/desktop/src-tauri/src/lcu.rs` `lockfile_from_process`; review finding F-02)
+- Steps to reproduce: Windows 11 release build, League client closed, pick screen open (LCU reading is on by default): the process probe runs every 30 s.
+- Expected / Actual: expected no window; actual (code path, LIKELY) `std::process::Command::output()` started a console program from a `windows_subsystem = "windows"` process without `CREATE_NO_WINDOW`, so Windows opened a console window for each child; when `powershell` ran and printed nothing (client not running) the loop spawned `pwsh` too.
+- Environment: code path only; the agent did not run on Windows.
+- Suspected cause: missing creation flag; loop fell through on an empty successful answer.
+- Fix (commit/ticket): the probe sets `CREATE_NO_WINDOW` (`0x0800_0000`) through `CommandExt::creation_flags`, returns after the first shell that ran successfully (even with empty output), and parses stdout with the new pure `lockfile_next_to_exe`. Script text unchanged; the output-encoding part is B-098 (OPEN). Regression test: `lockfile_next_to_exe_handles_empty_and_real_output`. No automated test can assert that no window appears. The `#[cfg(windows)]` lines were type-checked on macOS with `cargo check --target x86_64-pc-windows-gnu --tests` (mingw-w64), not built with MSVC or run on Windows. Owner to verify on a Windows 11 release build: with the League client closed, keep the pick screen open for two minutes, confirm no console window appears; then start the client and confirm the status line reaches "waiting" or "connected".
+
+### B-096 — `load_app_file` reported every read failure as a missing file — FIXED
+
+- Severity / Area: S2 / desktop (`apps/desktop/src-tauri/src/app_files.rs` `load_from`, review finding F-01)
+- Steps to reproduce: make `pool.json` in the program's config directory unreadable (a directory at that path, non-UTF-8 bytes, a permission error) and open the pool editor.
+- Expected / Actual: expected the existing "Your pool was reset: the file was unreadable" notice (SPECS §2.1: corrupted storage gives an empty pool plus a visible notice); actual `load_from` returned `""` (the first-launch value), so the pool loaded empty with no notice and the next edit overwrote the real file. Same for `settings.json`.
+- Environment: code path; reproduced by the Rust unit tests on macOS 26 arm64.
+- Suspected cause: `fs::read_to_string(..).unwrap_or_default()`.
+- Fix (commit/ticket): `load_from` returns `""` only for `ErrorKind::NotFound` and `Err("cannot read <name>: ...")` for every other error, so the frontend `catch` branches of `loadPool`/`loadSettings` show their existing notices. No TypeScript change. Regression tests: `load_fails_when_the_path_is_not_a_file` (replaces `load_returns_empty_when_the_path_is_not_a_file`, which pinned the defect: a deliberate behaviour change, not a loosened test) and `load_fails_for_non_utf8_content`; `load_returns_empty_for_a_missing_file` keeps the first-launch path. Not verified on Windows (no CI in this batch).
+
+### B-094 — `pull --db` left stale `-wal`/`-shm` sidecars next to the restored database — FIXED
+
+- Severity / Area: S2 / etl (`commands/pull.ts`, `gunzip-file.ts`)
+- Steps to reproduce: stop `pnpm etl matches` with Ctrl+C (the connection is not closed, `DraftOrb.sqlite-wal` survives), then run `pnpm etl pull --db`.
+- Expected / Actual: expected the local database to be the downloaded snapshot; actual SQLite recovered the old WAL against the new main file on the next open, so pages of the old database masked the snapshot (`integrity_check` still `ok`).
+- Environment: reproduced with better-sqlite3 by the new regression test (macOS, Node 26).
+- Suspected cause: `gunzipFile` renames only the main file; sidecars are left in place.
+- Fix (commit/ticket): `gunzipFile` takes an optional `beforeReplace` hook called after a successful decompress and before the rename; the new `restoreDatabase` in `commands/pull.ts` uses it to remove `<db>-wal` and `<db>-shm`, so a failed download still leaves the old database usable. Regression tests: `pull.test.ts` "restored database is not shadowed by a stale WAL" (red before: the old table was visible) and `gunzip-file.test.ts` "calls beforeReplace after a successful decompress and before the rename" / "does not call beforeReplace when the decompress fails". B-090 stays OPEN (its documented workaround, `pull --db`, is now safe).
+
+### B-093 — `rekey` deleted players and cursors for matches it did not scan — FIXED
+
+- Severity / Area: S2 / etl (`rekey.ts` `rekeyPuuids`, D-060)
+- Steps to reproduce: run `pnpm etl rekey` with an expired key (every `getMatch` throws `RiotAuthError`), or with `--limit 10`, or with any failed match fetch.
+- Expected / Actual: expected players and cursors that no scanned match could vouch for to be kept; actual every `players` row and `match-ingest:` cursor outside the successfully scanned matches was deleted as "stale", the command exited 0, and the next `matches --refresh` selected nobody.
+- Environment: code path; reproduced by the new unit tests (macOS, Node 26).
+- Suspected cause: the stale sets were derived from the puuids of successfully scanned matches only; the fetch `catch` swallowed `RiotAuthError` and `--limit` truncated the scan.
+- Fix (commit/ticket): `rekeyPuuids` rethrows `RiotAuthError` before any write, counts fetch failures in the new `matchesFetchFailed` stat (still included in `matchesFailed`), and deletes stale players and cursors only when the scan was complete (no `--limit`, no failed fetch); otherwise it logs how many rows it kept. Renames and merges are unchanged. Regression tests in `rekey.test.ts`: "keeps players and cursors when match fetches fail", "keeps unscanned players and cursors with --limit", "aborts on RiotAuthError without writing". D-060 has an Update line.
 
 ### B-089 — Header "Baseline ranking" pill ignored the matchup flag — FIXED
 

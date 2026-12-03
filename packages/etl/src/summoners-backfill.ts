@@ -17,8 +17,14 @@ import type Database from 'better-sqlite3';
 
 import { openDb } from './db';
 import { resolveDbPath } from './config/paths';
-import { isTransientMatchError } from './matches-process';
-import { RiotAuthError, RiotClient, riotMatchDtoSchema, type Platform } from './riot';
+import { isPermanentMatchError, isTransientMatchError } from './matches-process';
+import {
+  RiotAuthError,
+  RiotClient,
+  RiotSchemaError,
+  riotMatchDtoSchema,
+  type Platform,
+} from './riot';
 
 export interface SummonerBackfillOptions {
   platform?: Platform;
@@ -134,7 +140,7 @@ async function runSummonerBackfillInner(
       );
       const parsed = riotMatchDtoSchema.safeParse(raw);
       if (!parsed.success) {
-        throw new Error(`match detail schema mismatch: ${parsed.error.message}`);
+        throw new RiotSchemaError(match.match_id, parsed.error.message);
       }
       const spells = new Map<string, { s1: number | null; s2: number | null }>();
       for (const p of parsed.data.info.participants) {
@@ -169,6 +175,14 @@ async function runSummonerBackfillInner(
           result.stoppedEarly = true;
           break;
         }
+        continue;
+      }
+      if (isPermanentMatchError(error)) {
+        // 400/404 or schema (B-126): skip it, never write placeholder ids;
+        // the match stays pending but no longer blocks the ones after it.
+        result.skipped += 1;
+        consecutiveFailed = 0;
+        log(`[${index + 1}/${matches.length}] match detail unavailable, skipped`);
         continue;
       }
       throw error;

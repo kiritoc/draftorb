@@ -88,10 +88,11 @@ function exportRunes(row: StoredGameRow): ProfileGame['runes'] {
       .map((selection) => selection.perk)
       .filter((perk): perk is number => typeof perk === 'number'),
   );
+  // In-game row order: offense, flex, defense (D-154, same as the rune export).
   const statShardIds = [
-    perks.statPerks?.defense,
-    perks.statPerks?.flex,
     perks.statPerks?.offense,
+    perks.statPerks?.flex,
+    perks.statPerks?.defense,
   ].filter((id): id is number => typeof id === 'number');
   return {
     keystoneId: row.keystone,
@@ -255,19 +256,24 @@ function readExportSummary(
 /**
  * Write `<id>.json` for every configured profile that has stored data (or an
  * existing export), then regenerate `index.json` from the files present.
- * Returns the written file paths.
+ * Profiles in `skipIds` (failed this run) and profiles that never completed
+ * a sync (`synced_at = 0`) keep their existing file, which the index still
+ * reads (B-128, D-070). Returns the written file paths.
  */
 export function writeProfileExports(
   db: Database.Database,
   config: ProfileConfig,
-  options: { dir: string; nowMs: number },
+  options: { dir: string; nowMs: number; skipIds?: ReadonlySet<string> },
 ): { written: string[]; warnings: string[] } {
   const warnings: string[] = [];
   const written: string[] = [];
   mkdirSync(options.dir, { recursive: true });
 
   for (const entry of config.profiles) {
-    const hasProfile = db.prepare('SELECT 1 FROM profiles WHERE id = ?').get(entry.id);
+    if (options.skipIds?.has(entry.id) === true) continue;
+    const profileRow = db.prepare('SELECT synced_at FROM profiles WHERE id = ?').get(entry.id) as
+      { synced_at: number } | undefined;
+    const hasProfile = profileRow !== undefined;
     const hasGames = db
       .prepare('SELECT 1 FROM profile_games WHERE profile_id = ? LIMIT 1')
       .get(entry.id);
@@ -279,6 +285,8 @@ export function writeProfileExports(
       warnings.push(`profile "${entry.id}" has exported data but no profiles row; skipped`);
       continue;
     }
+    // Never completed a sync: nothing honest to publish yet.
+    if (profileRow.synced_at === 0) continue;
     const exported = buildProfileExport(db, entry, options.nowMs);
     const path = join(options.dir, exportFileName(entry));
     writeFileSync(path, `${JSON.stringify(exported)}\n`, 'utf-8');

@@ -9,7 +9,9 @@
  *
  * Verified payload shapes (docs/reports/d082-audit.md, patch 16.22):
  *  - ITEM_PURCHASED / ITEM_SOLD / ITEM_DESTROYED: {timestamp, participantId,
- *    itemId}; ITEM_UNDO adds {beforeId, afterId, goldGain}.
+ *    itemId}; ITEM_UNDO carries {beforeId, afterId, goldGain} instead. A sale
+ *    undo has beforeId = 0 and afterId = <item>: it is stored with
+ *    item_id = afterId, before_id NULL, after_id = <item> (B-103).
  *  - CHAMPION_KILL: {timestamp, killerId, victimId, assistingParticipantIds,
  *    bounty, shutdownBounty, killStreakLength, ...}; killerId = 0 means the
  *    killer is not a champion (turret/minion) -> killer_pid NULL.
@@ -24,6 +26,10 @@
 import type { ItemsMap } from '@draftorb/shared';
 
 import type { RiotMatchTimeline, RiotMatchTimelineEvent } from './riot';
+
+function positiveId(value: unknown): number | undefined {
+  return typeof value === 'number' && value > 0 ? value : undefined;
+}
 
 export type RawItemEventType = 'purchase' | 'undo' | 'sold' | 'destroyed';
 
@@ -98,7 +104,11 @@ function compareEvents(a: FlatEvent, b: FlatEvent): number {
   return a.ts - b.ts || a.seq - b.seq;
 }
 
-/** Folds `participantFrames.currentGold` into per-team gold totals per frame. */
+/**
+ * Folds `participantFrames.totalGold` (gold earned; `currentGold`, the
+ * unspent gold, only when it is absent) into per-team totals per frame
+ * (B-120): a team that has just shopped must not read as behind.
+ */
 function frameGoldTimeline(
   timeline: RiotMatchTimeline,
   teamByParticipantId: ReadonlyMap<number, number>,
@@ -112,7 +122,7 @@ function frameGoldTimeline(
     for (const [key, value] of Object.entries(participantFrames)) {
       const participantId = Number(key);
       const teamId = teamByParticipantId.get(participantId);
-      const gold = value?.currentGold;
+      const gold = value?.totalGold ?? value?.currentGold;
       if (teamId === undefined || gold === undefined) continue;
       teamGold.set(teamId, (teamGold.get(teamId) ?? 0) + gold);
     }
@@ -307,8 +317,10 @@ export function extractTimelineEvents(
     sorted.forEach((flat, index) => {
       const { event } = flat;
       const eventType = EVENT_TYPE_MAP[event.type];
-      const itemId = event.itemId ?? event.beforeId ?? event.afterId;
-      if (eventType === undefined || itemId === undefined || itemId <= 0) return;
+      // First positive id: `??` would stop at a sale undo's beforeId = 0.
+      const itemId =
+        positiveId(event.itemId) ?? positiveId(event.beforeId) ?? positiveId(event.afterId);
+      if (eventType === undefined || itemId === undefined) return;
       const state = stateAt(flat.ts);
       itemEvents.push({
         participant_id: participantId,

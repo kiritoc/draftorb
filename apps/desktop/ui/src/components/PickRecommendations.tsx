@@ -1,8 +1,8 @@
 /**
  * Recommendation lists section of the pick screen (BL-016b, SPECS §7.1):
  * "From your pool" above "Best overall", the empty-pool call to action,
- * the UI-only "Hide my pool" toggle, dropped-champion notices and the
- * pool editor modal. All list shaping (pick exclusion, rank-gap closing,
+ * the UI-only "Hide my pool" toggle and dropped-champion notices. The pool
+ * editor belongs to the pick screen (B-146). All list shaping (pick exclusion, rank-gap closing,
  * pool filtering) lives here; the screen only supplies engine output.
  */
 
@@ -14,7 +14,6 @@ import type {
   InsufficientDataEntry,
   PickRate,
   PickRateSamples,
-  PoolConfig,
   PoolUnavailableEntry,
   RankBucket,
   Recommendation,
@@ -28,15 +27,12 @@ import { buildInsufficientItems } from '../pick/insufficient-items';
 import { buildPoolUnavailableItems } from '../pick/pool-unavailable';
 import { championName } from '../champion-name';
 import { RecommendationsList, type RecommendationCardContext } from './RecommendationsList';
-import { PoolEditor } from './PoolEditor';
 import { strings } from '../strings';
 
 export interface PickRecommendationsProps {
   role: Role;
   /** Champion ids of the current role's pool (drives the "From your pool" list). */
   poolIds: readonly number[];
-  /** Full program-stored pool, handed to the editor. */
-  poolConfig: PoolConfig;
   champions: Champion[];
   iconVersion?: string | null;
   profileLoad: ProfileLoad;
@@ -53,21 +49,16 @@ export interface PickRecommendationsProps {
   poolUnavailable: readonly PoolUnavailableEntry[];
   insufficientData: readonly InsufficientDataEntry[];
   resetKey: unknown;
-  repoFolder?: string;
-  /** Persists the editor's working copy; resolves to the dropped champion ids. */
-  onSavePool: (pool: PoolConfig) => Promise<number[]>;
-  /** Pool editor open state, owned by the screen (the Edit pool button lives there). */
-  editorOpen: boolean;
+  /** Champion ids dropped by the last pool save (unknown to the catalog). */
+  poolDropped: readonly number[];
+  /** Opens the screen-owned pool editor (empty-pool call to action). */
   onEditorOpenChange: (open: boolean) => void;
-  /** Called after a repo-file export so the difference banner refreshes. */
-  onPoolChanged?: () => void;
 }
 
-/** Both recommendation lists, the empty-pool CTA, the hide toggle and the pool editor. */
+/** Both recommendation lists, the empty-pool CTA, the hide toggle and the dropped notice. */
 export function PickRecommendations({
   role,
   poolIds,
-  poolConfig,
   champions,
   iconVersion = null,
   profileLoad,
@@ -81,14 +72,10 @@ export function PickRecommendations({
   poolUnavailable,
   insufficientData,
   resetKey,
-  repoFolder,
-  onSavePool,
-  editorOpen,
+  poolDropped,
   onEditorOpenChange,
-  onPoolChanged,
 }: PickRecommendationsProps): ReactElement {
   const [hideMyPool, setHideMyPool] = useState(false);
-  const [poolDropped, setPoolDropped] = useState<number[]>([]);
 
   const poolSet = useMemo(() => new Set(poolIds), [poolIds]);
   const removedRanks = useMemo(
@@ -191,19 +178,6 @@ export function PickRecommendations({
         poolIds={poolSet}
         unavailable={overallUnavailable}
         cardContext={cardContext}
-      />
-
-      <PoolEditor
-        open={editorOpen}
-        onClose={() => onEditorOpenChange(false)}
-        pool={poolConfig}
-        champions={champions}
-        iconVersion={iconVersion}
-        repoFolder={repoFolder}
-        onSave={async (next) => {
-          setPoolDropped(await onSavePool(next));
-        }}
-        onPoolChanged={onPoolChanged}
       />
     </>
   );

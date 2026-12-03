@@ -59,11 +59,12 @@ describe('buildRuneIconIndex', () => {
 });
 
 describe('runeIconUrl', () => {
-  it('builds the CDN URL and returns null without a version', () => {
-    expect(runeIconUrl('16.22.1', 'perk-images/x.png')).toBe(
-      'https://ddragon.leagueoflegends.com/cdn/16.22.1/img/perk-images/x.png',
+  // B-145: checked on 2026-11-30 over HTTPS: cdn/16.23.1/img/perk-images/...
+  // returns 403, cdn/img/perk-images/... returns 200 image/png.
+  it('builds the unversioned CDN URL', () => {
+    expect(runeIconUrl('perk-images/x.png')).toBe(
+      'https://ddragon.leagueoflegends.com/cdn/img/perk-images/x.png',
     );
-    expect(runeIconUrl(null, 'perk-images/x.png')).toBeNull();
   });
 });
 

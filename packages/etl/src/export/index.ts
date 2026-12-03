@@ -36,7 +36,7 @@ import {
   latestSchema,
 } from '@draftorb/shared';
 import { latestPatch, PATCH_PATTERN } from '../aggregate';
-import { readAggregateSnapshot } from '../aggregate-meta';
+import { readAggregateSnapshotState } from '../aggregate-meta';
 import { RANKED_SOLO_QUEUE_ID } from '../matches';
 import { comparePatches } from '../matches-store';
 import { defaultManualDataDir, defaultPublicDataDir } from '../config/paths';
@@ -194,7 +194,21 @@ export function exportJson(db: Database.Database, options: ExportOptions = {}): 
     );
   }
   const warnings: string[] = [];
-  // Aggregate tables carry no patch column: they reflect the latest aggregation.
+  // Aggregate tables carry no patch column: the snapshot recorded by
+  // `pnpm etl aggregate` says which patch they were computed for (B-134).
+  const snapshotRead = readAggregateSnapshotState(db);
+  const snapshotMeta = snapshotRead.state === 'ok' ? snapshotRead.meta : undefined;
+  if (snapshotRead.state === 'invalid') {
+    warnings.push(
+      'export: the stored aggregate snapshot is not a valid patch-meta record; patch-meta.json omitted (run `pnpm etl aggregate`)',
+    );
+  }
+  if (typeof snapshotMeta?.patch === 'string' && snapshotMeta.patch !== targetPatch) {
+    warnings.push(
+      `export: aggregates were computed for patch ${snapshotMeta.patch} but are exported as ${targetPatch}; ` +
+        'run `pnpm etl aggregate` for the target patch first',
+    );
+  }
   if (dbLatestPatch !== undefined && targetPatch !== dbLatestPatch) {
     warnings.push(
       `export: requested patch ${targetPatch} differs from the latest patch in the database (${dbLatestPatch}); ` +
@@ -436,7 +450,6 @@ export function exportJson(db: Database.Database, options: ExportOptions = {}): 
   // against (patch_index, currentPatchIndex, catalog max) so the snapshot
   // stays explainable when `patches` later grows. Written only when an
   // aggregate run recorded it; older databases simply omit the file.
-  const snapshotMeta = readAggregateSnapshot(db);
   if (snapshotMeta !== undefined) {
     filesToWrite.push({
       relativePath: 'patch-meta.json',

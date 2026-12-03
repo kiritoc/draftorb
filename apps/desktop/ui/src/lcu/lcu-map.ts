@@ -72,7 +72,8 @@ const ALLY_LIMIT = 4;
 const ENEMY_LIMIT = 5;
 const BAN_LIMIT = 10;
 
-/** LCU position strings -> shared roles (SPECS §2 role enum). */
+/** LCU position strings -> shared roles (SPECS §2 role enum). Matched
+ * case-insensitively: captures show both `"MIDDLE"` and `"top"` (B-115). */
 const POSITION_TO_ROLE: Readonly<Record<string, Role>> = {
   TOP: 'TOP',
   JUNGLE: 'JUNGLE',
@@ -83,7 +84,7 @@ const POSITION_TO_ROLE: Readonly<Record<string, Role>> = {
 
 function participantRole(participant: LcuParticipant): Role | undefined {
   for (const key of ['assignedPosition', 'selectedPosition', 'position'] as const) {
-    const role = POSITION_TO_ROLE[participant[key] ?? ''];
+    const role = POSITION_TO_ROLE[(participant[key] ?? '').toUpperCase()];
     if (role !== undefined) return role;
   }
   return undefined;
@@ -125,7 +126,7 @@ function localPlayerIndex(session: LcuSession): number {
  */
 export function mapLcuSession(session: LcuSession, phase = 'ChampSelect'): LcuDraftSnapshot {
   const myTeam = session.myTeam ?? [];
-  const enemyTeam = session.enemyTeam ?? [];
+  const enemyTeam = session.theirTeam ?? session.enemyTeam ?? [];
 
   const userIndex = localPlayerIndex(session);
   const user = userIndex >= 0 ? myTeam[userIndex] : undefined;

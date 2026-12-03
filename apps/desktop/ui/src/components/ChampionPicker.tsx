@@ -34,9 +34,36 @@ export interface ChampionPickerProps {
   searchLabel?: string;
 }
 
-interface PickerOption {
+export interface PickerOption {
   readonly key: string;
   readonly id: ChampionId | null;
+}
+
+/**
+ * Flat option list for keyboard navigation: "Clear" first whenever the slot
+ * holds a value (even an id missing from the catalog, B-152), then the
+ * filtered champions in render order.
+ */
+export function pickerOptions(hasValue: boolean, filtered: readonly Champion[]): PickerOption[] {
+  return [
+    ...(hasValue ? [{ key: 'clear', id: null }] : []),
+    ...filtered.map((champion) => ({ key: `champion-${champion.id}`, id: champion.id })),
+  ];
+}
+
+/**
+ * Escape while the list is open closes only the list (B-147): the key press
+ * is cancelled so a surrounding modal `<dialog>` (the pool editor) does not
+ * also get a close request. Escape with the list closed still reaches it.
+ */
+export function closePickerOnEscape(
+  event: Pick<KeyboardEvent, 'key' | 'preventDefault'>,
+  close: () => void,
+): boolean {
+  if (event.key !== 'Escape') return false;
+  event.preventDefault();
+  close();
+  return true;
 }
 
 export function ChampionPicker({
@@ -56,6 +83,7 @@ export function ChampionPicker({
   const valueId = useId();
   const rootRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
+  const listboxRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -66,11 +94,11 @@ export function ChampionPicker({
       }
     };
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
+      closePickerOnEscape(event, () => {
         setOpen(false);
         setQuery('');
         buttonRef.current?.focus();
-      }
+      });
     };
     document.addEventListener('pointerdown', onPointerDown);
     document.addEventListener('keydown', onKeyDown);
@@ -90,14 +118,18 @@ export function ChampionPicker({
     .filter((champion) => champion.name.toLowerCase().includes(query.toLowerCase()))
     .slice(0, PICKER_RESULT_LIMIT);
 
-  // Flat option list for keyboard navigation: "Clear" first when a champion
-  // is selected, then the filtered champions (same order as rendered).
-  const options: PickerOption[] = [
-    ...(selected !== undefined ? [{ key: 'clear', id: null }] : []),
-    ...filtered.map((champion) => ({ key: `champion-${champion.id}`, id: champion.id })),
-  ];
+  const hasValue = value !== null;
+  const options = pickerOptions(hasValue, filtered);
   const active = options.length === 0 ? -1 : Math.min(activeIndex, options.length - 1);
   const optionId = (index: number) => `${listboxId}-option-${index}`;
+
+  // B-151: keep the keyboard-highlighted option visible. Focus stays on the
+  // search input, so the browser does not scroll the listbox by itself.
+  useEffect(() => {
+    if (!open || active < 0) return;
+    const option = listboxRef.current?.querySelector<HTMLElement>(`[id="${optionId(active)}"]`);
+    option?.scrollIntoView({ block: 'nearest' });
+  }, [open, active]);
 
   const handleSelect = useCallback(
     (id: ChampionId | null) => {
@@ -158,13 +190,16 @@ export function ChampionPicker({
           <span id={valueId} className="truncate">
             {selected
               ? `${selected.name} · ${selected.roles.map((role) => strings.roleNames[role]).join(', ')}`
-              : placeholder}
+              : value !== null
+                ? strings.championFallback(value)
+                : placeholder}
           </span>
         </span>
         <span className="text-slate-400">{open ? '▲' : '▼'}</span>
       </button>
       {open && (
         <div
+          ref={listboxRef}
           role="listbox"
           id={listboxId}
           aria-label={placeholder}
@@ -181,9 +216,9 @@ export function ChampionPicker({
             onKeyDown={handleSearchKeyDown}
             placeholder={strings.championSearch}
             aria-label={searchLabel ?? placeholder}
-            className="w-full border-b border-slate-300 bg-white px-3 py-2 text-slate-900 focus:outline-none focus:border-indigo-400 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
+            className="sticky top-0 w-full border-b border-slate-300 bg-white px-3 py-2 text-slate-900 focus:outline-none focus:border-indigo-400 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
           />
-          {selected ? (
+          {hasValue ? (
             <button
               type="button"
               role="option"
@@ -197,7 +232,7 @@ export function ChampionPicker({
             </button>
           ) : null}
           {filtered.map((champion, index) => {
-            const optionIndex = (selected !== undefined ? 1 : 0) + index;
+            const optionIndex = (hasValue ? 1 : 0) + index;
             return (
               <button
                 type="button"

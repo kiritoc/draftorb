@@ -199,13 +199,15 @@ export const riotMatchTimelineEventSchema = z
 export type RiotMatchTimelineEvent = z.infer<typeof riotMatchTimelineEventSchema>;
 
 /**
- * Per-participant frame state (T-051): only `currentGold` is consumed for the
- * per-purchase team gold difference; everything else stays passthrough.
+ * Per-participant frame state (T-051): `totalGold` (gold earned) feeds the
+ * per-purchase team gold difference, with `currentGold` (unspent gold) as the
+ * fallback when it is absent (B-120); everything else stays passthrough.
  */
 export const riotMatchTimelineParticipantFrameSchema = z
   .object({
     participantId: z.number().int().optional(),
     currentGold: z.number().optional(),
+    totalGold: z.number().optional(),
   })
   .passthrough();
 export type RiotMatchTimelineParticipantFrame = z.infer<

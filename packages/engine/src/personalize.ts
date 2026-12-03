@@ -16,6 +16,8 @@
 import {
   PERSONAL_RESULT_SCHEMA_VERSION,
   type DraftInput,
+  type PersonalizedEntry,
+  type PersonalizedResult,
   type ProfileExport,
   type ProfileGame,
   type RankBucket,
@@ -24,7 +26,7 @@ import {
   type Role,
 } from '@draftorb/shared';
 
-import { DEFAULT_CONFIG, rankToBucket } from './config.js';
+import { DEFAULT_CONFIG, GLOBAL_PRIOR, rankToBucket } from './config.js';
 import { baselineGate, baselinePrior } from './levels.js';
 import { indexBaselines } from './recommend-indexes.js';
 import { resolveKnownSlots } from './recommend-slots.js';
@@ -121,46 +123,10 @@ export interface PersonalizeContext {
 /** Fallback levels, L1 (most specific) to L5 (champion overall). */
 export type FallbackLevel = 1 | 2 | 3 | 4 | 5;
 
-export interface PersonalizedEntry {
-  readonly championId: number;
-  /** 1-based position in the personalized list. */
-  readonly rank: number;
-  /** Rank in the unchanged overall list (tie-break + meta reference). */
-  readonly overallRank: number;
-  /** Unchanged meta `score(c)` of the input recommendation. */
-  readonly metaScore: number;
-  /**
-   * D-073/D-089 blend: `(1 - trust) * metaNorm + trust * p` under
-   * `blendMode: 'rankNorm'`, `sigmoid((1 - trust) * logit(metaScore) +
-   * trust * logit(p))` under `'logit'`; insufficient-data entries keep the
-   * meta reference (`metaScore` under 'logit', `metaNorm` under 'rankNorm')
-   * so all entries share the same units.
-   */
-  readonly personalizedScore: number;
-  /** Shrunk profile win rate (fraction); null when data is insufficient. */
-  readonly profileWinRate: number | null;
-  /** Effective sample size at the matched fallback level. */
-  readonly nEff: number;
-  /** Level that supplied the estimate; null when insufficient. */
-  readonly fallbackLevel: FallbackLevel | null;
-  /**
-   * `round(100 * (p - w0))` percentage points vs the champion's baseline win
-   * rate `w0` for `baselineBucket` (D-080); null when the baseline row has
-   * no weighted evidence or fails the baseline gate.
-   */
-  readonly deltaVsBaselinePp: number | null;
-  /** Baseline win rate `w0` (fraction) for `baselineBucket`; null when omitted. */
-  readonly baselineWinRate: number | null;
-  /** Rank bucket the baseline was read for; null when `baselineWinRate` is. */
-  readonly baselineBucket: RankBucket | null;
-  /** True when no fallback level reached `minGames` (D-075). */
-  readonly insufficientData: boolean;
-}
-
-export interface PersonalizeResult {
-  readonly schemaVersion: typeof PERSONAL_RESULT_SCHEMA_VERSION;
-  readonly entries: readonly PersonalizedEntry[];
-}
+// The output contract lives in @draftorb/shared (`personalizedResultSchema`,
+// B-142); these names stay exported because the frozen apps/web imports them.
+export type { PersonalizedEntry } from '@draftorb/shared';
+export type PersonalizeResult = PersonalizedResult;
 
 interface WeightedGame {
   readonly game: ProfileGame;
@@ -325,6 +291,8 @@ export function personalize(
   const baselineIdx = indexBaselines(data.baselines, context.rankBucket);
   const baselineMinGames = config.baselineMinGames ?? DEFAULT_CONFIG.minGames;
   const baselineK0 = config.baselineK0 ?? DEFAULT_CONFIG.k0;
+  // D-089: an omitted blendMode means 'logit', not the legacy blend (B-159).
+  const blendMode = config.blendMode ?? 'logit';
 
   // In-scope games: only games the profile played in the drafted role, and
   // only when that role is in scope (SUPPORT/TOP/JUNGLE, D-097). Other
@@ -349,7 +317,7 @@ export function personalize(
     profileGamesW += w.weight;
     if (w.game.win) profileWinsW += w.weight;
   }
-  const pProfile = profileGamesW > 0 ? profileWinsW / profileGamesW : 0.5;
+  const pProfile = profileGamesW > 0 ? profileWinsW / profileGamesW : GLOBAL_PRIOR;
 
   const total = recommendations.length;
   const entries: PersonalizedEntry[] = recommendations.map((rec) => {
@@ -378,7 +346,7 @@ export function personalize(
         rank: 0,
         overallRank: rec.rank,
         metaScore: rec.score,
-        personalizedScore: config.blendMode === 'logit' ? rec.score : metaNorm,
+        personalizedScore: blendMode === 'logit' ? rec.score : metaNorm,
         profileWinRate: null,
         nEff: bestNEff,
         fallbackLevel: null,
@@ -397,7 +365,7 @@ export function personalize(
     // `logit(metaScore)` against `logit(p)` — so the units match. The
     // log-odds are clamped at BLEND_EPS so p = 0/1 stays finite.
     const personalizedScore =
-      config.blendMode === 'logit'
+      blendMode === 'logit'
         ? sigmoid((1 - trust) * logit(rec.score, BLEND_EPS) + trust * logit(p, BLEND_EPS))
         : (1 - trust) * metaNorm + trust * p;
 

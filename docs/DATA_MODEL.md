@@ -35,8 +35,8 @@ CREATE TABLE item_events (    -- RAW timeline item events (T-051 Phase B, D-084)
   participant_id INTEGER NOT NULL, puuid TEXT NOT NULL,
   ts_ms INTEGER NOT NULL, seq INTEGER NOT NULL DEFAULT 0,  -- per-participant order; same-ms duplicates preserved
   event_type TEXT NOT NULL,   -- 'purchase' | 'undo' | 'sold' | 'destroyed'
-  item_id INTEGER NOT NULL, before_id INTEGER, after_id INTEGER,  -- ITEM_UNDO payload
-  team_gold_diff INTEGER NOT NULL, kills_diff INTEGER NOT NULL,   -- purchaser team minus enemy team at ts_ms
+  item_id INTEGER NOT NULL, before_id INTEGER, after_id INTEGER,  -- ITEM_UNDO payload; a sale undo (beforeId 0) has before_id NULL, item_id = after_id = the restored item (B-103)
+  team_gold_diff INTEGER NOT NULL, kills_diff INTEGER NOT NULL,   -- purchaser team minus enemy team at ts_ms (gold = summed participant `totalGold`, `currentGold` only when absent; B-120)
   PRIMARY KEY (match_id, participant_id, ts_ms, seq)
 );
 CREATE TABLE kill_events (    -- CHAMPION_KILL facts (D-084)
@@ -46,7 +46,8 @@ CREATE TABLE kill_events (    -- CHAMPION_KILL facts (D-084)
   PRIMARY KEY (match_id, seq)
 );
 CREATE TABLE match_participant_ids (match_id TEXT NOT NULL, participant_id INTEGER NOT NULL, puuid TEXT NOT NULL, PRIMARY KEY (match_id, participant_id));
-CREATE TABLE lane_snapshots (   -- per-participant stats at minutes 5/10/15/20/25 (T-122)
+-- lane_snapshots and participant_challenges have no FK to matches: `prune` and the `matches` reject paths delete their rows explicitly, and `prune` sweeps orphans (B-107, D-122 Update)
+CREATE TABLE lane_snapshots (   -- per-participant stats at minutes 5/10/15/20/25 (T-122); gold = totalGold, cs = minions + jungle monsters, position = "x,y" (B-120)
   match_id TEXT NOT NULL, participant_id INTEGER NOT NULL, minute INTEGER NOT NULL,
   ts_ms INTEGER NOT NULL, position TEXT, level INTEGER, gold INTEGER, xp INTEGER, cs INTEGER,
   PRIMARY KEY (match_id, participant_id, minute)
@@ -55,9 +56,9 @@ CREATE TABLE participant_challenges (  -- raw match-detail challenges JSON (T-12
   match_id TEXT NOT NULL, puuid TEXT NOT NULL, participant_id INTEGER, challenges_json TEXT,
   PRIMARY KEY (match_id, puuid)
 );  -- challenges_json NULL = checked, payload absent/unavailable; populated by matches ingestion + `etl backfill-challenges`
-CREATE TABLE extractor_runs (match_id TEXT NOT NULL, extractor TEXT NOT NULL, PRIMARY KEY (match_id, extractor));  -- resumable backfill
+CREATE TABLE extractor_runs (match_id TEXT NOT NULL, extractor TEXT NOT NULL, PRIMARY KEY (match_id, extractor));  -- resumable backfill; extractor 'error:permanent' marks a match whose timeline failed with 400/404 or a schema error (B-100)
 CREATE TABLE participant_starters (match_id TEXT NOT NULL, participant_id INTEGER NOT NULL, puuid TEXT NOT NULL, bundle_json TEXT NOT NULL, PRIMARY KEY (match_id, participant_id));
-CREATE TABLE item_state_scale (patch TEXT NOT NULL, time_bucket TEXT NOT NULL, sample_count INTEGER NOT NULL, gold_sd REAL NOT NULL, PRIMARY KEY (patch, time_bucket));
+CREATE TABLE item_state_scale (patch TEXT NOT NULL, time_bucket TEXT NOT NULL, sample_count INTEGER NOT NULL, gold_sd REAL NOT NULL, PRIMARY KEY (patch, time_bucket));  -- one sample per (match, team, bucket): the team gold diff at that team's first purchase in the bucket; sample_count = distinct matches (B-131)
 CREATE TABLE ingest_state (key TEXT PRIMARY KEY, value TEXT);  -- cursors for resumability
 CREATE TABLE match_rejects (  -- matches seen and rejected, deduped across players
   match_id TEXT PRIMARY KEY,
@@ -172,7 +173,7 @@ Rank buckets: every `rank_bucket` column and every exported `bucket` field uses 
 - `rune_ctx(champion_id, my_role, rank_bucket, context_key, context_level, perks_hash, perks_json, wins_w, games_w, games_w2, players)` (`context_key` = D-021 back-off level, SPECS §8.1; `context_level` = back-off hierarchy: lane contexts increment as slots drop (3-slot=1, 2-slot=2, 1-slot=3), damage mix=4, global=5; `rank_bucket` = user rank bucket, weighted by `expertWeight` (games below the bucket excluded, above boosted up to `wMax`, migration 011); experts = in-window `champion_games >= minChampGames` or `mastery_points >= minMasteryPoints`)
 - `summoner_ctx(champion_id, my_role, rank_bucket, context_key, context_level, spell_pair, wins_w, games_w, games_w2, players)` (BL-031a, migration 022; same back-off hierarchy and evidence fields as `rune_ctx`; `spell_pair` = unordered normalized `"minId:maxId"` summoner spell pair from `participants.summoner1_id/summoner2_id` — NULL pairs skipped until `etl backfill-summoners` fills them)
 - `starter_ctx(champion_id, my_role, rank_bucket, context_key, context_level, bundle_key, wins_w, games_w, games_w2, players)` (BL-031a, migration 022; aggregates the net starter bundles in `participant_starters` — D-086 bundle half; `champion_id`/`my_role` NULL only on cross-role `global` rows, `context_level` 1 = exact lane `lane:<slots>`, 2 = champion, 3 = role, 4 = global; `bundle_key` = engine `starterBundleKey` output `"itemId:count,..."`)
-- `item_build(champion_id, my_role, slot_idx, time_bucket, state_bucket, profile_key, lane_key, decision_kind, item_id, wins_w, games_w, games_w2, players)` (D-022/D-082 Phase B, D-102, D-106 role quests BL-043b; `decision_kind` = `item` for purchased completed/boots/starter/quest-slot items, `path` for first acquisitions of `quest_reward`/`jungle_path` items — path rows never occupy item slots; `slot_idx` = completed-item index derived by net replay of raw events (undo/sold/destroyed net out), 0 = starting purchases within `starterWindowSeconds`, 1..6 = completed items (boots included except for ADC); `slot_idx = 7` (`ITEM_QUEST_SLOT_IDX`) is the dedicated role-quest slot: ADC `boots`-class purchases (D-106 7th slot, excluded from the ADC completed index) and SUPPORT control-ward purchases (item 3340, `CONTROL_WARD_ITEM_IDS`, SUPPORT role only — other roles' ward buys stay invisible as consumables); MID free tier-3 boots and TOP Teleport quest are unmeasurable from stored data and unmodeled (BL-043a audit, D-145); `time_bucket` = 5-min purchase bucket; `state_bucket` = `ahead|even|behind` — time-normalized z-score vs `item_state_scale` gold sd (`stateBucketMode`, falls back to absolute thresholds without scale); `profile_key` = threat-weighted enemy damage mix `AD|AP|mixed|unknown` computed AT PURCHASE TIME from `kill_events` + `ownedItemsAt` (`unknown` when the match has no kill events); `lane_key` = `lane:` + influence-sorted lane-context slots, empty outside the `lane` phase (quest-slot rows are always `mid` phase, so `lane_key` is always empty for them); `players` = distinct expert puuids behind the row, like `rune_ctx.players`; exports add `laneArch` = archetype of the most influential slot for backoff and `questSlot: true` on contexts with `slotIdx >= 7`)
+- `item_build(champion_id, my_role, slot_idx, time_bucket, state_bucket, profile_key, lane_key, decision_kind, item_id, wins_w, games_w, games_w2, players)` (D-022/D-082 Phase B, D-102, D-106 role quests BL-043b; `decision_kind` = `item` for purchased completed/boots/starter/quest-slot items, `path` for first acquisitions of `quest_reward`/`jungle_path` items — path rows never occupy item slots; `slot_idx` = completed-item index derived by net replay of raw events (undo/sold/destroyed net out; an undone purchase contributes no row, B-104; a row key counts at most once per participant per game except SUPPORT control wards in the quest slot, D-149), 0 = starting purchases within `starterWindowSeconds`, 1..6 = completed items (boots included except for ADC); `slot_idx = 7` (`ITEM_QUEST_SLOT_IDX`) is the dedicated role-quest slot: ADC `boots`-class purchases (D-106 7th slot, excluded from the ADC completed index) and SUPPORT control-ward purchases (item 2055 Control Ward since D-148, which corrected 3340, the Stealth Ward trinket; `CONTROL_WARD_ITEM_IDS`, SUPPORT role only — other roles' ward buys stay invisible as consumables); MID free tier-3 boots and TOP Teleport quest are unmeasurable from stored data and unmodeled (BL-043a audit, D-145); `time_bucket` = 5-min purchase bucket; `state_bucket` = `ahead|even|behind` — time-normalized z-score vs `item_state_scale` gold sd (`stateBucketMode`, falls back to absolute thresholds without scale); `profile_key` = threat-weighted enemy damage mix `AD|AP|mixed|unknown` computed AT PURCHASE TIME from `kill_events` + `ownedItemsAt` (`unknown` when the match has no kill events); `lane_key` = `lane:` + influence-sorted lane-context slots, empty outside the `lane` phase (quest-slot rows are always `mid` phase, so `lane_key` is always empty for them); `players` = distinct expert puuids behind the row, like `rune_ctx.players`; exports add `laneArch` = archetype of the most influential slot for backoff and `questSlot: true` on contexts with `slotIdx >= 7`)
 
 Adding a role means data only: no schema or code change. Migration 004 (T-011.b) creates these tables.
 
@@ -295,6 +296,8 @@ profiles/<id>.json                   // one file per configured profile
   "mastery": [{ "championId": 23, "points": 152345, "level": 7 }]
 }
 ```
+
+`statShardIds` (here and in the rune exports) lists the stat shards in in-game row order: offense, flex, defense (D-154).
 
 Anonymization rules (D-069, enforced by the exporter and covered by tests): export ONLY champion ids, role, ally ADC and enemy ADC/support champion ids, enemy team champion ids, rune page ids, summoner spell ids, item ids in build order, win/loss and the game day (`createdAtDay` = unix days). NEVER export other players' names, Riot IDs or puuids, and no match ids. The profile owner's own Riot ID appears only in the `riotId`/`label` block — the owner's explicit, documented choice.
 

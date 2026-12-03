@@ -16,7 +16,7 @@ import type Database from 'better-sqlite3';
 
 import { openDb } from './db';
 import { resolveDbPath } from './config/paths';
-import { isTransientMatchError } from './matches-process';
+import { isPermanentMatchError, isTransientMatchError } from './matches-process';
 import { RiotAuthError, RiotClient, type Platform } from './riot';
 import { extractTimelineEvents, type TimelineParticipantRef } from './timeline-events';
 import {
@@ -27,6 +27,13 @@ import {
   type TimelineExtractor,
   type TimelineMatchContext,
 } from './timeline-extractors';
+
+/**
+ * Reserved `extractor_runs.extractor` value for a match whose timeline failed
+ * permanently (400/404 or schema). It lets the owner find and deliberately
+ * retry these matches; `pendingMatches` never counts it.
+ */
+export const TIMELINE_ERROR_MARKER = 'error:permanent';
 
 export interface TimelineRunOptions {
   platform?: Platform;
@@ -47,6 +54,8 @@ export interface TimelineRunResult {
   extractorsDone: number;
   skipped: number;
   failed: number;
+  /** Matches whose timeline failed permanently (400/404 or schema); marked done. */
+  invalid: number;
   stoppedEarly: boolean;
   budgetExhausted: boolean;
 }
@@ -155,6 +164,7 @@ async function runTimelinePipelineInner(
     extractorsDone: 0,
     skipped: 0,
     failed: 0,
+    invalid: 0,
     stoppedEarly: false,
     budgetExhausted: false,
   };
@@ -228,6 +238,21 @@ async function runTimelinePipelineInner(
         }
         continue;
       }
+      if (isPermanentMatchError(error)) {
+        const mark = db.transaction(() => {
+          for (const extractor of pending) {
+            markExtractorDone(db, match.match_id, extractor.name);
+          }
+          markExtractorDone(db, match.match_id, TIMELINE_ERROR_MARKER);
+        });
+        mark.immediate();
+        result.invalid += 1;
+        consecutiveFailed = 0;
+        // Class name only: the message carries the URL and the match id.
+        const kind = error instanceof Error ? error.name : 'Error';
+        log(`[${index + 1}/${matches.length}] match skipped: permanent ${kind}`);
+        continue;
+      }
       throw error;
     }
   }
@@ -236,7 +261,7 @@ async function runTimelinePipelineInner(
     `Timeline pipeline ${result.stoppedEarly ? 'stopped early' : 'complete'}: ` +
       `${result.fetched} matches, ${result.events} events, ` +
       `${result.extractorsDone} extractor runs, ${result.skipped} skipped, ` +
-      `${result.failed} failed${result.budgetExhausted ? `, call budget ${options.callBudget} reached` : ''}.`,
+      `${result.invalid} invalid, ${result.failed} failed${result.budgetExhausted ? `, call budget ${options.callBudget} reached` : ''}.`,
   );
   return result;
 }

@@ -9,9 +9,10 @@
  * Usage (Windows, during or after a game — champ select works too):
  *   pnpm exec tsx scripts/live-client-probe.ts [--out DIR] [--lcu-lockfile PATH]
  *
- * Defaults: --out ./live-probe-output (gitignored pattern: never commit the
- * dumps). Player identifiers (summonerName, gameName, tagLine, displayName)
- * are redacted in every written file before it hits disk.
+ * Defaults: --out ./live-probe-output (gitignored: never commit the dumps).
+ * Player identifiers (Riot IDs, summoner names, puuids, event participant
+ * names; see REDACTED_KEYS) are redacted in every written file before it hits
+ * disk, by key and wherever the same value reappears.
  *
  * Notes:
  *   - LCU is local HTTPS with a self-signed cert; this probe disables TLS
@@ -43,8 +44,21 @@ const REDACTED_KEYS = new Set([
   'gameName',
   'tagLine',
   'displayName',
+  'riotId',
   'riotIdGameName',
+  'riotIdTagLine',
+  'puuid',
+  'summonerId',
+  'accountId',
+  'KillerName',
+  'VictimName',
+  'Assisters',
+  'Recipient',
+  'Acer',
 ]);
+
+/** Shorter removed values are not searched for elsewhere (common words). */
+const MIN_REPEATED_VALUE_LENGTH = 3;
 
 export interface ProbeOptions {
   out: string;
@@ -222,20 +236,62 @@ export function keyPaths(value: unknown, prefix = '', depth = 0, out: string[] =
   return out;
 }
 
-/**
- * Deep-clone a JSON value with player-identifying fields replaced by
- * '[redacted]', so dumps can be shared on the public issue safely.
- */
-export function redactPersonalData(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(redactPersonalData);
+function redactByKey(value: unknown, removed: Set<string>): unknown {
+  if (Array.isArray(value)) return value.map((item) => redactByKey(item, removed));
   if (value !== null && typeof value === 'object') {
     const out: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-      out[k] = REDACTED_KEYS.has(k) ? '[redacted]' : redactPersonalData(v);
+      if (REDACTED_KEYS.has(k)) {
+        collectStrings(v, removed);
+        out[k] = '[redacted]';
+      } else {
+        out[k] = redactByKey(v, removed);
+      }
     }
     return out;
   }
   return value;
+}
+
+function collectStrings(value: unknown, into: Set<string>): void {
+  if (typeof value === 'string') {
+    if (value.length >= MIN_REPEATED_VALUE_LENGTH) into.add(value);
+  } else if (Array.isArray(value)) {
+    for (const item of value) collectStrings(item, into);
+  } else if (value !== null && typeof value === 'object') {
+    for (const item of Object.values(value)) collectStrings(item, into);
+  }
+}
+
+function redactValues(value: unknown, removed: readonly string[]): unknown {
+  if (typeof value === 'string') {
+    let text = value;
+    for (const name of removed) text = text.split(name).join('[redacted]');
+    return text;
+  }
+  if (Array.isArray(value)) return value.map((item) => redactValues(item, removed));
+  if (value !== null && typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      out[k] = redactValues(v, removed);
+    }
+    return out;
+  }
+  return value;
+}
+
+/**
+ * Deep-clone a JSON value with player-identifying fields replaced by
+ * '[redacted]' (B-108): first by key name, then every removed name is also
+ * blanked where it reappears inside other string values (event payloads
+ * repeat player names under other keys). Non-mutating.
+ */
+export function redactPersonalData(value: unknown): unknown {
+  const removed = new Set<string>();
+  const byKey = redactByKey(value, removed);
+  // Longest first, so a name that contains another is replaced whole.
+  const names = [...removed].sort((a, b) => b.length - a.length);
+  return names.length === 0 ? byKey : redactValues(byKey, names);
 }
 
 const LCU_ENDPOINTS = [
@@ -327,11 +383,12 @@ async function main(): Promise<void> {
 
   writeFileSync(join(out, 'summary.json'), JSON.stringify(redactPersonalData(summary), null, 2));
   console.log(
-    `\nDumps + summary written to ${out}/ — attach summary.json and the live-*.json files to issue #180.`,
+    `\nDumps + summary written to ${out}/. Do not commit them; review them before sharing.`,
   );
   console.log(
-    'Player identifiers (summonerName/gameName/tagLine/displayName) are already redacted; ' +
-      'still do not commit the dumps.',
+    'Player identifiers (Riot IDs, summoner names, puuids, event participant names) are ' +
+      'redacted by key and by value; check the files for anything left before attaching ' +
+      'summary.json or a live-*.json file to an issue.',
   );
 }
 

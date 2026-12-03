@@ -17,6 +17,32 @@ describe('describeDataStatus', () => {
     expect(patch).toBe('Patch 17.3 (data label; public name unknown)');
   });
 
+  it('names the failure on a stale fallback instead of always saying offline', () => {
+    const incompatible = describeDataStatus({
+      kind: 'loaded',
+      patch: '16.22',
+      generatedAt: 'today',
+      stale: true,
+      failure: 'incompatible',
+    });
+    expect(incompatible.freshness).not.toContain('offline');
+    expect(incompatible.freshness).toContain('update DraftOrb');
+    const network = describeDataStatus({
+      kind: 'loaded',
+      patch: '16.22',
+      generatedAt: 'today',
+      stale: true,
+      failure: 'network',
+    });
+    expect(network.freshness).toContain('offline');
+  });
+
+  it('explains a failed first download', () => {
+    const failed = describeDataStatus({ kind: 'none', failure: 'network' });
+    expect(failed.freshness).not.toBe(describeDataStatus({ kind: 'none' }).freshness);
+    expect(failed.freshness).toContain('offline');
+  });
+
   it('keeps the empty state', () => {
     expect(describeDataStatus({ kind: 'none' })).toEqual({
       patch: 'Patch —',

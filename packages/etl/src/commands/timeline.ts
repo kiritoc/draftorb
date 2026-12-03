@@ -49,6 +49,7 @@ async function runTimeline(args: string[]): Promise<void> {
     log.info(
       `Done: ${result.fetched} timelines fetched (${result.events} raw events, ` +
         `${result.extractorsDone} extractor runs), ${result.skipped} skipped, ` +
+        `${result.invalid} invalid, ` +
         `${result.failed} failed.`,
     );
     if (result.stoppedEarly) {

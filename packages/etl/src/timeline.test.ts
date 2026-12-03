@@ -8,7 +8,8 @@ import { openDb, migrate } from './db';
 import { seedPatches } from './patches.test-helpers';
 import { runTimelinePipeline } from './timeline';
 import type { RiotMatchTimeline, RiotMatchTimelineEvent } from './riot';
-import { RiotApiError, type RiotClient } from './riot';
+import { RiotApiError, RiotSchemaError, type RiotClient } from './riot';
+import { TIMELINE_ERROR_MARKER } from './timeline';
 
 const PATCH = '16.21';
 
@@ -183,6 +184,50 @@ describe('runTimelinePipeline', () => {
     });
   });
 
+  function failingFor(failing: string, error: Error): RiotClient {
+    return {
+      getMatchTimeline: vi.fn(async (_platform: string, matchId: string) => {
+        if (matchId === failing) throw error;
+        return makeTimeline([]);
+      }),
+    } as unknown as RiotClient;
+  }
+
+  for (const [label, error] of [
+    ['returns 404', new RiotApiError('boom', 404, 'https://x')],
+    ['fails schema validation', new RiotSchemaError('https://x', 'bad shape')],
+  ] as const) {
+    it(`skips a match whose timeline ${label} and continues with older matches`, async () => {
+      await withDb(async (db) => {
+        for (const id of ['m1', 'm2', 'm3']) seedMatch(db, id);
+        const client = failingFor('m1', error);
+        const messages: string[] = [];
+        const result = await runTimelinePipeline({
+          db,
+          client,
+          onProgress: (m) => messages.push(m),
+        });
+        expect(result.invalid).toBe(1);
+        expect(result.fetched).toBe(2);
+        expect(extractorRuns(db, 'm1')).toContain(TIMELINE_ERROR_MARKER);
+        expect(messages.join('\n')).not.toContain('m1');
+
+        const again = failingFor('m1', error);
+        await runTimelinePipeline({ db, client: again });
+        expect(again.getMatchTimeline).not.toHaveBeenCalled();
+      });
+    });
+  }
+
+  it('rethrows an unknown error without marking the match', async () => {
+    await withDb(async (db) => {
+      seedMatch(db, 'm1');
+      const client = mockClient(new TypeError('terminated'));
+      await expect(runTimelinePipeline({ db, client })).rejects.toThrow('terminated');
+      expect(extractorRuns(db, 'm1')).toHaveLength(0);
+    });
+  });
+
   it('stops early after 3 consecutive transient failures', async () => {
     await withDb(async (db) => {
       for (const id of ['m1', 'm2', 'm3', 'm4']) seedMatch(db, id);
@@ -216,6 +261,62 @@ describe('runTimelinePipeline', () => {
       expect(client.getMatchTimeline).toHaveBeenCalledTimes(2);
       const again = await runTimelinePipeline({ db, client });
       expect(again.fetched).toBe(1);
+    });
+  });
+
+  it('uses totalGold for team_gold_diff (B-120)', async () => {
+    await withDb(async (db) => {
+      seedMatch(db, 'm1');
+      const tl = makeTimeline([
+        { timestamp: 10_000, type: 'ITEM_PURCHASED', participantId: 1, itemId: 3078 },
+      ]);
+      const frame = tl.info.frames[0];
+      if (frame === undefined) throw new Error('fixture frame missing');
+      frame.participantFrames = {
+        '1': { participantId: 1, currentGold: 0, totalGold: 9000 },
+        '2': { participantId: 2, currentGold: 3000, totalGold: 6000 },
+      };
+      await runTimelinePipeline({ db, client: mockClient(tl) });
+      expect(itemEventRows(db, 'm1')[0]).toMatchObject({ team_gold_diff: 3000 });
+    });
+  });
+
+  it('falls back to currentGold when totalGold is absent', async () => {
+    await withDb(async (db) => {
+      seedMatch(db, 'm1');
+      const tl = makeTimeline([
+        { timestamp: 10_000, type: 'ITEM_PURCHASED', participantId: 1, itemId: 3078 },
+      ]);
+      const frame = tl.info.frames[0];
+      if (frame === undefined) throw new Error('fixture frame missing');
+      frame.participantFrames = {
+        '1': { participantId: 1, currentGold: 700 },
+        '2': { participantId: 2, currentGold: 200 },
+      };
+      await runTimelinePipeline({ db, client: mockClient(tl) });
+      expect(itemEventRows(db, 'm1')[0]).toMatchObject({ team_gold_diff: 500 });
+    });
+  });
+
+  it('keeps an ITEM_UNDO that reverts a sale', async () => {
+    await withDb(async (db) => {
+      seedMatch(db, 'm1');
+      const client = mockClient(
+        makeTimeline([
+          { timestamp: 10_000, type: 'ITEM_PURCHASED', participantId: 1, itemId: 3078 },
+          { timestamp: 20_000, type: 'ITEM_SOLD', participantId: 1, itemId: 3078 },
+          { timestamp: 21_000, type: 'ITEM_UNDO', participantId: 1, beforeId: 0, afterId: 3078 },
+        ]),
+      );
+      await runTimelinePipeline({ db, client });
+      const rows = itemEventRows(db, 'm1');
+      expect(rows).toHaveLength(3);
+      expect(rows[2]).toMatchObject({
+        event_type: 'undo',
+        item_id: 3078,
+        before_id: null,
+        after_id: 3078,
+      });
     });
   });
 

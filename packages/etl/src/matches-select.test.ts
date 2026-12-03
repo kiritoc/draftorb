@@ -149,4 +149,28 @@ describe('selectPlayers', () => {
     expect(selected.map((p) => p.puuid)).toEqual(['p-cursor']);
     db.close();
   });
+
+  it('refresh mode orders done players by oldest cursor first (B-130)', () => {
+    const db = openDb(':memory:');
+    migrate(db);
+    seedPlayer(db, 'p-high', 9);
+    seedPlayer(db, 'p-low', 3);
+    writeCursor(db, cursorKey(PLATFORM, 'p-high'), {
+      ...newCursor([], 0),
+      status: 'done',
+      updatedAt: 2_000,
+    });
+    writeCursor(db, cursorKey(PLATFORM, 'p-low'), {
+      ...newCursor([], 0),
+      status: 'done',
+      updatedAt: 1_000,
+    });
+
+    expect(selectPlayers(db, PLATFORM, { refresh: true }).map((p) => p.puuid)).toEqual([
+      'p-low',
+      'p-high',
+    ]);
+    expect(selectPlayers(db, PLATFORM).map((p) => p.puuid)).toEqual(['p-high', 'p-low']);
+    db.close();
+  });
 });

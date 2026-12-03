@@ -23,6 +23,10 @@ export interface ItemsConfig {
   readonly analyticEnabled: boolean;
   /** Weight of the fed-enemy threat in defensive-stat valuation. */
   readonly fedDefenseWeight: number;
+  /** Fed enemy: threat share at least this absolute floor... */
+  readonly fedMinShare: number;
+  /** ...and at least this multiple of the equal share (top-heavy teams). */
+  readonly fedEqualShareMult: number;
   /** Bonus multiplier applied to resists/HP when the team is behind. */
   readonly behindDefenseMult: number;
   /** Bonus multiplier applied to damage stats when the team is ahead. */
@@ -37,6 +41,8 @@ export const DEFAULT_ITEMS_CONFIG: ItemsConfig = Object.freeze({
   avoidItems: 3,
   analyticEnabled: true,
   fedDefenseWeight: 0.5,
+  fedMinShare: 0.34,
+  fedEqualShareMult: 1.5,
   behindDefenseMult: 1.5,
   aheadDamageMult: 1.25,
 });

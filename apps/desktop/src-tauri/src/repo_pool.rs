@@ -55,20 +55,26 @@ mod tests {
 
     #[test]
     fn check_accepts_a_folder_with_data_and_rejects_one_without() {
-        assert!(check(s(&repo("check-ok", true))).is_ok());
-        assert_eq!(check(s(&repo("check-no", false))).unwrap_err(), NOT_A_REPO);
+        let ok = repo("check-ok", true);
+        let no = repo("check-no", false);
+        assert!(check(s(&ok)).is_ok());
+        assert_eq!(check(s(&no)).unwrap_err(), NOT_A_REPO);
+        let _ = fs::remove_dir_all(&ok);
+        let _ = fs::remove_dir_all(&no);
     }
 
     #[test]
     fn read_returns_none_when_the_file_is_missing() {
         let dir = repo("none", true);
         assert_eq!(read(s(&dir)).unwrap(), None);
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn read_fails_without_a_data_dir() {
         let dir = repo("nodata", false);
         assert_eq!(read(s(&dir)).unwrap_err(), NOT_A_REPO);
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -76,6 +82,7 @@ mod tests {
         let dir = repo("some", true);
         fs::write(dir.join("data").join(FILE_NAME), "{}").unwrap();
         assert_eq!(read(s(&dir)).unwrap(), Some("{}".to_string()));
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -83,6 +90,7 @@ mod tests {
         let dir = repo("refuse", false);
         assert!(write(s(&dir), "{}").is_err());
         assert!(!dir.join("data").exists());
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -91,5 +99,6 @@ mod tests {
         write(s(&dir), "{\"a\":1}\n").unwrap();
         assert_eq!(read(s(&dir)).unwrap(), Some("{\"a\":1}\n".to_string()));
         assert!(!dir.join("data").join("pool.config.json.tmp").exists());
+        let _ = fs::remove_dir_all(&dir);
     }
 }

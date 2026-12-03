@@ -13,7 +13,7 @@
 import type Database from 'better-sqlite3';
 import { join } from 'node:path';
 
-import type { ProfileConfigEntry } from '@draftorb/shared';
+import { z, type ProfileConfigEntry } from '@draftorb/shared';
 
 import { ETL_CONFIG } from './config/etl-config';
 import { defaultPublicDataDir, resolveDbPath } from './config/paths';
@@ -27,7 +27,8 @@ import { LOCAL_PROFILE_EXPORT_DIR, writeProfileExports } from './profile-export'
 import { loadProfilesConfig, profileRouting } from './profiles-config';
 import { MATCH_IDS_PAGE_SIZE } from './matches-store';
 import { DEFAULT_MIN_DURATION_SECONDS, RANKED_SOLO_QUEUE_ID } from './matches';
-import { RiotAuthError, RiotClient, type RegionalRouting } from './riot';
+import { isPermanentMatchError } from './matches-process';
+import { RiotAuthError, RiotClient, type RegionalRouting, type RiotMatchDto } from './riot';
 import { CliError, UsageError } from './cli-args';
 
 /** Games older than this are never stored: the export caps at 180 days (D-069). */
@@ -38,6 +39,8 @@ export interface ProfileCursor {
   snapshot: string[];
   processed: number;
   lastGameCreation: number;
+  /** Newest game creation seen by a sync still in progress (B-128). */
+  maxCreatedSeen?: number;
   updatedAt: number;
 }
 
@@ -81,24 +84,35 @@ function cursorKey(profileId: string): string {
   return `profile-sync:${profileId}`;
 }
 
+/** Stored profile cursor (B-129); a present field of the wrong type rejects it. */
+const profileCursorSchema = z.object({
+  snapshot: z.array(z.string()),
+  processed: z.number(),
+  lastGameCreation: z.number().optional(),
+  maxCreatedSeen: z.number().optional(),
+  updatedAt: z.number().optional(),
+});
+
 function readCursor(db: Database.Database, key: string): ProfileCursor | null {
   const row = db.prepare('SELECT value FROM ingest_state WHERE key = ?').get(key) as
     { value: string } | undefined;
   if (!row) return null;
+  let raw: unknown;
   try {
-    const parsed = JSON.parse(row.value) as Partial<ProfileCursor>;
-    if (!Array.isArray(parsed.snapshot) || typeof parsed.processed !== 'number') {
-      return null;
-    }
-    return {
-      snapshot: parsed.snapshot.filter((id): id is string => typeof id === 'string'),
-      processed: Math.max(0, Math.min(parsed.processed, parsed.snapshot.length)),
-      lastGameCreation: typeof parsed.lastGameCreation === 'number' ? parsed.lastGameCreation : 0,
-      updatedAt: typeof parsed.updatedAt === 'number' ? parsed.updatedAt : 0,
-    };
+    raw = JSON.parse(row.value);
   } catch {
     return null;
   }
+  const parsed = profileCursorSchema.safeParse(raw);
+  if (!parsed.success) return null;
+  const cursor = parsed.data;
+  return {
+    snapshot: cursor.snapshot,
+    processed: Math.max(0, Math.min(cursor.processed, cursor.snapshot.length)),
+    lastGameCreation: cursor.lastGameCreation ?? 0,
+    ...(cursor.maxCreatedSeen !== undefined ? { maxCreatedSeen: cursor.maxCreatedSeen } : {}),
+    updatedAt: cursor.updatedAt ?? 0,
+  };
 }
 
 function writeCursor(db: Database.Database, key: string, cursor: ProfileCursor): void {
@@ -205,7 +219,9 @@ export async function syncProfile(
     entry.riotId.tagLine,
     entry.platform,
     region,
-    now(),
+    // 0 until the first successful sync stamps it below: a failed first sync
+    // must not publish an empty profile as fresh (B-128).
+    0,
     previousCursor,
   );
 
@@ -255,7 +271,9 @@ export async function syncProfile(
   const insertGame = db.prepare(INSERT_GAME);
   const cutoffMs = now() - PROFILE_RETENTION_MS;
   let fetched = 0;
-  let maxCreatedSeen = cursor.lastGameCreation;
+  // Persisted in the cursor: a sync resumed over several runs must end with
+  // the newest game seen, not the last (oldest) chunk's (B-128).
+  let maxCreatedSeen = Math.max(cursor.lastGameCreation, cursor.maxCreatedSeen ?? 0);
   let truncated = false;
 
   for (let i = cursor.processed; i < cursor.snapshot.length; i += 1) {
@@ -272,7 +290,18 @@ export async function syncProfile(
       continue;
     }
 
-    const match = await client.getMatch(region, matchId);
+    let match: RiotMatchDto;
+    try {
+      match = await client.getMatch(region, matchId);
+    } catch (error) {
+      // A match that can never be fetched (400/404 or schema, B-127) is
+      // counted invalid and passed, so one bad id cannot freeze the profile.
+      // Anything else, auth included, still fails the sync.
+      if (!isPermanentMatchError(error)) throw error;
+      result.invalid += 1;
+      cursor.processed = i + 1;
+      continue;
+    }
     fetched += 1;
     maxCreatedSeen = Math.max(maxCreatedSeen, match.info.gameCreation);
 
@@ -346,6 +375,7 @@ export async function syncProfile(
         extraction.row.summoner2_id,
       );
       cursor.processed = i + 1;
+      cursor.maxCreatedSeen = maxCreatedSeen;
       cursor.updatedAt = now();
       writeCursor(db, key, cursor);
     });
@@ -363,6 +393,7 @@ export async function syncProfile(
       entry.id,
     );
   } else {
+    cursor.maxCreatedSeen = maxCreatedSeen;
     writeCursor(db, key, cursor);
   }
 
@@ -458,7 +489,13 @@ export async function syncProfiles(options: ProfileSyncOptions = {}): Promise<Pr
       (options.publish === true
         ? join(defaultPublicDataDir(), 'profiles')
         : LOCAL_PROFILE_EXPORT_DIR);
-    const { written, warnings } = writeProfileExports(db, config, { dir: exportDir, nowMs: now() });
+    // A profile that failed this run keeps its previously published file (D-070).
+    const skipIds = new Set(results.filter((r) => r.status === 'failed').map((r) => r.id));
+    const { written, warnings } = writeProfileExports(db, config, {
+      dir: exportDir,
+      nowMs: now(),
+      skipIds,
+    });
     for (const warning of warnings) log(`Warning: ${warning}`);
     for (const path of written) log(`wrote ${path}`);
 

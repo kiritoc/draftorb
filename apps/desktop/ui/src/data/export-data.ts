@@ -221,7 +221,8 @@ interface CachedRelease {
  */
 export async function loadCachedRelease(): Promise<CachedRelease | null> {
   const latestRaw = await readDataFile('latest.json');
-  if (latestRaw === null) return null;
+  // Blank while a download is writing the cache (B-112): nothing usable yet.
+  if (latestRaw === null || latestRaw.trim() === '') return null;
   const latest: Latest = latestSchema.parse(JSON.parse(latestRaw));
 
   const manifestPath = latest.manifest.startsWith(`${latest.patch}/`)

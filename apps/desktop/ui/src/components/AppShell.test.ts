@@ -42,6 +42,10 @@ describe('AppShell', () => {
     expect(html).toContain('Patch');
   });
 
+  it('labels the nav from the strings module (B-167)', () => {
+    expect(html).toContain(`aria-label="${strings.navLabel}"`);
+  });
+
   it('renders the nav with only Game disabled (BL-030b enables Setup)', () => {
     expect(buttonTag(html, 'Pick')).not.toMatch(DISABLED);
     expect(buttonTag(html, 'Setup')).not.toMatch(DISABLED);

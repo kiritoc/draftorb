@@ -8,6 +8,7 @@ import { useId } from 'react';
 import { roleSchema, type Champion, type ChampionId, type Role } from '@draftorb/shared';
 import { strings } from '../strings';
 import { formatRoleConfidence, type EnemyRoleView } from '../pick/enemy-roles';
+import { assignChampion } from '../pick/draft-entry';
 import { ChampionPicker } from './ChampionPicker';
 
 export interface DraftSlotState {
@@ -52,14 +53,7 @@ export function DraftSlot({
   iconVersion = null,
 }: DraftSlotProps) {
   const handleChampion = (championId: ChampionId | null) => {
-    onChange(
-      {
-        ...slot,
-        championId,
-        role: slot.championId === championId ? slot.role : undefined,
-      },
-      'champion',
-    );
+    onChange(assignChampion(slot, championId), 'champion');
   };
 
   const handleRole = (event: React.ChangeEvent<HTMLSelectElement>) => {

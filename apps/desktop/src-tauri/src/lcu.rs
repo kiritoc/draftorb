@@ -36,13 +36,16 @@ fn http_client() -> &'static reqwest::Client {
     static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
     CLIENT.get_or_init(|| {
         reqwest::Client::builder()
-            // The LCU serves a self-signed cert on 127.0.0.1 only; this client
-            // never talks to any other host, so disabling verification is
-            // scoped to loopback by construction (same approach as
-            // scripts/live-client-probe.ts).
+            // The LCU serves a self-signed cert on 127.0.0.1 only. This client
+            // is enforced loopback-only (B-123): every URL it builds targets
+            // `LCU_HOST`, proxies are ignored and redirects are never
+            // followed, so disabling certificate verification cannot reach
+            // another host (same approach as scripts/live-client-probe.ts).
             .danger_accept_invalid_certs(true)
+            .no_proxy()
+            .redirect(reqwest::redirect::Policy::none())
             .timeout(REQUEST_TIMEOUT)
-            .user_agent("DraftOrb/0.0.1")
+            .user_agent(concat!("DraftOrb/", env!("CARGO_PKG_VERSION")))
             .build()
             .expect("failed to build the LCU HTTP client")
     })
@@ -66,9 +69,10 @@ pub fn parse_lockfile(content: &str) -> Option<Lockfile> {
     })
 }
 
-/// Cheap lockfile candidates checked on every poll, in order: explicit env
-/// override (dev and tests), then the documented `%LOCALAPPDATA%` path.
-/// Building these never spawns a process, so they stay eager.
+/// Cheap lockfile candidates, in order: explicit env override (dev and
+/// tests), then the documented `%LOCALAPPDATA%` path. Checked by
+/// `find_lockfile` whenever no cached path exists as a file. Building these
+/// never spawns a process, so they stay eager.
 fn static_lockfile_candidates() -> Vec<PathBuf> {
     let mut candidates: Vec<PathBuf> = Vec::new();
     if let Ok(explicit) = std::env::var("DRAFTORB_LCU_LOCKFILE") {
@@ -95,11 +99,52 @@ const LOCKFILE_REPROBE_INTERVAL: Duration = Duration::from_secs(30);
 #[derive(Default)]
 struct LockfileCache {
     /// Last resolved lockfile path, re-validated with `is_file()` on every
-    /// call so a moved or deleted file triggers a fresh resolution.
+    /// call. Kept when the file disappears: the client rewrites the lockfile
+    /// at the same place on restart, so the next poll sees it at once.
     resolved: Option<PathBuf>,
     /// Last process-probe attempt (hit or miss); throttles the PowerShell
     /// spawn when no lockfile exists at any known location.
     last_probe: Option<Instant>,
+}
+
+/// What `find_lockfile` must do next, decided under the cache lock.
+enum LockfilePlan {
+    Found(PathBuf),
+    Throttled,
+    Probe,
+}
+
+impl LockfileCache {
+    /// Decides without side effects beyond the cache itself (and `is_file`
+    /// checks): a still-existing cached path, then a static candidate, then
+    /// a process probe at most once per `LOCKFILE_REPROBE_INTERVAL`. Stamps
+    /// `last_probe` when it answers `Probe`, so concurrent callers see
+    /// `Throttled` while the probe runs outside the lock.
+    fn plan(&mut self, now: Instant, find_static: impl FnOnce() -> Option<PathBuf>) -> LockfilePlan {
+        if let Some(path) = self.resolved.as_ref() {
+            if path.is_file() {
+                return LockfilePlan::Found(path.clone());
+            }
+        }
+        if let Some(path) = find_static() {
+            self.resolved = Some(path.clone());
+            return LockfilePlan::Found(path);
+        }
+        if let Some(last) = self.last_probe {
+            if now.duration_since(last) < LOCKFILE_REPROBE_INTERVAL {
+                return LockfilePlan::Throttled;
+            }
+        }
+        self.last_probe = Some(now);
+        LockfilePlan::Probe
+    }
+
+    /// Caches a probed path when it exists as a file.
+    fn record_probe(&mut self, probed: Option<PathBuf>) -> Option<PathBuf> {
+        let path = probed.filter(|p| p.is_file())?;
+        self.resolved = Some(path.clone());
+        Some(path)
+    }
 }
 
 static LOCKFILE_CACHE: OnceLock<Mutex<LockfileCache>> = OnceLock::new();
@@ -116,50 +161,42 @@ fn find_static_lockfile() -> Option<PathBuf> {
         .find(|p| p.is_file())
 }
 
-/// Resolves the lockfile path, evaluated lazily and cached:
+/// Resolves the lockfile path, in order:
 ///
-/// 1. The env override and `%LOCALAPPDATA%` path are checked on every call
-///    (cheap `is_file` probes, no process spawn).
-/// 2. Only when both miss does the PowerShell process probe run — at most
+/// 1. The cached path, while it exists as a file (the path is remembered
+///    even after the file disappears, see `LockfileCache::resolved`).
+/// 2. Otherwise the env override, then the `%LOCALAPPDATA%` path (cheap
+///    `is_file` checks, no process spawn).
+/// 3. Only when those miss does the PowerShell process probe run — at most
 ///    once per `LOCKFILE_REPROBE_INTERVAL` while nothing is found.
-/// 3. A discovered path (from any source) is cached for the rest of the
-///    app run and re-resolved only when the file disappears.
 ///
-/// Returns `None` when the client is not installed at a known location /
-/// not running.
+/// The cache mutex is never held across the probe (B-122). Blocking: call
+/// it from a blocking thread. Returns `None` when the client is not
+/// installed at a known location / not running.
 pub fn find_lockfile() -> Option<PathBuf> {
     let cache = lockfile_cache();
-    let mut guard = cache.lock().unwrap_or_else(|e| e.into_inner());
-
-    if let Some(path) = guard.resolved.as_ref() {
-        if path.is_file() {
-            return Some(path.clone());
-        }
-        // The cached file vanished (client update/move): drop it and
-        // re-resolve below.
-        guard.resolved = None;
-    }
-
-    if let Some(path) = find_static_lockfile() {
-        guard.resolved = Some(path.clone());
-        return Some(path);
-    }
-
-    let now = Instant::now();
-    if let Some(last) = guard.last_probe {
-        if now.duration_since(last) < LOCKFILE_REPROBE_INTERVAL {
-            return None;
+    // Bind the plan first: a temporary guard in a `match` scrutinee would
+    // live until the end of the `match` and deadlock the `Probe` arm.
+    let plan = cache
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .plan(Instant::now(), find_static_lockfile);
+    match plan {
+        LockfilePlan::Found(path) => Some(path),
+        LockfilePlan::Throttled => None,
+        LockfilePlan::Probe => {
+            let probed = lockfile_from_process();
+            cache.lock().unwrap_or_else(|e| e.into_inner()).record_probe(probed)
         }
     }
-    guard.last_probe = Some(now);
+}
 
-    match lockfile_from_process() {
-        Some(path) if path.is_file() => {
-            guard.resolved = Some(path.clone());
-            Some(path)
-        }
-        _ => None,
-    }
+/// Finds, reads and parses the lockfile. Blocking (process probe, file I/O):
+/// runs on the blocking pool. Errors are the existing `reason` strings.
+fn read_lockfile() -> Result<Lockfile, &'static str> {
+    let path = find_lockfile().ok_or("lockfile-missing")?;
+    let content = std::fs::read_to_string(&path).map_err(|_| "lockfile-unreadable")?;
+    parse_lockfile(&content).ok_or("lockfile-invalid")
 }
 
 /// Locate the lockfile next to the running client executable. Windows-only
@@ -167,22 +204,36 @@ pub fn find_lockfile() -> Option<PathBuf> {
 /// client as unavailable.
 #[cfg(windows)]
 fn lockfile_from_process() -> Option<PathBuf> {
+    use std::os::windows::process::CommandExt;
+    // Win32 CREATE_NO_WINDOW: a console child of a GUI-subsystem parent
+    // otherwise gets a new visible console window.
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     let script = "(Get-Process LeagueClientUx,LeagueClient -ErrorAction SilentlyContinue | \
                    Select-Object -First 1 -ExpandProperty Path)";
     for shell in ["powershell", "pwsh"] {
         let output = std::process::Command::new(shell)
             .args(["-NoProfile", "-Command", script])
+            .creation_flags(CREATE_NO_WINDOW)
             .output();
-        if let Ok(output) = output {
-            if output.status.success() {
-                let exe = String::from_utf8_lossy(&output.stdout).trim().to_string();
-                if !exe.is_empty() {
-                    return Path::new(&exe).parent().map(|d| d.join("lockfile"));
-                }
-            }
+        match output {
+            // The shell ran: its answer is final, even when empty.
+            Ok(output) if output.status.success() => return lockfile_next_to_exe(&output.stdout),
+            // Not installed or failed to run: try the next shell.
+            _ => continue,
         }
     }
     None
+}
+
+/// Lockfile path next to the executable printed by the probe; `None` for
+/// empty output (the client is not running).
+#[cfg(any(windows, test))]
+fn lockfile_next_to_exe(stdout: &[u8]) -> Option<PathBuf> {
+    let exe = String::from_utf8_lossy(stdout).trim().to_string();
+    if exe.is_empty() {
+        return None;
+    }
+    Path::new(&exe).parent().map(|dir| dir.join("lockfile"))
 }
 
 #[cfg(not(windows))]
@@ -228,6 +279,15 @@ async fn lcu_get(lock: &Lockfile, path: &str) -> Result<String, String> {
     Ok(body)
 }
 
+/// The gameflow phase when `body` is a JSON string; `None` for invalid JSON
+/// or any other JSON value (B-155: never reported as a healthy idle phase).
+fn parse_phase(body: &str) -> Option<String> {
+    match serde_json::from_str::<Value>(body) {
+        Ok(Value::String(phase)) => Some(phase),
+        _ => None,
+    }
+}
+
 fn unavailable(reason: &str, message: Option<String>) -> Value {
     match message {
         Some(m) => json!({ "state": "unavailable", "reason": reason, "message": m }),
@@ -253,22 +313,21 @@ pub async fn lcu_champ_select_snapshot(app: tauri::AppHandle) -> Value {
         return json!({ "state": "disabled" });
     }
 
-    let Some(lockfile_path) = find_lockfile() else {
-        return unavailable("lockfile-missing", None);
-    };
-    let Ok(content) = std::fs::read_to_string(&lockfile_path) else {
-        return unavailable("lockfile-unreadable", None);
-    };
-    let Some(lock) = parse_lockfile(&content) else {
-        return unavailable("lockfile-invalid", None);
+    // Lockfile discovery may spawn PowerShell and reads a file: keep it off
+    // the async runtime's worker threads (B-122).
+    let lock = match tauri::async_runtime::spawn_blocking(read_lockfile).await {
+        Ok(Ok(lock)) => lock,
+        Ok(Err(reason)) => return unavailable(reason, None),
+        Err(e) => return unavailable("lockfile-task-failed", Some(e.to_string())),
     };
 
     let phase_body = match lcu_get(&lock, PHASE_PATH).await {
         Ok(body) => body,
         Err(e) => return unavailable("request-failed", Some(e)),
     };
-    let phase = serde_json::from_str::<Value>(&phase_body).unwrap_or(Value::Null);
-    let phase_name = phase.as_str().unwrap_or_default().to_string();
+    let Some(phase_name) = parse_phase(&phase_body) else {
+        return unavailable("bad-phase-json", None);
+    };
     if phase_name != CHAMP_SELECT_PHASE {
         return json!({ "state": "ok", "phase": phase_name, "session": null });
     }
@@ -287,6 +346,17 @@ mod tests {
     use super::*;
     use std::io::{BufRead, BufReader, Write};
     use std::net::TcpListener;
+
+    #[test]
+    fn parse_phase_accepts_only_a_json_string() {
+        assert_eq!(
+            parse_phase("\"ChampSelect\""),
+            Some("ChampSelect".to_string())
+        );
+        assert_eq!(parse_phase("not json"), None);
+        assert_eq!(parse_phase("null"), None);
+        assert_eq!(parse_phase("{}"), None);
+    }
 
     #[test]
     fn parse_lockfile_accepts_the_probe_format() {
@@ -330,6 +400,85 @@ mod tests {
     }
 
     #[test]
+    fn lockfile_next_to_exe_handles_empty_and_real_output() {
+        assert_eq!(lockfile_next_to_exe(b""), None);
+        assert_eq!(lockfile_next_to_exe(b" \r\n"), None);
+        let exe = std::env::temp_dir().join("LeagueClientUx.exe");
+        let stdout = format!("{}\r\n", exe.display());
+        assert_eq!(
+            lockfile_next_to_exe(stdout.as_bytes()),
+            Some(std::env::temp_dir().join("lockfile"))
+        );
+    }
+
+    fn temp_lockfile(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("draftorb-lcu-{}-{}", name, std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("lockfile");
+        std::fs::write(&path, "name:1:2:pw:https").unwrap();
+        path
+    }
+
+    fn remove_temp_lockfile(path: &Path) {
+        if let Some(dir) = path.parent() {
+            let _ = std::fs::remove_dir_all(dir);
+        }
+    }
+
+    #[test]
+    fn plan_probes_once_then_throttles() {
+        let mut cache = LockfileCache::default();
+        let t0 = Instant::now();
+        assert!(matches!(cache.plan(t0, || None), LockfilePlan::Probe));
+        assert!(matches!(
+            cache.plan(t0 + Duration::from_secs(1), || None),
+            LockfilePlan::Throttled
+        ));
+        assert!(matches!(
+            cache.plan(t0 + LOCKFILE_REPROBE_INTERVAL, || None),
+            LockfilePlan::Probe
+        ));
+    }
+
+    #[test]
+    fn plan_prefers_a_static_candidate_and_caches_it() {
+        let path = temp_lockfile("static");
+        let mut cache = LockfileCache::default();
+        let t0 = Instant::now();
+        let found = path.clone();
+        assert!(matches!(cache.plan(t0, move || Some(found)), LockfilePlan::Found(p) if p == path));
+        let second = cache.plan(t0, || panic!("the cached path must be used"));
+        assert!(matches!(second, LockfilePlan::Found(p) if p == path));
+        remove_temp_lockfile(&path);
+    }
+
+    #[test]
+    fn record_probe_ignores_missing_files_and_caches_existing_ones() {
+        let path = temp_lockfile("record");
+        let mut cache = LockfileCache::default();
+        assert_eq!(cache.record_probe(None), None);
+        assert_eq!(cache.record_probe(Some(path.with_file_name("missing"))), None);
+        assert_eq!(cache.record_probe(Some(path.clone())), Some(path.clone()));
+        let next = cache.plan(Instant::now(), || panic!("the recorded path must be used"));
+        assert!(matches!(next, LockfilePlan::Found(p) if p == path));
+        remove_temp_lockfile(&path);
+    }
+
+    #[test]
+    fn plan_finds_the_remembered_path_again_after_it_reappears() {
+        let path = temp_lockfile("reappear");
+        let mut cache = LockfileCache::default();
+        cache.record_probe(Some(path.clone()));
+        std::fs::remove_file(&path).unwrap();
+        let t0 = Instant::now();
+        assert!(!matches!(cache.plan(t0, || None), LockfilePlan::Found(_)));
+        std::fs::write(&path, "name:1:2:pw:https").unwrap();
+        let again = cache.plan(t0, || panic!("the remembered path must be checked first"));
+        assert!(matches!(again, LockfilePlan::Found(p) if p == path));
+        remove_temp_lockfile(&path);
+    }
+
+    #[test]
     fn find_lockfile_prefers_the_env_override_and_caches_it() {
         let dir = std::env::temp_dir().join(format!("draftorb-lcu-lock-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -344,34 +493,88 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// Minimal HTTP/1.1 responder on loopback for `lcu_get` tests.
-    fn spawn_http_server(body: &'static str) -> u16 {
+    /// Minimal HTTP/1.1 responder on loopback: answers every request with
+    /// `response` (full status line, headers and body) and sends the
+    /// received header lines of each request through the returned channel.
+    fn spawn_raw_server(response: String) -> (u16, std::sync::mpsc::Receiver<Vec<String>>) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
+        let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             for stream in listener.incoming() {
                 let Ok(mut stream) = stream else { break };
                 // Drain the request headers so the client sees a clean reply.
                 let mut reader = BufReader::new(stream.try_clone().unwrap());
                 let mut line = String::new();
+                let mut headers = Vec::new();
                 loop {
                     line.clear();
                     match reader.read_line(&mut line) {
                         Ok(0) | Err(_) => break,
                         Ok(_) if line == "\r\n" || line == "\n" => break,
-                        Ok(_) => {}
+                        Ok(_) => headers.push(line.trim_end().to_string()),
                     }
                 }
-                let response = format!(
-                    "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}",
-                    body.len(),
-                    body
-                );
+                let _ = tx.send(headers);
                 let _ = stream.write_all(response.as_bytes());
                 let _ = stream.flush();
             }
         });
-        port
+        (port, rx)
+    }
+
+    fn reply(status: &str, extra_headers: &str, body: &str) -> String {
+        format!(
+            "HTTP/1.1 {status}\r\ncontent-type: application/json\r\n{extra_headers}content-length: {}\r\nconnection: close\r\n\r\n{body}",
+            body.len()
+        )
+    }
+
+    /// 200 JSON responder for `lcu_get` tests.
+    fn spawn_http_server(body: &'static str) -> u16 {
+        spawn_raw_server(reply("200 OK", "", body)).0
+    }
+
+    fn lock_on(port: u16) -> Lockfile {
+        Lockfile {
+            port,
+            password: "pw".to_string(),
+            protocol: "http".to_string(),
+        }
+    }
+
+    #[tokio::test]
+    async fn lcu_get_does_not_follow_redirects() {
+        let target = spawn_http_server(r#"{"ok":true}"#);
+        let (port, _rx) = spawn_raw_server(reply(
+            "302 Found",
+            &format!("location: http://127.0.0.1:{target}/x\r\n"),
+            "",
+        ));
+        let err = lcu_get(&lock_on(port), PHASE_PATH).await.expect_err("302 must not be followed");
+        assert!(err.contains("LCU returned HTTP 302"), "{err}");
+    }
+
+    #[tokio::test]
+    async fn lcu_get_sends_basic_auth_for_the_riot_user() {
+        let (port, rx) = spawn_raw_server(reply("200 OK", "", r#""None""#));
+        lcu_get(&lock_on(port), PHASE_PATH).await.expect("GET should succeed");
+        let headers = rx.recv().unwrap();
+        // Header name and scheme compared in lower case only (no-credentials
+        // .test.ts scans this file); the Base64 of `riot:pw` is case-sensitive.
+        assert!(
+            headers.iter().any(|h| {
+                h.to_lowercase().starts_with("authorization: basic ") && h.ends_with(" cmlvdDpwdw==")
+            }),
+            "{headers:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn lcu_get_maps_a_non_success_status_to_an_error() {
+        let (port, _rx) = spawn_raw_server(reply("404 Not Found", "", "{}"));
+        let err = lcu_get(&lock_on(port), PHASE_PATH).await.expect_err("404 is an error");
+        assert!(err.contains("LCU returned HTTP 404"), "{err}");
     }
 
     #[tokio::test]

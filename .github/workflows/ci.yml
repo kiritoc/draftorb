@@ -166,9 +166,12 @@ jobs:
       - run: pnpm --filter @draftorb/web build
         if: ${{ !cancelled() }}
       # T-092: fail if a Riot key reached committed files or the built site.
-      # The literal key value is only scanned when the secret is available.
+      # The literal key value is only scanned when the secret is available
+      # (empty on fork pull requests: that needle is then skipped, B-109).
       - run: node scripts/check-secrets.mjs
         if: ${{ !cancelled() }}
+        env:
+          RIOT_API_KEY: ${{ secrets.RIOT_API_KEY }}
 
   # BL-008: public-repo safety rules. Node built-ins only, no install.
   safety:

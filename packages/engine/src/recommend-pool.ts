@@ -24,6 +24,12 @@ export interface CandidateSet {
   readonly poolSet: ReadonlySet<ChampionId>;
   readonly championIdSet: ReadonlySet<ChampionId>;
   readonly candidates: ReadonlySet<ChampionId>;
+  /**
+   * Candidates from the roleProb threshold alone, before pool champions are
+   * added. Pool-independent, so terms averaged over it (D-088 pair main
+   * effects) never move with the pool (D-024, B-141).
+   */
+  readonly roleCandidates: ReadonlySet<ChampionId>;
 }
 
 /** True when `c` is below the roleProb threshold for `myRole` (or has no entry). */
@@ -59,12 +65,13 @@ export function buildCandidateSet(
     if (picked.has(id) || banned.has(id)) continue;
     if (!isBelowRoleThreshold(id, input.userRole, roleProb, threshold)) candidates.add(id);
   }
+  const roleCandidates = new Set<ChampionId>(candidates);
   for (const id of poolSet) {
     // Unknown ids are reported as poolUnavailable/unknownChampion, never scored.
     if (picked.has(id) || banned.has(id) || !championIdSet.has(id)) continue;
     candidates.add(id);
   }
-  return { picked, banned, poolSet, championIdSet, candidates };
+  return { picked, banned, poolSet, championIdSet, candidates, roleCandidates };
 }
 
 export interface PoolOutput {

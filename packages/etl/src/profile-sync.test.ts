@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -12,7 +12,7 @@ import { makeMatch } from './matches.test-helpers';
 import { syncProfiles, type ProfileSyncOptions } from './profile-sync';
 import type { RiotClient, RiotMatchDto } from './riot';
 import { CliError } from './cli-args';
-import { RiotAuthError } from './riot/types';
+import { RiotApiError, RiotAuthError } from './riot/types';
 
 const DAY_MS = 86_400_000;
 const NOW_MS = 1_760_000_000_000;
@@ -82,6 +82,7 @@ interface MockClientSpec {
   matches: Record<string, RiotMatchDto>;
   mastery?: { championId: number; championPoints: number; championLevel?: number }[];
   failOn?: string[];
+  notFoundOn?: string[];
 }
 
 function mockClient(spec: MockClientSpec) {
@@ -107,6 +108,9 @@ function mockClient(spec: MockClientSpec) {
     ),
     getMatch: vi.fn(async (_region: string, matchId: string) => {
       if (spec.failOn?.includes(matchId)) throw new Error(`boom ${matchId}`);
+      if (spec.notFoundOn?.includes(matchId)) {
+        throw new RiotApiError('not found', 404, 'https://example.test');
+      }
       const match = spec.matches[matchId];
       if (!match) throw new Error(`no match ${matchId}`);
       return match;
@@ -239,9 +243,12 @@ describe('syncProfiles', () => {
     const exportPath = join(dir, 'out', 'test-profile.json');
     const before = readFileSync(exportPath, 'utf-8');
 
-    // Second run: M2 appears but its detail fetch fails -> whole sync fails,
-    // previous export untouched, M1 row still stored.
-    await expect(syncProfiles({ ...options, db: options.db, client })).rejects.toThrow(CliError);
+    // Second run, a day later: M2 appears but its detail fetch fails ->
+    // whole sync fails, previous export untouched byte for byte (B-128),
+    // M1 row still stored.
+    await expect(
+      syncProfiles({ ...options, db: options.db, client, now: () => NOW_MS + DAY_MS }),
+    ).rejects.toThrow(CliError);
     options.db.close();
     expect(readFileSync(exportPath, 'utf-8')).toBe(before);
   });
@@ -273,6 +280,64 @@ describe('syncProfiles', () => {
       JSON.parse(readFileSync(exportPath, 'utf-8')),
     ).syncedAt;
     expect(syncedAtAfter).toBe(syncedAtBefore);
+  });
+
+  it('skips a match whose detail returns 404 and keeps syncing (B-127)', async () => {
+    const dir = tempDir();
+    const matches = {
+      M3: profileMatch('M3', NOW_MS - DAY_MS),
+      M1: profileMatch('M1', NOW_MS - 3 * DAY_MS),
+    };
+    const client = mockClient({ ids: ['M3', 'BAD', 'M1'], matches, notFoundOn: ['BAD'] });
+    const options = baseOptions(dir, client);
+    migrate(options.db);
+
+    const first = must((await syncProfiles(options)).profiles[0]);
+    expect(first.status).toBe('synced');
+    expect(first.invalid).toBe(1);
+    expect(first.stored).toBe(2);
+
+    const newer = { ...matches, M4: profileMatch('M4', NOW_MS - DAY_MS / 2) };
+    const client2 = mockClient({
+      ids: ['M4', 'M3', 'BAD', 'M1'],
+      matches: newer,
+      notFoundOn: ['BAD'],
+    });
+    const second = must(
+      (await syncProfiles({ ...options, db: options.db, client: client2 })).profiles[0],
+    );
+    options.db.close();
+    expect(second.status).toBe('synced');
+    expect(second.stored).toBe(1);
+  });
+
+  it('a failed first sync writes no profile file (B-128)', async () => {
+    const dir = tempDir();
+    const matches = { M1: profileMatch('M1', NOW_MS - DAY_MS) };
+    const client = mockClient({ ids: ['M1'], matches, failOn: ['M1'] });
+    const options = baseOptions(dir, client);
+    migrate(options.db);
+    await expect(syncProfiles(options)).rejects.toThrow(CliError);
+    options.db.close();
+    expect(existsSync(join(dir, 'out', 'test-profile.json'))).toBe(false);
+  });
+
+  it('a sync resumed over three runs ends with lastGameCreation of the newest game (B-128)', async () => {
+    const dir = tempDir();
+    const matches = {
+      M3: profileMatch('M3', NOW_MS - DAY_MS),
+      M2: profileMatch('M2', NOW_MS - 2 * DAY_MS),
+      M1: profileMatch('M1', NOW_MS - 3 * DAY_MS),
+    };
+    const client = mockClient({ ids: ['M3', 'M2', 'M1'], matches });
+    const options = baseOptions(dir, client, { maxGames: 1 });
+    migrate(options.db);
+    for (let run = 0; run < 3; run += 1) await syncProfiles({ ...options, db: options.db });
+    const row = options.db
+      .prepare('SELECT last_game_creation FROM profiles WHERE id = ?')
+      .get('test-profile') as { last_game_creation: number };
+    options.db.close();
+    expect(row.last_game_creation).toBe(NOW_MS - DAY_MS);
   });
 
   it('skips games older than the 180-day export window', async () => {

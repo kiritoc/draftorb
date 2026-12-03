@@ -16,9 +16,12 @@
  * - Per-aspect tracking: editing a champion does not freeze the role and
  *   vice versa. The client's `assignedPosition` is independent of which
  *   champion sits in the slot, so an auto role keeps mirroring it.
- * - Absence never erases: a snapshot that stops reporting a champion or
- *   role leaves the last auto value in place (champ-select picks and
- *   positions are stable once committed; clearing would flicker).
+ * - Absence never erases inside one champ select: a snapshot that stops
+ *   reporting a champion or role leaves the last auto value in place
+ *   (champ-select picks and positions are stable once committed; clearing
+ *   would flicker). A NEW champ select (`trackLcuSession`: a snapshot after
+ *   an idle/disabled poll) first drops every client-owned value with
+ *   `startLcuSession`; manual edits survive (B-117, D-146 Update).
  * - `userIdentified === false` (degraded snapshot, D-144): the user slot
  *   and ally slots are NOT touched — the mapper cannot tell the local
  *   player apart from allies, so filling them could silently mis-fill.
@@ -229,26 +232,105 @@ export function applyLcuSnapshot(
   });
 
   // Bans: union of current + client bans minus user-removed ids, capped.
+  // Ownership (B-116): an id already listed stays auto only if it was auto
+  // before (a manual ban the client also reports stays manual); an id this
+  // call appends is auto; an id blocked by the cap is not listed, so not auto.
   const removed = new Set(auto.removedBans);
+  const wasAuto = new Set(auto.autoBans);
   const wanted = snapshot.bans.filter((id) => !removed.has(id));
   let bans = fields.bans;
+  const autoBans: ChampionId[] = [];
   for (const id of wanted) {
-    if (!bans.includes(id) && bans.length < BAN_LIMIT) {
+    if (bans.includes(id)) {
+      if (wasAuto.has(id)) autoBans.push(id);
+    } else if (bans.length < BAN_LIMIT) {
       bans = [...bans, id];
+      autoBans.push(id);
       changed = true;
     }
   }
 
   const nextAuto: LcuAutoFillState = {
     slots,
-    autoBans: wanted,
+    autoBans,
     removedBans: auto.removedBans,
     confirmed: false,
   };
-  if (!sameIdList(auto.autoBans, wanted)) changed = true;
+  if (!sameIdList(auto.autoBans, autoBans)) changed = true;
 
   const nextFields: LcuDraftFields = { user, allies, enemies, bans };
   return { fields: nextFields, auto: nextAuto, changed };
+}
+
+/**
+ * New champ select (B-117): drops every value the client still owns — auto
+ * champions and roles, auto bans — and resets the auto memory. Manual edits
+ * survive. A confirmed draft stays as it is (nothing is auto any more).
+ * Pure: never mutates its inputs.
+ */
+export function startLcuSession(fields: LcuDraftFields, auto: LcuAutoFillState): LcuMergeResult {
+  let changed = false;
+  const clear = (slot: LcuSlotValue, key: string): LcuSlotValue => {
+    const flags = auto.slots[key];
+    if (flags === undefined) return slot;
+    let next = slot;
+    if (flags.champion && next.championId !== null) next = { ...next, championId: null };
+    if (flags.role && next.role !== undefined) {
+      const { role: _role, ...rest } = next;
+      next = rest;
+    }
+    if (next !== slot) changed = true;
+    return next;
+  };
+  const autoBans = new Set(auto.autoBans);
+  const bans = fields.bans.filter((id) => !autoBans.has(id));
+  if (bans.length !== fields.bans.length) changed = true;
+  const nextFields: LcuDraftFields = {
+    user: clear(fields.user, lcuSlotKey('user')),
+    allies: fields.allies.map((slot, i) => clear(slot, lcuSlotKey('ally', i))),
+    enemies: fields.enemies.map((slot, i) => clear(slot, lcuSlotKey('enemy', i))),
+    bans,
+  };
+  if (
+    Object.keys(auto.slots).length > 0 ||
+    auto.autoBans.length > 0 ||
+    auto.removedBans.length > 0
+  ) {
+    changed = true;
+  }
+  const nextAuto: LcuAutoFillState = {
+    slots: {},
+    autoBans: [],
+    removedBans: [],
+    confirmed: auto.confirmed,
+  };
+  return { fields: nextFields, auto: nextAuto, changed };
+}
+
+/** Champ-select session boundary tracking over the poll states (B-117). */
+export interface LcuSessionTracker {
+  /** An idle or disabled poll was seen since the last snapshot. */
+  readonly gap: boolean;
+}
+
+export const INITIAL_LCU_SESSION_TRACKER: LcuSessionTracker = { gap: false };
+
+export type LcuPollKind = 'disabled' | 'idle' | 'snapshot' | 'unavailable' | 'error';
+
+/**
+ * A snapshot starts a new session only after at least one `idle` or
+ * `disabled` poll since the last snapshot. A transient `error` or
+ * `unavailable` tick inside one champ select does not, so it cannot wipe
+ * the removed-ban memory; the very first snapshot does not either.
+ */
+export function trackLcuSession(
+  tracker: LcuSessionTracker,
+  kind: LcuPollKind,
+): { tracker: LcuSessionTracker; sessionStart: boolean } {
+  if (kind === 'snapshot') return { tracker: { gap: false }, sessionStart: tracker.gap };
+  if (kind === 'idle' || kind === 'disabled')
+    return { tracker: { gap: true }, sessionStart: false };
+  return { tracker, sessionStart: false };
 }
 
 /**

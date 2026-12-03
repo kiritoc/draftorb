@@ -71,6 +71,8 @@ Auth uses a **fine-grained personal access token** limited to that one repo with
 
 A run downloads the newest `state-*` release and **fails if none exists** (an empty DB can never overwrite good state). Keep a local copy of the database: if the state repo is deleted, state is lost.
 
+Local `pnpm etl publish [--db] [--keep N]` creates a `state-*` release (exports only unless `--db`) and prunes older ones down to `N`; the newest release carrying `DraftOrb.sqlite.gz` is never pruned (B-121).
+
 ## Seeding the first state release
 
 From a local checkout with the database at `data/DraftOrb.sqlite`:
@@ -125,7 +127,7 @@ Personalization is fed by configured profiles declared in `data/profiles.config.
 - Actions runs (scheduled every 12h since D-094, plus `workflow_dispatch`): `etl.yml` runs `profile-sync` for every configured profile using the `RIOT_API_KEY` GitHub Actions secret; local syncs remain available via `pnpm etl profile-sync`. Profile tables live in the same database persisted in the state releases (D-078).
 - Exports land in `data/public/profiles/` (`<id>.json` + `index.json`), anonymized per D-069; `data/public` is gitignored, so they are packed into `public-exports.tar.gz` and reach the local app via `pnpm etl pull`.
 - Key rotation: if `RIOT_API_KEY` ever changes, stored profile puuids are encrypted per key like match puuids (B-062/D-060) — re-resolve/re-key before the next sync (procedure in D-071, implementation detail in T-091/T-111).
-- Secret-leak check (T-092): `node scripts/check-secrets.mjs` scans committed files (`git ls-files`) and `apps/web/dist` for `RGAPI-` tokens and the literal `RIOT_API_KEY` value (when set). It runs in CI (`ci.yml` lint job); scanning `data/public` before it is packed into the release is planned (ticket). It reports file + needle name only, never the secret. Run it locally any time with `node scripts/check-secrets.mjs`.
+- Secret-leak check (T-092): `node scripts/check-secrets.mjs` scans committed files (`git ls-files`) and `apps/web/dist` for `RGAPI-` tokens (long unbroken tokens and the documented `RGAPI-` + dashed-UUID format, except the allow-listed dummy key of the B-010 redaction fixtures) and the literal `RIOT_API_KEY` value (when set); a text file above the 4 MiB scan cap is reported instead of skipped (B-109). It runs in CI (`ci.yml` lint job); scanning `data/public` before it is packed into the release is planned (ticket). It reports file + needle name only, never the secret. Run it locally any time with `node scripts/check-secrets.mjs`.
 
 ## Riot key rotation (D-071)
 

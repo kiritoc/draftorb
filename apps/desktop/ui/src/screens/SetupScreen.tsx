@@ -26,7 +26,6 @@ import { useEffect, useMemo, useState } from 'react';
 import { DEFAULT_CONFIG } from '@draftorb/engine';
 import {
   rankSchema,
-  type Champion,
   type ChampionId,
   type DraftInput,
   type Rank,
@@ -46,19 +45,14 @@ import { SetupRunePages } from '../components/SetupRunePages';
 import { SetupSpells } from '../components/SetupSpells';
 import { SetupStarters } from '../components/SetupStarters';
 import { ROLE_ORDER } from '../config';
-import { loadChampionIconVersion } from '../data/champion-icons';
-import {
-  loadChampionCatalog,
-  loadPickData,
-  type ChampionCatalog,
-  type PickData,
-} from '../data/export-data';
 import { buildItemIndex, loadItemCatalog, type ItemIconInfo } from '../data/items';
 import { buildRuneIconIndex, loadRuneCatalog, type RuneIconInfo } from '../data/runes';
 import { loadSetupRoles } from '../data/setup-roles';
 import { loadSetupRunes } from '../data/setup-runes';
 import { loadSetupSpells } from '../data/setup-spells';
 import { loadSetupStarters } from '../data/setup-starters';
+import { pickLoadView } from '../pick/pick-load-view';
+import { usePickData } from '../pick/use-pick-data';
 import type { ProfileLoad } from '../profile/profile-export';
 import { strings } from '../strings';
 
@@ -102,9 +96,16 @@ export function SetupScreen({
   const [rank, setRank] = useState<Rank>(handoffRank ?? DEFAULT_RANK);
   const [mode, setMode] = useState<SetupMode>('topPlayers');
   const [masterPlus, setMasterPlus] = useState(false);
-  const [pickData, setPickData] = useState<PickData | null>(null);
-  const [catalog, setCatalog] = useState<ChampionCatalog | null>(null);
-  const [iconVersion, setIconVersion] = useState<string | null>(null);
+  // Shared with the pick screen (refactor R4): role-tagged pick data plus
+  // the champion catalog, preferred over pickData.champions.
+  const {
+    pickData,
+    catalog,
+    champions,
+    iconVersion,
+    status: pickDataStatus,
+    error: pickDataError,
+  } = usePickData(role, dataReadyNonce);
   const [runeTrees, setRuneTrees] = useState<RuneTrees | null>(null);
   const [itemCatalog, setItemCatalog] = useState<ReadonlyMap<number, ItemIconInfo> | null>(null);
   const [result, setResult] = useState<SetupRuneResult | null>(null);
@@ -113,7 +114,7 @@ export function SetupScreen({
   const [spellsError, setSpellsError] = useState<string | null>(null);
   const [startersError, setStartersError] = useState<string | null>(null);
   const [queryPending, setQueryPending] = useState(false);
-  const [noData, setNoData] = useState(false);
+  // Rune query error; pick-data load errors come from usePickData.
   const [loadError, setLoadError] = useState<string | null>(null);
 
   // D-134: setup roles come from the manifest, not the D-126 coverage verdict.
@@ -150,62 +151,6 @@ export function SetupScreen({
   useEffect(() => {
     setRank(handoffRank ?? DEFAULT_RANK);
   }, [handoffRank]);
-
-  // Role-scoped recommendation data (baselines, roleProb, tags) for the
-  // engine query; null means "no cached release".
-  useEffect(() => {
-    let cancelled = false;
-    setPickData(null);
-    setResult(null);
-    setSpellsResult(null);
-    setStartersResult(null);
-    setSpellsError(null);
-    setStartersError(null);
-    setNoData(false);
-    setLoadError(null);
-    void loadPickData(role)
-      .then((loaded) => {
-        if (cancelled) return;
-        if (loaded === null) {
-          setNoData(true);
-          return;
-        }
-        setPickData(loaded);
-        void loadChampionIconVersion(loaded.patch)
-          .then((version) => {
-            if (!cancelled) setIconVersion(version);
-          })
-          .catch(() => {});
-      })
-      .catch((err: unknown) => {
-        if (!cancelled) {
-          setLoadError(err instanceof Error ? err.message : String(err));
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [role, dataReadyNonce]);
-
-  // Champion catalog for the picker: role-independent, prefer it over
-  // pickData.champions so a stale role dataset cannot mask a newer catalog.
-  useEffect(() => {
-    let cancelled = false;
-    void loadChampionCatalog()
-      .then((loaded) => {
-        if (cancelled || loaded === null) return;
-        setCatalog(loaded);
-        void loadChampionIconVersion(loaded.patch)
-          .then((version) => {
-            if (!cancelled) setIconVersion(version);
-          })
-          .catch(() => {});
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, [dataReadyNonce]);
 
   // Rune name/icon catalog (`<patch>/runes.json`): display-only, so a
   // missing or corrupt catalog degrades to id-only pages instead of
@@ -245,10 +190,6 @@ export function SetupScreen({
     };
   }, [dataPatch]);
 
-  const champions: Champion[] = useMemo(
-    () => catalog?.champions ?? pickData?.champions ?? [],
-    [pickData, catalog],
-  );
   const runeIcons = useMemo(
     () => (runeTrees === null ? EMPTY_ICONS : buildRuneIconIndex(runeTrees)),
     [runeTrees],
@@ -285,6 +226,7 @@ export function SetupScreen({
   // per file, like the rune loader).
   useEffect(() => {
     if (championId === null || pickData === null) {
+      setLoadError(null);
       setResult(null);
       setSpellsResult(null);
       setStartersResult(null);
@@ -346,15 +288,24 @@ export function SetupScreen({
   }
 
   const selectedName = championId === null ? null : championName(champions, championId);
+  const loadView = pickLoadView({
+    noEligibleRole: false,
+    loadError: pickData === null ? pickDataError : null,
+    noCache: pickDataStatus === 'noCache',
+    hasData: pickData !== null,
+    dataReadyNonce,
+  });
 
   return (
     <div className="space-y-6">
       <RoleSelector selected={role} enabledRoles={setupRoles ?? undefined} onSelect={setRole} />
 
-      {noData ? (
-        <p className="text-slate-600 dark:text-slate-300">{strings.pickNoData}</p>
-      ) : loadError !== null && pickData === null ? (
-        <p className="text-red-600 dark:text-red-400">{strings.loadFailed(loadError)}</p>
+      {loadView === 'downloading' || loadView === 'noData' ? (
+        <p role="status" className="text-slate-600 dark:text-slate-300">
+          {loadView === 'downloading' ? strings.dataDownloading : strings.pickNoData}
+        </p>
+      ) : loadView === 'error' && pickDataError !== null ? (
+        <p className="text-red-600 dark:text-red-400">{strings.loadFailed(pickDataError)}</p>
       ) : pickData === null ? (
         <p className="text-slate-500 dark:text-slate-400">{strings.loading}</p>
       ) : (
@@ -385,7 +336,7 @@ export function SetupScreen({
               >
                 {rankSchema.options.map((option) => (
                   <option key={option} value={option}>
-                    {option}
+                    {strings.rankNames[option]}
                   </option>
                 ))}
               </select>
@@ -443,7 +394,6 @@ export function SetupScreen({
                   roleName={strings.roleNames[result.myRole]}
                   {...(profileLabel !== undefined ? { profileLabel } : {})}
                   icons={runeIcons}
-                  iconVersion={iconVersion}
                 />
               ) : null}
               {spellsError !== null ? (

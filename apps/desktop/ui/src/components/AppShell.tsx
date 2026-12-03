@@ -103,6 +103,7 @@ export function AppShell(props: AppShellProps) {
             onMatchupEnabledChange={props.onMatchupEnabledChange}
             lcuEnabled={props.lcuEnabled}
             onRoleChange={props.onRoleChange}
+            enabledRoles={props.enabledRoles}
           />
         </section>
         {props.screen === 'settings' && (

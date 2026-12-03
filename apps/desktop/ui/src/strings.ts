@@ -1,5 +1,7 @@
 /** All user-visible text of the desktop app (CONVENTIONS: UI strings in one module). */
 
+import type { Rank } from '@draftorb/shared';
+
 export const strings = {
   appName: 'DraftOrb',
   patchNone: 'Patch —',
@@ -7,7 +9,17 @@ export const strings = {
   patchInternalOnly: (internal: string) => `Patch ${internal} (data label; public name unknown)`,
   dataNone: 'No data loaded yet',
   dataLoaded: (generatedAt: string) => `Data generated ${generatedAt}`,
-  dataStale: (generatedAt: string) => `Cached data generated ${generatedAt} (offline)`,
+  /** Why the launch download failed (B-110), keyed by `DataFailure`. */
+  dataFailureReason: {
+    network: 'offline',
+    http: 'download failed',
+    'invalid-archive': 'download failed verification',
+    incompatible: 'newer data format: update DraftOrb',
+    'cache-write': 'download could not be saved',
+  },
+  dataStale: (generatedAt: string, reason: string) =>
+    `Cached data generated ${generatedAt} (${reason})`,
+  dataNoneFailed: (reason: string) => `No data loaded (${reason})`,
   baselineLabel: 'Baseline ranking',
   baselineHint:
     'Scores are champion win rates only - matchup advice is disabled (not validated by the backtest).',
@@ -42,12 +54,27 @@ export const strings = {
     DIAMOND: 'Diamond',
     MASTER_PLUS: 'Master+',
   },
+  rankNames: {
+    IRON: 'Iron',
+    BRONZE: 'Bronze',
+    SILVER: 'Silver',
+    GOLD: 'Gold',
+    PLATINUM: 'Platinum',
+    EMERALD: 'Emerald',
+    DIAMOND: 'Diamond',
+    MASTER: 'Master',
+    GRANDMASTER: 'Grandmaster',
+    CHALLENGER: 'Challenger',
+  } satisfies Record<Rank, string>,
+  navLabel: 'Screens',
+  deltaPp: (sign: string, value: string) => `${sign}${value}pp`,
   roleNeedsData: 'Not enough champion data for this role',
   noEligibleRole: 'No role has enough champion data in the current export',
   pickMinimalNote: 'Champion-level stats only for this role — no synergy or matchup data yet.',
   pickPlaceholder: 'Setup and game screens coming in v2/v3',
-  pickNoData: 'No aggregate data cached yet — check the connection and restart.',
+  pickNoData: 'No aggregate data cached yet — the header shows why; restart DraftOrb to retry.',
   loading: 'Loading…',
+  dataDownloading: 'Downloading champion data…',
   loadFailed: (detail: string) => `Failed to load data: ${detail}`,
   championSearch: 'Search champion…',
   entrySearch: 'Quick champion entry',
@@ -112,6 +139,7 @@ export const strings = {
   poolRepoNeedFolder: 'Set the repo folder in Settings to use the repo pool file',
   poolDirtyExport: 'Save the pool before exporting it to the repo file',
   poolSaveFailed: (detail: string) => `Could not save the pool: ${detail}`,
+  settingsSaveFailed: (detail: string) => `Could not save the settings: ${detail}`,
   poolDroppedNotice: 'Removed champions no longer in the game data:',
   winProbability: 'win',
   inPoolTag: 'In your pool',
@@ -132,14 +160,15 @@ export const strings = {
   warningCounteredBy: (role: string, name: string) => `countered by ${name} (${role})`,
   reasonComp: 'comp',
   reasonBlind: 'blind',
-  reasonNeutral: 'neutral',
-  reasonWeakSynergy: 'weak synergy',
+  // Reason badges (D-153): the noun follows the reason type; color and the
+  // signed delta carry the direction, the tooltip names the level.
   reasonSynergy: 'synergy',
-  reasonStrongSynergy: 'strong synergy',
-  reasonWeakCounter: 'weak counter',
-  reasonCounter: 'counter',
-  reasonStrongCounter: 'strong counter',
+  reasonMatchup: 'matchup',
+  reasonLane: 'lane',
+  reasonWith: (name: string) => ` with ${name}`,
   reasonVs: (name: string) => ` vs ${name}`,
+  reasonLevelTitle: (level: number) =>
+    level > 0 ? `favourable L${level}` : level < 0 ? `unfavourable L${-level}` : 'neutral',
   reasonInsufficientData: 'Not enough data',
   reasonUnknownChampion: 'Unknown champion',
   reasonPicked: 'Already picked',
@@ -176,6 +205,10 @@ export const strings = {
   roleAutoClient: (role?: string) =>
     role === undefined ? 'Auto (client)' : `Auto ${role} (client)`,
   poolReset: 'Your pool was reset: the file was unreadable',
+  poolUnreadable:
+    'Your pool file could not be read; it was left untouched. Restart DraftOrb to try again.',
+  poolUnreadableSaveBlocked:
+    'the pool file could not be read at launch, so it is not overwritten; restart DraftOrb to try again',
   repoPoolInvalid: 'The repo pool file is invalid and was ignored',
   repoUnavailable: 'The repo pool file is only available in the desktop program',
   repoFolderLabel: 'Repo folder',
@@ -205,6 +238,7 @@ export const strings = {
     `${label} · synced ${date} · ${gameCount} games in the export`,
   profileLoaded: (label: string, gameCount: number, date: string) =>
     `${label} · ${gameCount} games · synced ${date}`,
+  profileSyncedUnknown: 'unknown date',
   profileMissing: 'No profile export found in data/public/profiles/ (run pnpm etl pull)',
   profileNoFolder: 'Set the repo folder to load your personal record',
   profileInvalid: (file: string, reason: string) => `Profile export ${file} is unusable: ${reason}`,
@@ -213,6 +247,10 @@ export const strings = {
   profileReasonSchema: 'unexpected format',
   personalRecordLabel: 'Personal record',
   settingsReset: 'Settings were reset: the file was unreadable',
+  settingsUnreadable:
+    'Settings could not be read; defaults are in use and your saved file was left untouched. Restart DraftOrb to try again.',
+  settingsUnreadableSaveBlocked:
+    'the settings file could not be read at launch, so it is not overwritten; restart DraftOrb to try again',
   // --- Setup screen: runes (BL-030b, SPECS §18.5, D-134) ---
   setupRunesTitle: (champion: string) => `Runes — ${champion}`,
   setupChampionLabel: 'Champion',

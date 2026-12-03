@@ -154,12 +154,44 @@ export default tseslint.config(
           selector: "CallExpression[callee.name='Date'][arguments.length=0]",
           message: 'engine must be pure: pass time and seeds in through config',
         },
+        {
+          selector: "CallExpression[callee.property.name='localeCompare']",
+          message: 'engine must be deterministic: use compareCodeUnits, not the host locale',
+        },
+        {
+          selector: 'CallExpression[callee.property.name=/^toLocale/]',
+          message: 'engine must be deterministic: locale-sensitive formatting depends on the host',
+        },
       ],
     },
   },
   {
     files: ['packages/shared/**/*.ts'],
     rules: {
+      'no-restricted-properties': [
+        'error',
+        {
+          object: 'Date',
+          property: 'now',
+          message: 'shared must be pure: pass time and seeds in explicitly',
+        },
+        {
+          object: 'Math',
+          property: 'random',
+          message: 'shared must be pure: pass time and seeds in explicitly',
+        },
+      ],
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector: "NewExpression[callee.name='Date'][arguments.length=0]",
+          message: 'shared must be pure: pass time and seeds in explicitly',
+        },
+        {
+          selector: "CallExpression[callee.name='Date'][arguments.length=0]",
+          message: 'shared must be pure: pass time and seeds in explicitly',
+        },
+      ],
       'no-restricted-imports': [
         'error',
         {
@@ -250,6 +282,8 @@ export default tseslint.config(
     files: ['packages/shared/**/*.test.ts'],
     rules: {
       'no-restricted-imports': 'off',
+      'no-restricted-properties': 'off',
+      'no-restricted-syntax': 'off',
     },
   },
   {

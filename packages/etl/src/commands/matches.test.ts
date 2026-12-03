@@ -63,8 +63,11 @@ describe('matchesCommand --dry-run', () => {
       const lines = await withDryRunEnv(poolFile, () => matchesCommand.run(['--dry-run']));
       const output = lines.join('\n');
       const poolLine = lines.find((l) => l.includes('[pool]'));
-      expect(poolLine).toContain('p-low');
-      expect(output).toContain('p-high');
+      // B-170: the preview never prints puuids (D-078); rank_score identifies the row.
+      expect(poolLine).toContain('rank_score=5');
+      expect(output).toContain('rank_score=9');
+      expect(output).not.toContain('p-low');
+      expect(output).not.toContain('p-high');
       expect(output.indexOf('[pool]')).toBeLessThan(output.indexOf('[rank]'));
       expect(output).toContain('pool.config.json');
     } finally {
@@ -166,8 +169,10 @@ describe('matchesCommand --dry-run', () => {
       matchesCommand.run(['euw1', '--dry-run', '--limit=1']),
     );
     const output = lines.join('\n');
-    expect(output).toContain('p-high');
-    expect(output).not.toContain('p-low');
+    // --limit=1 keeps the higher rank_score player (p-high, 9); no puuid is printed (B-170).
+    expect(output).toContain('rank_score=9');
+    expect(output).not.toContain('rank_score=5');
+    expect(output).not.toContain('p-high');
     expect(output).toContain('[rank]');
     expect(output).not.toContain('[pool]');
   });

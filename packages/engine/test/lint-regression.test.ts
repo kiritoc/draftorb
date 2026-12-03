@@ -89,6 +89,19 @@ describe('engine purity lint regression (B-022, B-023, B-017)', { timeout: 30_00
     cleanupFixtures();
   });
 
+  it('rejects locale-sensitive localeCompare and toLocale* — B-160', async () => {
+    const filePath = writeFixture(
+      'locale-compare.ts',
+      'export const a = "x".localeCompare("y");\nexport const b = (1).toLocaleString();\n',
+    );
+    const results = await lintFile(filePath);
+    const syntax = results
+      .flatMap((r) => r.messages)
+      .filter((m) => m.ruleId === 'no-restricted-syntax');
+    expect(syntax).toHaveLength(2);
+    cleanupFixtures();
+  });
+
   it('passes a pure function — guards against overblocking', async () => {
     const filePath = writeFixture(
       'pure.ts',

@@ -92,6 +92,21 @@ export function pickStatsText(pick: SetupPickStats): string {
 }
 
 /** One-line stats for a rune page (kept for the rune section call sites). */
+/**
+ * React key of a rune page: the same fields the engine uses for page
+ * identity (styles, keystone, minor runes, stat shards), in engine order
+ * (B-149). Arrays are not sorted: engine identity is order-sensitive.
+ */
+export function runePageReactKey(page: SetupRunePage): string {
+  return [
+    page.primaryStyleId,
+    page.subStyleId,
+    page.keystoneId,
+    page.perkIds.join('.'),
+    page.statShardIds.join('.'),
+  ].join('-');
+}
+
 export function pageStatsText(page: SetupRunePage): string {
   return pickStatsText(page);
 }

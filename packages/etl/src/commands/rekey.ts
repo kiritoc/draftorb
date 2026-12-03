@@ -43,7 +43,7 @@ async function runRekey(args: string[]): Promise<void> {
   const db = openDb(dbPath);
   try {
     migrate(db);
-    const client = new RiotClient({ logWarnings: false });
+    const client = new RiotClient();
     log.info(
       `Re-keying PUUIDs${platformFilter ? ` for platform "${platform}"` : ''}` +
         `${dryRun ? ' (dry run)' : ''}...`,

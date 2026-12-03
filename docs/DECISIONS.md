@@ -620,6 +620,10 @@ Note: kRune = 40 and topPages = 3 are priors; calibrated in T-027.b through the 
 
 Owner confirmation (2026-11-15, owner review of the DECISIONS_AMENDMENTS status table): the assumptions marked PROPOSED in this entry are confirmed by the owner.
 
+Update (2026-11-30, B-114) — ACCEPTED (owner, 2026-11-30): item 4 ranking is amended to apply the B-086 evidence-first rule to rune pages: pages that pass the D-102 evidence gate (`meetsEvidenceGate`: `n_eff` and distinct players) rank before thin pages; within each class the order stays shrunk win rate, then `pickShare`, then page key. Scoring context, `lowData`, `nEff` and the adaptation hint are unchanged. Owner answer to "yes or no on TS-11, TS-16, ..." (translated from French): "EVERYTHING."
+
+Update (2026-11-30, B-118) — ACCEPTED (owner, 2026-11-30): item 4 scoring context is amended, for rune pages, summoner pairs and starter bundles alike: a pick is still scored exactly once, but at the most specific matched context in which it passes the D-102 evidence gate; when it passes in none, at its most specific sighting as before. `winRate`, `nEff`, `players`, `pickShare`, `lowData`, `contextKey` and `contextLevel` all come from that one context, so a shown number and its sample always match. Shrinkage toward the next broader context is unchanged. Rejected alternative: keep the narrow score but label it with the broader sample (the number and its sample would come from different contexts). Implemented once in `packages/engine/src/context-chain.ts`. Owner answer to "yes or no on ... TS-17 ..." (translated from French): "EVERYTHING."
+
 Owner decision 2026-11-07.
 
 Owner decision 2026-11-08.
@@ -632,6 +636,10 @@ Owner decision 2026-11-08.
 - Consequences: after any `RIOT_API_KEY` change, run `pnpm etl rekey` (dry-run first) before `matches`; cost ~1 match-detail call per stored match (~3.6k calls, ~1-2 h on the personal key's 100 req/2 min). Players rows not referenced by any match are deleted and must be re-discovered via `pnpm etl players`. Ops note for the CI state branch: run rekey on the `etl-db` database (or reseed `etl-db` from a rekeyed local DB) — the scheduled workflow itself is unchanged.
 
 Note: back up the DB (or run on a copy) and use --dry-run first. After an API key change, also apply it to the latest state release (D-078).
+
+Update (2026-11-30, B-093): stale `players` rows and `match-ingest:` cursors are deleted only after a complete scan (no `--limit`, no failed match fetch); otherwise they are kept and counted in the log. A rejected API key (`RiotAuthError`) aborts the run before any write.
+
+Update (2026-11-30, B-105): the mapping is also applied to the timeline-era tables `match_participant_ids`, `participant_starters` and `participant_challenges`, in the same transaction. Since B-106, item-build aggregation also resolves timeline participant ids from `item_events`, so a database rekeyed before B-105 recovers with one `pnpm etl aggregate` run.
 
 Owner decision 2026-11-07.
 
@@ -1001,6 +1009,8 @@ superseded (was final-state approximation). Update: implemented in
   purchases (World Atlas) to SUPPORT participants lacking that item is a
   heuristic, not a measured fact.
 
+Update (2026-11-30, B-132): the purchase-time enemy KDA reconstructed from `kill_events` includes assists, expanded from the stored `assist_mask`, like the live threat path. Changes `profile_key` of aggregated rows (re-aggregation and re-export needed; no refetch).
+
 ### D-085 — Time-normalized state buckets and exported scale — ACCEPTED (owner, 2026-11-29)
 
 `item_state_scale` stores per-(patch, time_bucket) gold-diff standard
@@ -1011,6 +1021,10 @@ Mode flag `stateBucketMode` on aggregation options; default
 `timeNormalized`. D-082 .4 superseded (was fixed absolute thresholds).
 Update: `stateBucket`/`item_state_scale` in engine `item-context.ts` and
 `aggregate-items.ts`.
+
+Update (2026-11-30, B-120) — ACCEPTED (owner, 2026-11-30): the team gold difference behind `item_events.team_gold_diff`, `item_state_scale.gold_sd`, `state-scale.json` and the `ahead|even|behind` bucket is computed from each participant's `totalGold` (gold earned), not `currentGold` (unspent gold); `currentGold` is used only when `totalGold` is absent. `lane_snapshots` store `gold` from `totalGold`, `cs` as lane minions plus jungle monsters, and `position` as `"x,y"`. `stateAheadGoldDiff` and `stateZAhead` are unchanged (a change would need a D-023 backtest). Stored rows keep the old values until the owner resets the `item-events` and `lane-snapshots` extractor runs, refetches the timelines and re-aggregates. Owner answer to "yes or no on ... TS-14" (translated from French): "EVERYTHING."
+
+Clarification (2026-11-30, B-131) — PROPOSED (gap: D-085 does not define a sample; assumption used): a sample of `item_state_scale` is one value per (match, team, time bucket), the team gold diff at that team's first purchase in the bucket; `minStateMatches` (30, unchanged) is compared with the number of distinct matches, which is also what `sample_count` and `state-scale.json` report. Previously every purchase event counted, so one match could meet the minimum. Changes `item_state_scale`, `state-scale.json` and state buckets: re-aggregation and re-export needed.
 
 ### D-086 — Starter bundles and lane archetype backoff — ACCEPTED (owner, 2026-11-29), starter-bundle clause only (lane-archetype clause superseded by D-095)
 
@@ -1049,6 +1063,8 @@ and lane layers is deferred (lane cells are ~empty; blind is candidate-
 dependent through the opponent distribution). Update:
 `packages/engine/src/{config,recommend,recommend-terms}.ts`, tests in
 `recommend-terms.test.ts` / `recommend-pairs.test.ts`.
+
+Update (2026-11-30, B-141): "the candidate set" above means the roleProb-threshold candidates only (`CandidateSet.roleCandidates`), before pool champions are added. Averaging over pool-only champions let the pool change `score(c)` and reasons, which breaks the accepted D-024 invariant. Without a pool the two sets are identical, so the D-023 backtest is unaffected.
 
 ### D-089 — Personalization blend in log-odds space (`blendMode`) — ACCEPTED (owner, 2026-11-27), implemented by BL-033
 
@@ -1117,6 +1133,8 @@ backup asset, gh CLI, no new dependency) is ticketed as T-128; until it
 lands the runbook in `docs/proposed-etl-schedule.md` documents the manual
 `gh release` procedure. Update: `.github/workflows/etl.yml`,
 `docs/proposed-etl-schedule.md`, SETUP.md runbook section.
+
+Update (2026-11-30, B-121): `pnpm etl publish --keep N` prunes old `state-*` releases in chronological order (mixed-width tags safe) and never deletes the newest release that carries `DraftOrb.sqlite.gz`, so exports-only publishes cannot remove the last restorable database; deleted releases also drop their tag (`--cleanup-tag`).
 
 ### D-092 — Joint regularized draft model (T-123) — PROPOSED, code deleted by D-112, kept as the record of a negative result
 
@@ -1192,6 +1210,8 @@ starter bundles, build plans, modes — the retired ticket backlog
 - Owner ruling 2026-11-29: accepted as design direction with the same
   reserves as D-081 — thresholds are uncalibrated priors and the analytic
   fallback stays labeled "rule" per D-103.
+
+Clarification (2026-11-30, B-138) — PROPOSED (gap: D-093 says only "slotIdx from owned completed/boots items"; assumption used): the engine indexes the next purchase the way the ETL stores `slot_idx` (completed items owned after the purchase): slot 0 only when no completed item is owned and `time <= starterWindowSeconds` (45 s), otherwise completed items owned + 1; at `ITEM_QUEST_SLOT_IDX` (7) or more the inventory is full and `recommendItems` returns no picks. Previously the engine read the previous slot's statistics and offered starters at any game time with no completed item. Not reachable from the shipped app (only `scripts/items-smoke.ts` and tests call `recommendItems`).
 
 ### D-094 — Public repo + scheduled ETL cron — ACCEPTED (owner, 2026-11-13)
 
@@ -1395,6 +1415,8 @@ Retention/prune plan for the raw timeline tables (`item_events`, `kill_events`, 
 - VACUUM needs up to 2× free space on the runner; schedule compaction inside the existing time budgets.
 - Follow-up (not in this PR): wire `pnpm etl check-state-private` into a scheduled workflow using the state-repo token already present in `etl.yml`, so the private-repo guarantee is enforced automatically.
 
+Update (2026-11-30, B-107) — ACCEPTED (owner, 2026-11-30): `pnpm etl prune` (already scheduled, and already cascading into `item_events`, `kill_events`, `participant_starters` and the other FK tables) also deletes the `participant_challenges` and `lane_snapshots` rows of each pruned match, and sweeps orphan rows of those two tables (no `matches` row) on every non-dry run; `--dry-run` only counts them. The reject paths of `matches` delete them with the match. No schema migration: the two tables keep no foreign key. Owner answer (translated from French): "Entire scope." Approved as part of the full review scope on 2026-11-30; the text of this entry was not individually reviewed by the owner.
+
 ### D-123 — Public aggregates host: rolling `data-latest` release on the main repo — ACCEPTED (owner, 2026-11-25, BL-004)
 
 D-111 delegated the host choice to this ticket. Accepted contents (confirmed at PR #140 review):
@@ -1414,6 +1436,7 @@ GitHub release assets (`release-assets.githubusercontent.com`) do not send `Acce
 
 - Integrity: the tarball's manifest copy lists every archive entry with sha256 — including the root files `latest.json` and `champion-tags.json` as `/name` entries added by `publish-public` (`augmentManifestWithRootFiles`). The desktop loader is fail-closed: a missing hash, a hash mismatch or an uncovered tar entry rejects the archive. `manifest.json` itself is the trust root (it travels inside the same HTTPS asset); whole-asset replacement is bounded by GitHub release integrity, not by this scheme.
 - Cache: files land under `<config>/data-cache/` via `data_cache_*` commands; root files and `cache-meta.json` are written last and old patch dirs are pruned after commit, so a mid-download crash leaves either the previous consistent cache or a detectable `latest.json`/meta mismatch (treated as no cache).
+  Update (2026-11-30, B-112): a same-patch refresh used to pass that check while mixing two releases. The download now blanks `latest.json` before its first data write and restores it after every other file (then writes `cache-meta.json`), loaders treat a blank pointer as no cache, and the meta check also compares `generatedAt`. An unchanged release (same patch, `generatedAt` and manifest text) is not rewritten at all. Trade-off: a failure during the write phase discards the previous cache until the next successful download (keeping it would need a staging directory and a new Rust rename command).
 
 Consequences: the artifact and the app must ship together — an archive built before this decision lacks the `/name` manifest entries and is rejected by the new loader, so `pnpm etl publish-public` must be re-run before release. In a plain browser (vite dev, tests) the native `fetch` is still CORS-blocked against release assets; tests mock it and dev uses the in-memory cache. The plugin holds the whole tarball in memory before JS sees it (~1.5 MiB today — fine).
 
@@ -1665,6 +1688,10 @@ D-106 asks to check the effect of Top's role-quest Teleport upgrade (live since 
 - Consequences: `ui/src/lcu/` (`lcu-types`, `lcu-map`, `lcu-client`, `lcu-poller`) is the module #98 (BL-041b) consumes; this ticket wires nothing into the pick screen. The endpoint list in item 3 must be annotated in the Developer Portal before distribution. Live Client Data API remains out of scope (read/measure only per the owner ruling).
 - Status: **ACCEPTED** (owner, 2026-11-29) — Rust transport + deps + enabled-by-default kill switch confirmed.
 
+Update (2026-11-30, B-115) — ACCEPTED (owner, 2026-11-30): item 6 mapping contract amended to tolerate the champ-select session shape seen in public captures: `actions` may be an array of action groups (array of arrays) or a flat array, both flattened; the enemy team is read from `theirTeam` (the client's key) and falls back to `enemyTeam`; position strings are matched case-insensitively. Ban rule, local-player strategy and the snapshot shape are unchanged; no summoner, puuid, game-name or chat field is declared. Not verified against a real client: no real capture exists in the repository. Owner answer to "yes or no on TS-11, TS-16, TS-17, TS-18, ..." (translated from French): "EVERYTHING."
+
+Update (2026-11-30, B-123): the loopback-only scope of item 2 is now enforced, not assumed: both the LCU and the Live Client Data HTTP clients ignore proxy settings (`no_proxy`) and never follow redirects (a 3xx answer is reported as `LCU/LCD returned HTTP 3xx`). The user agent follows the crate version. Not a new decision.
+
 ### D-145 — Role-quest slot modeling in `item_build` (BL-043b/c, #102) — ACCEPTED (owner, 2026-11-29)
 
 - Context: D-106 (accepted) extends the D-082/D-083 item-slot model to the patch-26.1 role quests. The BL-043a audit (`docs/reports/role-quest-data-audit.md`) proved which facts exist: ADC boots purchases are fully recorded in `item_events` and sit outside the 6-item `items_json` array; SUPPORT control-ward (item 3340) purchases exist but the item is class `consumable`; MID free tier-3 boots is proxy-only (`item_events` has no cost field); TOP Teleport quest is unmeasurable. This entry records the interpretation choices made while implementing; pending owner review.
@@ -1696,6 +1723,10 @@ D-106 asks to check the effect of Top's role-quest Teleport upgrade (live since 
 - Consequences: `lcu-autofill.ts` is the single merge point (no business logic in components); `DraftSlotState`/`DraftInput`/engine contracts unchanged; `apps/web` untouched (D-121). Real-client validation is still pending (lockfile/auth/mapping verified only against fixtures — see BL-041a follow-ups).
 - Status: **ACCEPTED** (owner, 2026-11-29) — including the noted edge that deliberately emptied slot fields are refilled by the next snapshot ("empty aspect is fillable"), unlike bans which carry `removedBans` memory.
 
+Update (2026-11-30, B-117) — ACCEPTED (owner, 2026-11-30): items 1, 2 and 4 are amended at the champ-select session boundary. A new session starts when a `snapshot` poll follows at least one `idle` or `disabled` poll since the previous snapshot (a transient `error`/`unavailable` tick and the very first snapshot do not start one). At that point every client-owned value is dropped (auto champions and roles become empty, auto bans are removed, `removedBans` is cleared) before the new snapshot is merged; manual edits survive. "Absence never erases" and "manual wins until New game" still hold inside one session. Owner answer to "yes or no on ... TS-22 ..." (translated from French): "EVERYTHING."
+
+Open point (PROPOSED, gap no decision covers; assumption used): after "Confirm draft" nothing is flagged auto and `confirmed` stays true, so a new session clears nothing and auto-fill stays frozen until "Resume auto-fill" or New game. Changing that (for example resuming automatically at a new session) needs an owner decision.
+
 ### D-147 — Live Client Data reader: narrow endpoints, default-off kill switch, GameState mapping contract — PROPOSED (BL-042a, #99)
 
 - Context: BL-042a (#99) implements the Live Client Data leg of SPECS §9 (D-105). Owner ruling 2026-11-29 (D-140): LCD is GO for read/measure only on NARROW endpoints — `/liveclientdata/allgamedata` is explicitly excluded, the kill switch defaults to DISABLED, and polling must stop/back off out of game. The ticket's `allgamedata` scope text is overridden by this ruling where they conflict.
@@ -1711,3 +1742,56 @@ D-106 asks to check the effect of Top's role-quest Teleport upgrade (live since 
 - Alternatives: (a) TS-side `fetch` — rejected, CSP `connect-src` lacks `127.0.0.1` and would need a scope/CSP change for no benefit; (b) `allgamedata` single call — rejected by the owner ruling; (c) `activeplayer` for the local-player marker and own gold — rejected, endpoint excluded; (d) identifying `me` as the only non-bot — rejected, real games have no bot markers and practice-tool assumptions would silently misidentify in normals; (e) fixed-interval polling without backoff — rejected, it busy-loops on the dead port out of game.
 - Consequences: `ui/src/live-client/` (`live-client-types`, `live-client-map`, `live-client-client`, `live-client-poller`) is the module BL-043+ consumes; nothing is wired into any screen and `apps/web`/`packages/engine`/`packages/shared` are untouched (GameState already existed). Real-game validation is pending — fixtures only; the first live run should confirm `championName`↔catalog matching, `gameTime` semantics and the local-player hint strategy (follow-ups belong on #99 or the game-screen ticket).
 - Status: **ACCEPTED** (owner, 2026-11-29) — narrow endpoints only, default-off kill switch, backoff out of game, honest GameState gaps, hint-based local-player identification. No UI surface ships in this ticket.
+
+### D-148 — SUPPORT role-quest slot counts Control Ward (2055), not the Stealth Ward trinket (3340) — ACCEPTED (owner, 2026-11-30)
+
+- Context: D-145 item 3 set `CONTROL_WARD_ITEM_IDS` to {3340} after the BL-043a audit, which labels item 3340 "Control Ward". Item 3340 is the Stealth Ward trinket (Riot's Live Client Data sample shows `"Warding Totem (Trinket)", "itemID": 3340`; Data Dragon names 2055 "Control Ward" and 3340 "Stealth Ward"; the audit's own timing, 4,306 of 4,434 SUPPORT "purchases" at minute 0, fits a free trinket). Review finding TS-11, bug B-119.
+- Decision: amends D-145 item 3: `CONTROL_WARD_ITEM_IDS` = {2055}. The SUPPORT quest slot (slot 7) aggregates Control Ward purchases; trinket pickups produce no row. Everything else in D-145 stands (D-145 itself is not edited).
+- Caveat: the BL-043a audit measured item 3340 only. The SUPPORT purchase volume of item 2055 in `item_events` has not been measured (the local database is empty, B-090); the slot should not be called "best-covered" until it is.
+- Consequences: no migration; `pnpm etl aggregate` and `pnpm etl export` must be re-run, and exported `roles/SUPPORT/builds/*.json` quest-slot contexts change. `participant_starters` bundles are unaffected (`3340:1` is a true raw fact). A dated correction note was added to `docs/reports/role-quest-data-audit.md`.
+- Owner answer to "yes or no on TS-11, ..." (translated from French): "EVERYTHING."
+
+### D-149 — Item builds count a row key at most once per game (SUPPORT quest slot excepted) — ACCEPTED (owner, 2026-11-30)
+
+- Context: D-145 items 2 and 3 describe per-purchase semantics ("every purchase event is a proven fact"). In `aggregate-items` a player who buys, sells and re-buys the same item in one context contributed the game twice to that `item_build` row (`gamesW = 2w`, `gamesW2 = 2w²`, so `n_eff = 2` from one game). Review finding TS-12 (re-buy half), bug B-104.
+- Decision: amends D-145 items 2 and 3: within one participant's game, each `item_build` row key (champion, role, slot, time bucket, state bucket, profile, lane key, decision kind, item) is accumulated at most once, however many live purchases map to it. Exception kept as the finding recommends: SUPPORT control wards in the role-quest slot (slot 7, D-145 item 3, D-148) keep per-purchase counting (up to 2 charges in game). Undone purchases contribute nothing (B-104 undo half). Slot arithmetic, key format and the D-102 cap are unchanged.
+- Consequences: no migration; `pnpm etl aggregate` and `pnpm etl export` must be re-run.
+- Owner answer to "yes or no on ... the re-buy half of TS-12 ..." (translated from French): "EVERYTHING."
+
+### D-150 — Live Client Data transport: HTTPS or HTTP (amends D-147 item 1) — PROPOSED
+
+- Context: D-147 item 1 and `apps/desktop/src-tauri/src/live_client.rs` use plain `GET http://127.0.0.1:2999` (no TLS). Riot's developer documentation (https://developer.riotgames.com/docs/lol, "Game Client API") states that the Game Client APIs are served over HTTPS with a self-signed certificate and lists every Live Client Data endpoint as `https://127.0.0.1:2999/liveclientdata/...`; SPECS §9 item 2 also says `https://`. D-147's own consequences say real-game validation is pending, and `scripts/live-client-probe.ts` tries HTTPS first and records which protocol answered, but no probe result is recorded. Review finding F-12, bug B-125.
+- Assumption to confirm (not implemented): the game client answers the two Live Client Data endpoints over HTTPS only. Nothing is changed until the owner runs `pnpm exec tsx scripts/live-client-probe.ts` during a real game and reports which protocol answered (the dump must not be committed or pasted publicly; B-108 redacts it).
+- Candidate implementations once the result is known: (a) HTTPS confirmed: `DEFAULT_BASE_URL = https://127.0.0.1:2999` and `.danger_accept_invalid_certs(true)` on the Live Client client, with the loopback-only justification D-144 item 2 records for the LCU client (B-123 already enforces no proxy and no redirects); existing tests keep using `http://` stubs; add one test that an `https://` base URL pointing at a plain-HTTP stub yields `unavailable`/`request-failed`; update D-147 item 1, SPECS §9 and the `live_client.rs` comments. (b) If the answer differs between game versions: try HTTPS first and fall back to HTTP, as the probe does (one extra refused connection per poll out of game; the poller's backoff bounds it).
+- The endpoint list does not change (D-140 annotation list unaffected); the reader stays off by default (D-147 item 3) and no screen consumes it yet.
+- Status: PROPOSED (gap: needs a fact about a running game, not only an approval).
+
+### D-151 — `matches --refresh` visits the least recently refreshed players first — ACCEPTED (owner, 2026-11-30)
+
+- Context: `selectPlayers` orders completed players by pool match, then `rank_score` descending, then puuid (BL-023, D-102). With `etl.yml` running `matches --refresh --time-budget 240` and a refresh pass longer than the budget (B-071 logged player 1408 of 1650 after six hours), the same lowest-ranked players were skipped on every run; their cursors aged and their older games became unreachable under the per-player listing cap. Review finding TS-26, bug B-130.
+- Decision: in refresh mode only, completed players are ordered by their cursor's `updatedAt` ascending (least recently refreshed first), before the pool and rank keys; pending players still come first, and the non-refresh order is unchanged. A budget stop now logs how many selected players were not reached. No number is tuned.
+- Owner answer (translated from French): "Entire scope." Approved as part of the full review scope on 2026-11-30; the text of this entry was not individually reviewed by the owner.
+
+### D-152 — Reason levels use the displayed (rounded) delta — ACCEPTED (owner, 2026-11-30)
+
+- Context: `buildReasons` computed a reason's level from the unrounded `deltaPp`, while the reason shows the value rounded to two decimals and the `counteredBy` warning compares the rounded value. At a threshold the three disagreed (raw -4.497 showed -4.50 pp with an L2 badge next to a hard-counter warning). SPECS §5 said only "from a reason's `deltaPp`". Review finding TS-52, bug B-158.
+- Decision: levels for pair, lane, comp and blind reasons are computed from `roundDeltaPp(deltaPp)`, the value shown. `mapDeltaPpToLevel` and every threshold are unchanged. The 23 golden scenarios are unchanged by this rule (checked: the golden suite passes without edits).
+- Owner answer (translated from French): "Entire scope." Approved as part of the full review scope on 2026-11-30; the text of this entry was not individually reviewed by the owner.
+
+### D-153 — Reason badge wording follows the reason type — ACCEPTED (owner, 2026-11-30)
+
+- Context: the desktop recommendation card took the badge word from the level sign only ("weak", "synergy", "strong", "counter" from the level label) and always appended " vs <first champion>". An ally synergy with a negative level read "counter vs <ally>", a favourable enemy matchup read "synergy vs <enemy>", lane reasons named only `with[0]` (an ally for lane-full), and the countered-by warning printed the raw role code. Review finding TS-61, bug B-166.
+- Decision: the badge noun follows `reason.type`: `synergy` → "synergy with <ally>", `counter` → "matchup vs <enemy>", `lane` → "lane" without a champion name (lane-full `with` mixes allies and enemies), `comp` and `blind` unchanged. Direction is carried by the badge color and the signed delta; the tooltip reads "favourable L<n>", "unfavourable L<n>" or "neutral". The countered-by warning shows the role display name (for example "(Mid)"). `apps/web` is untouched (D-121). New strings: `reasonMatchup`, `reasonLane`, `reasonWith`, `reasonLevelTitle`; the level-label strings are removed.
+- Owner answer (translated from French): "Entire scope." Approved as part of the full review scope on 2026-11-30; the text of this entry, including the new user-visible wording, was not individually reviewed by the owner.
+
+### D-154 — One stat-shard order in every export: offense, flex, defense — ACCEPTED (owner, 2026-11-30)
+
+- Context: both exports emit a field named `statShardIds`, but the rune export ordered it `[offense, defense, flex]` and the profile export `[defense, flex, offense]`, so the same page had two arrays depending on its source and no consumer could tell which shard belongs to which row. Review finding TS-63, bug B-168.
+- Decision: every exporter writes `statShardIds` in the in-game row order `[offense, flex, defense]`; documented on the shared schema fields (`schemas/runes.ts`, `schemas/profiles.ts`, `schemas/setup.ts`) and in `docs/DATA_MODEL.md`. The engine does not interpret shard positions. Exported bytes change for every rune file and profile export: re-export (and re-run `profile-sync`) to publish the new order.
+- Owner answer (translated from French): "Entire scope." Approved as part of the full review scope on 2026-11-30; the text of this entry was not individually reviewed by the owner.
+
+### D-155 — An unreadable settings or pool file is never overwritten — PROPOSED
+
+- Context: after Rust F-01 (B-096) the shell reports real read failures instead of returning `""`. Both desktop loaders treated a rejected read like corrupt content (defaults plus a "reset" notice) and the next save replaced the file, so a settings or pool file locked for a moment (antivirus, sync client, editor) was destroyed; losing `lcuEnabled: false` re-enables League client reading. Review finding TS-65, bug B-175. D-101/D-114 (program-owned files) and SPECS §2.1 (notices) do not cover this case.
+- Question for the owner: is "refuse to save until a later read succeeds" the right behaviour, or should the user be able to confirm an overwrite?
+- Assumption used: when the read itself rejects, `loadSettings` / `loadPool` return defaults (an empty pool) with `unreadable: true` and a distinct notice ("could not be read; … left untouched"); `saveSettings` / `savePool` then reject without writing until a later read of the same file succeeds (the pool is re-read on every data refresh; settings at the next launch). Corrupt content keeps the existing reset behaviour; a file whose bytes are not UTF-8 counts as corrupt content (the shell prefixes that error with `invalid content: `). Only the pool editor's own read sets or clears the pool guard; the App sync-status read is a probe that never touches it. No retry loop, no file watcher.

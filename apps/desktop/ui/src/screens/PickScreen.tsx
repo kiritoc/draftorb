@@ -7,16 +7,12 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 
-import { DEFAULT_CONFIG, indexBaselines, rankToBucket, recommend } from '@draftorb/engine';
+import { indexBaselines, rankToBucket } from '@draftorb/engine';
 import {
-  type Champion,
   type ChampionId,
   type DraftInput,
-  type InsufficientDataEntry,
   type PoolConfig,
-  type PoolUnavailableEntry,
   type Rank,
-  type Recommendation,
   rankSchema,
   type Role,
 } from '@draftorb/shared';
@@ -24,15 +20,8 @@ import type { ProfileLoad } from '../profile/profile-export';
 import type { DraftHandoff } from '../draft-handoff';
 import { emptyPool, loadPool, savePool } from '../pool/pool-store';
 import { dropUnknownChampions, serializePoolConfig } from '../pool/pool-model';
-import {
-  loadChampionCatalog,
-  loadPickData,
-  type ChampionCatalog,
-  type PickData,
-} from '../data/export-data';
 import { loadMatchupConfig, type MatchupConfig } from '../data/backtest-report';
 import { championName } from '../champion-name';
-import { loadChampionIconVersion } from '../data/champion-icons';
 import { championsForSlot } from '../pick/champion-availability';
 import { enemyRoleViews } from '../pick/enemy-roles';
 import {
@@ -40,8 +29,12 @@ import {
   isPickTargetIndex,
   nextEmptyTarget,
   PICK_TARGETS,
+  pickPatch,
   removeBan,
+  rolePatch,
 } from '../pick/draft-entry';
+import { runRecommend } from '../pick/run-recommend';
+import { usePickData } from '../pick/use-pick-data';
 import { DraftSlot, type DraftSlotEditAspect, type DraftSlotState } from '../components/DraftSlot';
 import { DraftEntryBar, type EntryTargetInfo } from '../components/DraftEntryBar';
 import { LcuStatusBar } from '../components/LcuStatusBar';
@@ -55,13 +48,19 @@ import {
   markLcuBanRemoved,
   markLcuSlotManual,
   resumeLcuAutoFill,
+  startLcuSession,
+  trackLcuSession,
+  INITIAL_LCU_SESSION_TRACKER,
   type LcuAutoFillState,
 } from '../lcu/lcu-autofill';
 import type { LcuPollState } from '../lcu/lcu-client';
 import { createLcuPoller } from '../lcu/lcu-poller';
 import { describeLcuStatus } from '../lcu/lcu-status';
 import { PickRecommendations } from '../components/PickRecommendations';
+import { PickScreenFrame } from '../components/PickScreenFrame';
+import { pickLoadView } from '../pick/pick-load-view';
 import { PoolEditor } from '../components/PoolEditor';
+import { roleAvailability } from '../roles';
 import { strings } from '../strings';
 
 const DEFAULT_RANK: Rank = 'DIAMOND';
@@ -107,6 +106,8 @@ export interface PickScreenProps {
    * the hint (the role selector stays the only way to change roles).
    */
   onRoleChange?: (role: Role) => void;
+  /** D-126 coverage verdict; the detected-role hint offers only selectable roles (B-153). */
+  enabledRoles?: readonly Role[];
 }
 
 export function PickScreen({
@@ -120,15 +121,21 @@ export function PickScreen({
   onMatchupEnabledChange,
   lcuEnabled = true,
   onRoleChange,
+  enabledRoles,
 }: PickScreenProps) {
-  const [pickData, setPickData] = useState<PickData | null>(null);
+  // Role-tagged pick data and the champion catalog (B-113, refactor R4):
+  // after a role switch the previous role's tables read as "loading".
+  const {
+    pickData,
+    champions,
+    iconVersion,
+    status: pickDataStatus,
+    error: pickDataError,
+  } = usePickData(noEligibleRole ? null : role, dataReadyNonce);
   // D-133: matchup layers run only when the archived backtest report
   // validates them for this role on the loaded patch; null keeps the
   // champion-baseline ranking (fail-safe).
   const [matchupConfig, setMatchupConfig] = useState<MatchupConfig | null>(null);
-  const [catalog, setCatalog] = useState<ChampionCatalog | null>(null);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [iconVersion, setIconVersion] = useState<string | null>(null);
   const [poolConfig, setPoolConfig] = useState<PoolConfig>(emptyPool());
   const [poolEditorOpen, setPoolEditorOpen] = useState(false);
   const [user, setUser] = useState<DraftSlotState>({ championId: null });
@@ -141,11 +148,6 @@ export function PickScreen({
   const [userRank, setUserRank] = useState<Rank>(DEFAULT_RANK);
   const [bans, setBans] = useState<ChampionId[]>([]);
   const [activeIndex, setActiveIndex] = useState(0);
-  const [recommendations, setRecommendations] = useState<Recommendation[]>([]);
-  const [poolRecommendations, setPoolRecommendations] = useState<Recommendation[]>([]);
-  const [poolUnavailable, setPoolUnavailable] = useState<PoolUnavailableEntry[]>([]);
-  const [insufficientData, setInsufficientData] = useState<InsufficientDataEntry[]>([]);
-  const [recommendError, setRecommendError] = useState<string | null>(null);
   const [poolDropped, setPoolDropped] = useState<number[]>([]);
   // BL-041b: latest LCU poll state (status bar) and the auto-fill merge
   // state (which fields the client currently owns). Refs mirror the live
@@ -197,13 +199,21 @@ export function PickScreen({
   // fields, user edits win per aspect, and every non-snapshot outcome is
   // just a status line. The poller never throws and never overlaps.
   useEffect(() => {
+    let tracker = INITIAL_LCU_SESSION_TRACKER;
     const poller = createLcuPoller({
       isEnabled: () => lcuEnabledRef.current,
       onState: (state) => {
         setLcuPollState(state);
+        const step = trackLcuSession(tracker, state.kind);
+        tracker = step.tracker;
         if (state.kind !== 'snapshot') return;
-        const result = applyLcuSnapshot(draftFieldsRef.current, lcuAutoRef.current, state.draft);
-        if (!result.changed) return;
+        // New champ select (B-117): drop the previous lobby's client values
+        // first, then merge this snapshot, and commit once.
+        const reset = step.sessionStart
+          ? startLcuSession(draftFieldsRef.current, lcuAutoRef.current)
+          : { fields: draftFieldsRef.current, auto: lcuAutoRef.current, changed: false };
+        const result = applyLcuSnapshot(reset.fields, reset.auto, state.draft);
+        if (!result.changed && !reset.changed) return;
         applyLcuAuto(result.auto);
         commitDraft(result.fields);
       },
@@ -212,49 +222,23 @@ export function PickScreen({
     return () => poller.stop();
   }, []);
 
+  // D-133 fail-safe: every new dataset (role change or reload) starts from
+  // the baseline ranking until the backtest report for it resolves.
   useEffect(() => {
-    if (noEligibleRole) {
-      setPickData(null);
-      setMatchupConfig(null);
-      setLoadError(null);
-      return;
-    }
-    let cancelled = false;
-    // Fail-safe: never let a previous role/patch report config leak into the
-    // next load; the baseline ranking applies until the fresh report resolves.
     setMatchupConfig(null);
-    void (async () => {
-      try {
-        const loaded = await loadPickData(role);
-        if (cancelled) return;
-        if (loaded === null) {
-          setLoadError(strings.pickNoData);
-          return;
-        }
-        setLoadError(null);
-        setPickData(loaded);
-        void loadMatchupConfig(role)
-          .then((config) => {
-            if (!cancelled) setMatchupConfig(config);
-          })
-          .catch(() => {
-            if (!cancelled) setMatchupConfig(null);
-          });
-        void loadChampionIconVersion(loaded.patch)
-          .then((version) => {
-            if (!cancelled) setIconVersion(version);
-          })
-          .catch(() => {});
-      } catch (err) {
-        if (!cancelled) {
-          setLoadError(err instanceof Error ? err.message : String(err));
-        }
-      }
-    })();
+    if (pickData === null) return;
+    let cancelled = false;
+    void loadMatchupConfig(role)
+      .then((config) => {
+        if (!cancelled) setMatchupConfig(config);
+      })
+      .catch(() => {
+        if (!cancelled) setMatchupConfig(null);
+      });
     return () => {
       cancelled = true;
     };
-  }, [role, dataReadyNonce, noEligibleRole]);
+  }, [pickData, role]);
 
   // B-089: report whether matchup layers are active so the header pill can
   // show "Baseline ranking" only in baseline mode (D-133). null config is
@@ -262,26 +246,6 @@ export function PickScreen({
   useEffect(() => {
     onMatchupEnabledChange?.(matchupConfig !== null);
   }, [matchupConfig, onMatchupEnabledChange]);
-
-  // Champion catalog for the pool editor: role-independent, so it stays
-  // usable when no role is eligible or pick data fails to load (BL-050).
-  useEffect(() => {
-    let cancelled = false;
-    void loadChampionCatalog()
-      .then((loaded) => {
-        if (cancelled || loaded === null) return;
-        setCatalog(loaded);
-        void loadChampionIconVersion(loaded.patch)
-          .then((version) => {
-            if (!cancelled) setIconVersion(version);
-          })
-          .catch(() => {});
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, [dataReadyNonce]);
 
   // The pool loads independently of aggregates so the editor (and its JSON
   // backup) stays usable when pick data is missing or fails to load.
@@ -302,12 +266,6 @@ export function PickScreen({
     };
   }, [dataReadyNonce]);
 
-  // The catalog is the dedicated lightweight loader: prefer it so a stale
-  // pickData from a previous patch cannot mask a newer champions.json.
-  const champions: Champion[] = useMemo(
-    () => catalog?.champions ?? pickData?.champions ?? [],
-    [pickData, catalog],
-  );
   // BL-051: per-bucket baseline index for the champion-average badge row;
   // rebuilt when the rank selector changes the bucket.
   const rankBucket = rankToBucket(userRank);
@@ -369,30 +327,18 @@ export function PickScreen({
     onDraftHandoffChange?.({ championId: userChampionId, draft: draftInput });
   }, [draftInput, userChampionId, onDraftHandoffChange]);
 
-  useEffect(() => {
-    if (pickData === null) return;
-    try {
-      // D-133: the matchup layers run only when the archived backtest
-      // report validates them for this role on the loaded patch; anything
-      // else keeps the champion-baseline ranking (fail-safe).
-      const result = recommend(draftInput, pickData.data, {
-        ...DEFAULT_CONFIG,
-        matchupEnabled: matchupConfig?.enabled ?? false,
-        matchupShrinkK: matchupConfig?.shrinkK ?? 0,
-      });
-      setRecommendations(result.recommendations);
-      setPoolRecommendations(result.poolRecommendations ?? []);
-      setPoolUnavailable(result.poolUnavailable ?? []);
-      setInsufficientData(result.insufficientData);
-      setRecommendError(null);
-    } catch (err) {
-      setRecommendations([]);
-      setPoolRecommendations([]);
-      setPoolUnavailable([]);
-      setInsufficientData([]);
-      setRecommendError(err instanceof Error ? err.message : String(err));
-    }
-  }, [draftInput, pickData, matchupConfig]);
+  // Derived in the same render as draftInput/poolIds (refactor R4): no
+  // committed render pairs a new reset key with stale lists.
+  const {
+    recommendations,
+    poolRecommendations,
+    poolUnavailable,
+    insufficientData,
+    error: recommendError,
+  } = useMemo(
+    () => runRecommend(draftInput, pickData?.data ?? null, matchupConfig),
+    [draftInput, pickData, matchupConfig],
+  );
 
   /** Any user edit on a slot aspect clears its auto flag — manual wins (D-146). */
   const markSlotManual = (key: string, aspect?: DraftSlotEditAspect) =>
@@ -437,23 +383,7 @@ export function PickScreen({
     if (target === undefined) return;
     // Read the authoritative ref, not render state: rapid successive picks
     // (and a poll commit in between) must not lose earlier edits (BL-041b).
-    const fields = draftFieldsRef.current;
-    const assign = (slot: DraftSlotState): DraftSlotState => ({
-      ...slot,
-      championId,
-      role: slot.championId === championId ? slot.role : undefined,
-    });
-    if (target.kind === 'user') {
-      commitDraft({ user: assign(fields.user) });
-    } else if (target.kind === 'ally') {
-      commitDraft({
-        allies: fields.allies.map((s, i) => (i === target.index ? assign(s) : s)),
-      });
-    } else {
-      commitDraft({
-        enemies: fields.enemies.map((s, i) => (i === target.index ? assign(s) : s)),
-      });
-    }
+    commitDraft(pickPatch(draftFieldsRef.current, targetIndex, championId));
     markSlotManual(
       target.kind === 'user' ? lcuSlotKey('user') : lcuSlotKey(target.kind, target.index),
       'champion',
@@ -465,18 +395,9 @@ export function PickScreen({
 
   const applyEntryRole = (targetIndex: number, role: Role | undefined) => {
     const target = PICK_TARGETS[targetIndex];
-    const fields = draftFieldsRef.current;
-    if (target?.kind === 'ally') {
-      commitDraft({
-        allies: fields.allies.map((s, i) => (i === target.index ? { ...s, role } : s)),
-      });
-      markSlotManual(lcuSlotKey('ally', target.index), 'role');
-    } else if (target?.kind === 'enemy') {
-      commitDraft({
-        enemies: fields.enemies.map((s, i) => (i === target.index ? { ...s, role } : s)),
-      });
-      markSlotManual(lcuSlotKey('enemy', target.index), 'role');
-    }
+    if (target === undefined || target.kind === 'user') return;
+    commitDraft(rolePatch(draftFieldsRef.current, targetIndex, role));
+    markSlotManual(lcuSlotKey(target.kind, target.index), 'role');
   };
 
   const activeTarget = isPickTargetIndex(activeIndex) ? PICK_TARGETS[activeIndex] : undefined;
@@ -523,206 +444,241 @@ export function PickScreen({
     return dropped;
   };
 
-  if (noEligibleRole || loadError !== null || pickData === null) {
+  // B-146: the only PoolEditor; PickScreenFrame keeps its tree position the
+  // same in every branch so a load finishing never discards unsaved edits.
+  const poolEditor = (
+    <PoolEditor
+      open={poolEditorOpen}
+      onClose={() => setPoolEditorOpen(false)}
+      pool={poolConfig}
+      champions={champions}
+      iconVersion={iconVersion}
+      repoFolder={repoFolder}
+      onSave={async (next) => {
+        setPoolDropped(await persistPool(next));
+      }}
+      onPoolChanged={onPoolChanged}
+    />
+  );
+
+  const loadError = pickDataStatus === 'error' ? pickDataError : null;
+  const loadView = pickLoadView({
+    noEligibleRole,
+    loadError,
+    noCache: pickDataStatus === 'noCache',
+    hasData: pickData !== null,
+    dataReadyNonce,
+  });
+
+  if (loadView !== 'ready' || pickData === null) {
     return (
-      <div className="space-y-4">
-        {noEligibleRole ? (
-          <p role="status" className="text-slate-600 dark:text-slate-300">
-            {strings.noEligibleRole}
-          </p>
-        ) : loadError !== null ? (
-          <p className="text-red-600 dark:text-red-400">{strings.loadFailed(loadError)}</p>
-        ) : (
-          <p className="text-slate-500 dark:text-slate-400">{strings.loading}</p>
-        )}
-        <button
-          type="button"
-          onClick={() => setPoolEditorOpen(true)}
-          className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm text-slate-700 hover:bg-slate-100 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-700"
-        >
-          {strings.editPool}
-        </button>
-        <PoolEditor
-          open={poolEditorOpen}
-          onClose={() => setPoolEditorOpen(false)}
-          pool={poolConfig}
-          champions={champions}
-          iconVersion={iconVersion}
-          repoFolder={repoFolder}
-          onSave={async (next) => {
-            setPoolDropped(await persistPool(next));
-          }}
-          onPoolChanged={onPoolChanged}
-        />
-        {poolDropped.length > 0 && (
-          <p
-            role="status"
-            className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-500/40 dark:bg-amber-900/30 dark:text-amber-200"
-          >
-            {strings.poolDroppedNotice}{' '}
-            {poolDropped.map((id) => championName(champions, id)).join(', ')}
-          </p>
-        )}
-      </div>
+      <PickScreenFrame
+        ready={false}
+        editor={poolEditor}
+        notice={
+          poolDropped.length > 0 && (
+            <p
+              role="status"
+              className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-500/40 dark:bg-amber-900/30 dark:text-amber-200"
+            >
+              {strings.poolDroppedNotice}{' '}
+              {poolDropped.map((id) => championName(champions, id)).join(', ')}
+            </p>
+          )
+        }
+        body={
+          <>
+            {loadView === 'noEligibleRole' ? (
+              <p role="status" className="text-slate-600 dark:text-slate-300">
+                {strings.noEligibleRole}
+              </p>
+            ) : loadView === 'error' && loadError !== null ? (
+              <p className="text-red-600 dark:text-red-400">{strings.loadFailed(loadError)}</p>
+            ) : loadView === 'downloading' || loadView === 'noData' ? (
+              <p role="status" className="text-slate-600 dark:text-slate-300">
+                {loadView === 'downloading' ? strings.dataDownloading : strings.pickNoData}
+              </p>
+            ) : (
+              <p className="text-slate-500 dark:text-slate-400">{strings.loading}</p>
+            )}
+            <button
+              type="button"
+              onClick={() => setPoolEditorOpen(true)}
+              className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm text-slate-700 hover:bg-slate-100 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-700"
+            >
+              {strings.editPool}
+            </button>
+          </>
+        }
+      />
     );
   }
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center gap-4">
-        <label className="flex items-center gap-2 text-sm text-slate-600 dark:text-slate-300">
-          {strings.rankLabel}
-          <select
-            value={userRank}
-            onChange={(event) => setUserRank(event.target.value as Rank)}
-            className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-slate-800 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200"
-          >
-            {rankSchema.options.map((rank) => (
-              <option key={rank} value={rank}>
-                {rank}
-              </option>
-            ))}
-          </select>
-        </label>
-        <button
-          type="button"
-          onClick={() => setPoolEditorOpen(true)}
-          className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm text-slate-700 hover:bg-slate-100 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-700"
-        >
-          {strings.editPool}
-        </button>
-      </div>
-
-      {pickData.minimal && (
-        <p className="text-xs text-slate-500 dark:text-slate-400">{strings.pickMinimalNote}</p>
-      )}
-
-      {recommendError !== null && (
-        <p className="text-sm text-red-600 dark:text-red-400">
-          {strings.loadFailed(recommendError)}
-        </p>
-      )}
-
-      <DraftEntryBar
-        champions={champions}
-        iconVersion={iconVersion}
-        targets={entryTargets}
-        activeIndex={activeIndex}
-        onActiveIndex={setActiveIndex}
-        bans={bans}
-        excludedIds={blockedChampionIds}
-        activeRole={roleEditable ? activeSlot?.role : undefined}
-        roleEditable={roleEditable}
-        onPick={applyEntryPick}
-        onSetRole={applyEntryRole}
-        onAddBan={(championId) => {
-          const next = addBan(draftFieldsRef.current.bans, championId, usedChampionIds);
-          if (next !== null) commitDraft({ bans: next });
-        }}
-        onRemoveBan={(championId) => {
-          commitDraft({ bans: removeBan(draftFieldsRef.current.bans, championId) });
-          applyLcuAuto(markLcuBanRemoved(lcuAutoRef.current, championId));
-        }}
-        autoBanIds={autoBanIds}
-      />
-
-      <LcuStatusBar
-        status={lcuStatus}
-        detectedRole={lcuDetectedRole}
-        currentRole={role}
-        onUseRole={onRoleChange}
-        autoActive={hasLcuAutoFields(lcuAuto)}
-        confirmed={lcuAuto.confirmed}
-        onConfirm={() => applyLcuAuto(confirmLcuAutoFill())}
-        onResume={() => applyLcuAuto(resumeLcuAutoFill(lcuAutoRef.current))}
-      />
-
-      <div className="grid gap-6 lg:grid-cols-2">
-        <section className="space-y-4">
-          <h2 className="text-sm font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-            {strings.yourTeam}
-          </h2>
-          <div className="grid grid-cols-2 gap-4">
-            <DraftSlot
-              label={strings.userSlot}
-              slot={user}
-              onChange={(next, aspect) => {
-                commitDraft({ user: next });
-                markSlotManual(lcuSlotKey('user'), aspect);
-              }}
-              champions={championsForSlot(champions, blockedChampionIds, user.championId)}
-              showRole={false}
-              autoFields={lcuSlotAutoFlags(lcuAuto, lcuSlotKey('user'))}
-              iconVersion={iconVersion}
-            />
-            {allies.map((slot, index) => (
-              <DraftSlot
-                key={`ally-${index}`}
-                label={strings.allySlot(index + 1)}
-                slot={slot}
-                onChange={(next, aspect) => {
-                  commitDraft({
-                    allies: draftFieldsRef.current.allies.map((s, i) => (i === index ? next : s)),
-                  });
-                  markSlotManual(lcuSlotKey('ally', index), aspect);
-                }}
-                champions={championsForSlot(champions, blockedChampionIds, slot.championId)}
-                autoFields={lcuSlotAutoFlags(lcuAuto, lcuSlotKey('ally', index))}
-                iconVersion={iconVersion}
-              />
-            ))}
+    <PickScreenFrame
+      ready
+      editor={poolEditor}
+      body={
+        <>
+          <div className="flex flex-wrap items-center gap-4">
+            <label className="flex items-center gap-2 text-sm text-slate-600 dark:text-slate-300">
+              {strings.rankLabel}
+              <select
+                value={userRank}
+                onChange={(event) => setUserRank(event.target.value as Rank)}
+                className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-slate-800 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200"
+              >
+                {rankSchema.options.map((rank) => (
+                  <option key={rank} value={rank}>
+                    {strings.rankNames[rank]}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button
+              type="button"
+              onClick={() => setPoolEditorOpen(true)}
+              className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm text-slate-700 hover:bg-slate-100 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-700"
+            >
+              {strings.editPool}
+            </button>
           </div>
-        </section>
 
-        <section className="space-y-4">
-          <h2 className="text-sm font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-            {strings.enemyTeam}
-          </h2>
-          <div className="grid grid-cols-2 gap-4">
-            {enemies.map((slot, index) => (
-              <DraftSlot
-                key={`enemy-${index}`}
-                label={strings.enemySlot(index + 1)}
-                slot={slot}
-                onChange={(next, aspect) => {
-                  commitDraft({
-                    enemies: draftFieldsRef.current.enemies.map((s, i) => (i === index ? next : s)),
-                  });
-                  markSlotManual(lcuSlotKey('enemy', index), aspect);
-                }}
-                champions={championsForSlot(champions, blockedChampionIds, slot.championId)}
-                roleView={enemyViews[index] ?? null}
-                autoFields={lcuSlotAutoFlags(lcuAuto, lcuSlotKey('enemy', index))}
-                iconVersion={iconVersion}
-              />
-            ))}
+          {pickData.minimal && (
+            <p className="text-xs text-slate-500 dark:text-slate-400">{strings.pickMinimalNote}</p>
+          )}
+
+          {recommendError !== null && (
+            <p className="text-sm text-red-600 dark:text-red-400">
+              {strings.loadFailed(recommendError)}
+            </p>
+          )}
+
+          <DraftEntryBar
+            champions={champions}
+            iconVersion={iconVersion}
+            targets={entryTargets}
+            activeIndex={activeIndex}
+            onActiveIndex={setActiveIndex}
+            bans={bans}
+            excludedIds={blockedChampionIds}
+            activeRole={roleEditable ? activeSlot?.role : undefined}
+            roleEditable={roleEditable}
+            onPick={applyEntryPick}
+            onSetRole={applyEntryRole}
+            onAddBan={(championId) => {
+              const next = addBan(draftFieldsRef.current.bans, championId, usedChampionIds);
+              if (next !== null) commitDraft({ bans: next });
+            }}
+            onRemoveBan={(championId) => {
+              commitDraft({ bans: removeBan(draftFieldsRef.current.bans, championId) });
+              applyLcuAuto(markLcuBanRemoved(lcuAutoRef.current, championId));
+            }}
+            autoBanIds={autoBanIds}
+          />
+
+          <LcuStatusBar
+            status={lcuStatus}
+            detectedRole={lcuDetectedRole}
+            currentRole={role}
+            onUseRole={onRoleChange}
+            roleSelectable={
+              lcuDetectedRole === null || roleAvailability(enabledRoles)[lcuDetectedRole].enabled
+            }
+            autoActive={hasLcuAutoFields(lcuAuto)}
+            confirmed={lcuAuto.confirmed}
+            onConfirm={() => applyLcuAuto(confirmLcuAutoFill())}
+            onResume={() => applyLcuAuto(resumeLcuAutoFill(lcuAutoRef.current))}
+          />
+
+          <div className="grid gap-6 lg:grid-cols-2">
+            <section className="space-y-4">
+              <h2 className="text-sm font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                {strings.yourTeam}
+              </h2>
+              <div className="grid grid-cols-2 gap-4">
+                <DraftSlot
+                  label={strings.userSlot}
+                  slot={user}
+                  onChange={(next, aspect) => {
+                    commitDraft({ user: next });
+                    markSlotManual(lcuSlotKey('user'), aspect);
+                  }}
+                  champions={championsForSlot(champions, blockedChampionIds, user.championId)}
+                  showRole={false}
+                  autoFields={lcuSlotAutoFlags(lcuAuto, lcuSlotKey('user'))}
+                  iconVersion={iconVersion}
+                />
+                {allies.map((slot, index) => (
+                  <DraftSlot
+                    key={`ally-${index}`}
+                    label={strings.allySlot(index + 1)}
+                    slot={slot}
+                    onChange={(next, aspect) => {
+                      commitDraft({
+                        allies: draftFieldsRef.current.allies.map((s, i) =>
+                          i === index ? next : s,
+                        ),
+                      });
+                      markSlotManual(lcuSlotKey('ally', index), aspect);
+                    }}
+                    champions={championsForSlot(champions, blockedChampionIds, slot.championId)}
+                    autoFields={lcuSlotAutoFlags(lcuAuto, lcuSlotKey('ally', index))}
+                    iconVersion={iconVersion}
+                  />
+                ))}
+              </div>
+            </section>
+
+            <section className="space-y-4">
+              <h2 className="text-sm font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                {strings.enemyTeam}
+              </h2>
+              <div className="grid grid-cols-2 gap-4">
+                {enemies.map((slot, index) => (
+                  <DraftSlot
+                    key={`enemy-${index}`}
+                    label={strings.enemySlot(index + 1)}
+                    slot={slot}
+                    onChange={(next, aspect) => {
+                      commitDraft({
+                        enemies: draftFieldsRef.current.enemies.map((s, i) =>
+                          i === index ? next : s,
+                        ),
+                      });
+                      markSlotManual(lcuSlotKey('enemy', index), aspect);
+                    }}
+                    champions={championsForSlot(champions, blockedChampionIds, slot.championId)}
+                    roleView={enemyViews[index] ?? null}
+                    autoFields={lcuSlotAutoFlags(lcuAuto, lcuSlotKey('enemy', index))}
+                    iconVersion={iconVersion}
+                  />
+                ))}
+              </div>
+            </section>
           </div>
-        </section>
-      </div>
 
-      <PickRecommendations
-        role={role}
-        poolIds={poolIds}
-        poolConfig={poolConfig}
-        champions={champions}
-        iconVersion={iconVersion}
-        profileLoad={profileLoad}
-        baselineIndex={baselineIndex}
-        rankBucket={rankBucket}
-        pickRate={pickData.data.pickRate}
-        pickRateSamples={pickData.pickRateSamples}
-        userChampionId={user.championId}
-        recommendations={recommendations}
-        poolRecommendations={poolRecommendations}
-        poolUnavailable={poolUnavailable}
-        insufficientData={insufficientData}
-        resetKey={draftInput}
-        repoFolder={repoFolder}
-        onSavePool={persistPool}
-        editorOpen={poolEditorOpen}
-        onEditorOpenChange={setPoolEditorOpen}
-        onPoolChanged={onPoolChanged}
-      />
-    </div>
+          <PickRecommendations
+            role={role}
+            poolIds={poolIds}
+            champions={champions}
+            iconVersion={iconVersion}
+            profileLoad={profileLoad}
+            baselineIndex={baselineIndex}
+            rankBucket={rankBucket}
+            pickRate={pickData.data.pickRate}
+            pickRateSamples={pickData.pickRateSamples}
+            userChampionId={user.championId}
+            recommendations={recommendations}
+            poolRecommendations={poolRecommendations}
+            poolUnavailable={poolUnavailable}
+            insufficientData={insufficientData}
+            resetKey={draftInput}
+            poolDropped={poolDropped}
+            onEditorOpenChange={setPoolEditorOpen}
+          />
+        </>
+      }
+    />
   );
 }

@@ -39,14 +39,11 @@ import {
 import { lookupPatchIndex } from './patches';
 import { defaultManualDataDir } from './config/paths';
 import {
-  accumulatePlayerWeighted,
   assertPatchFormat,
-  finalizeEvidenceCounts,
   gameBucketIndex,
   groupRowsByMatch,
   loadPatchWindow,
   partitionByTeam,
-  type EvidenceWeighted,
 } from './aggregate-shared';
 import {
   canonicalPerksJson,
@@ -57,23 +54,11 @@ import {
   perksHash,
   type MatchParticipant,
 } from './aggregate-runes-context';
+import { RuneCtxAccumulator, type RuneCtxRow } from './aggregate-runes-accumulator';
 
 export { canonicalPerksJson, damageMix } from './aggregate-runes-context';
 export type { MatchParticipant } from './aggregate-runes-context';
-
-export interface RuneCtxRow {
-  championId: number;
-  myRole: string;
-  rankBucket: RankBucket;
-  contextKey: string;
-  contextLevel: number;
-  perksHash: string;
-  perksJson: string;
-  winsW: number;
-  gamesW: number;
-  gamesW2: number;
-  players: number;
-}
+export type { RuneCtxRow } from './aggregate-runes-accumulator';
 
 export interface AggregateRunesOptions {
   config?: RankWeightingConfig;
@@ -83,16 +68,6 @@ export interface AggregateRunesOptions {
   tagsPath?: string;
   /** Called after `rune_ctx` is cleared and rewritten (including an empty rewrite). */
   onWrite?: () => void;
-}
-
-interface RuneAccum extends EvidenceWeighted {
-  championId: number;
-  myRole: string;
-  rankBucket: RankBucket;
-  contextKey: string;
-  contextLevel: number;
-  perksHash: string;
-  perksJson: string;
 }
 
 interface MatchParticipantRow extends MatchParticipant {
@@ -170,8 +145,13 @@ export function aggregateRunesByContext(
     }
   }
 
-  // Key: `${championId}|${myRole}|${contextKey}|${perksHash}`
-  const accum = new Map<string, RuneAccum>();
+  // Contributions spill into a TEMP table (B-176): the former in-memory Map
+  // grew one entry per (champion, role, bucket, context key, perks hash)
+  // plus a per-player weight map and exceeded the Node heap on the
+  // scheduled runner. `perksJsonByHash` resolves each perks hash back to its
+  // canonical page JSON without duplicating the string per contribution.
+  const accumulator = new RuneCtxAccumulator();
+  const perksJsonByHash = new Map<string, string>();
   let sawContribution = false;
 
   const rows = db
@@ -237,6 +217,8 @@ export function aggregateRunesByContext(
       const mix = damageMix(enemyChampIds, tags);
       const canonical = canonicalPerksJson(me.perksJson);
       const phash = perksHash(canonical);
+      if (!perksJsonByHash.has(phash)) perksJsonByHash.set(phash, canonical);
+      sawContribution = true;
 
       // Lane back-off (SPECS §8.1): drop the least-influential slot each step.
       // Context level increases as specificity decreases (more slots = lower level).
@@ -254,59 +236,48 @@ export function aggregateRunesByContext(
         { contextKey: 'global', contextLevel: RUNE_CONTEXT_LEVELS.global },
       );
 
-      const targets = bucketWeights.flatMap(({ rankBucket, w }) =>
-        contexts.map((ctx) => ({ rankBucket, w, ctx })),
-      );
-      for (const { rankBucket, w, ctx } of targets) {
-        const key = `${me.championId}|${me.role}|${rankBucket}|${ctx.contextKey}|${phash}`;
-        accumulatePlayerWeighted(accum, key, me.puuid, w, me.win, () => ({
-          championId: me.championId,
-          myRole: me.role,
-          rankBucket,
-          contextKey: ctx.contextKey,
-          contextLevel: ctx.contextLevel,
-          perksHash: phash,
-          perksJson: canonical,
-          winsW: 0,
-          gamesW: 0,
-          gamesW2: 0,
-          playerWeights: new Map(),
-        }));
-        sawContribution = true;
+      for (const { rankBucket, w } of bucketWeights) {
+        for (const ctx of contexts) {
+          accumulator.add({
+            championId: me.championId,
+            myRole: me.role,
+            rankBucket,
+            contextKey: ctx.contextKey,
+            contextLevel: ctx.contextLevel,
+            perksHash: phash,
+            puuid: me.puuid,
+            winsW: w * me.win,
+            gamesW: w,
+            gamesW2: w * w,
+          });
+        }
       }
     }
   };
 
-  for (const group of groupRowsByMatch(rows)) {
-    if (group[0] !== undefined && !patchIndex.has(group[0].patch)) continue;
-    processMatch(group);
-  }
-
-  const result: RuneCtxRow[] = [];
-  for (const entry of accum.values()) {
-    const counts = finalizeEvidenceCounts(entry, config.evidencePlayerWeightCap);
-    if (counts.players < config.evidenceMinDistinctPlayers) continue;
-    result.push({
-      championId: entry.championId,
-      myRole: entry.myRole,
-      rankBucket: entry.rankBucket,
-      contextKey: entry.contextKey,
-      contextLevel: entry.contextLevel,
-      perksHash: entry.perksHash,
-      perksJson: entry.perksJson,
-      winsW: counts.winsW,
-      gamesW: counts.gamesW,
-      gamesW2: counts.gamesW2,
-      players: counts.players,
+  try {
+    accumulator.runInTransaction(() => {
+      for (const group of groupRowsByMatch(rows)) {
+        if (group[0] !== undefined && !patchIndex.has(group[0].patch)) continue;
+        processMatch(group);
+      }
     });
+
+    const result = accumulator.finalize({
+      cap: config.evidencePlayerWeightCap,
+      minPlayers: config.evidenceMinDistinctPlayers,
+      perksJsonByHash,
+    });
+
+    // No contributing games: leave existing rows unchanged (same as baseline / pairs).
+    // Contributing games suppressed by the evidence rule still clear the table.
+    if (result.length === 0 && !sawContribution) return result;
+
+    writeRuneCtxRows(db, result);
+    options.onWrite?.();
+
+    return result;
+  } finally {
+    accumulator.dispose();
   }
-
-  // No contributing games: leave existing rows unchanged (same as baseline / pairs).
-  // Contributing games suppressed by the evidence rule still clear the table.
-  if (result.length === 0 && !sawContribution) return result;
-
-  writeRuneCtxRows(db, result);
-  options.onWrite?.();
-
-  return result;
 }

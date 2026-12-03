@@ -6,6 +6,7 @@ Severity: S1 blocker, S2 major, S3 minor, S4 cosmetic. Status: OPEN, INVESTIGATI
 
 | ID    | Sev | Area           | Title                                                                                                                                                                                                                                                                  | Status | Found by/date              | Ticket       |
 | ----- | --- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | -------------------------- | ------------ |
+| B-176 | S2  | etl            | `pnpm etl aggregate` died with a Node heap OOM (exit 134) in `aggregateRunesByContext` once the database grew past ~79k matches, so every scheduled ETL refresh failed before re-exporting                                                                             | FIXED  | CI run 46869570731         | this PR      |
 | B-175 | S3  | desktop        | After the F-01 fix, an unreadable settings or pool file was treated as corrupt and replaced by defaults on the next save                                                                                                                                               | FIXED  | review batch/2026-11-30    | TS-65        |
 | B-174 | S4  | etl            | The Riot client option `logWarnings` was stored and never read                                                                                                                                                                                                         | FIXED  | review batch/2026-11-30    | TS-64 item 6 |
 | B-173 | S3  | etl            | Match-id redaction required 10 or more digits, so 9-digit ids on non-EUW platforms (for example `OC1_612345678`) reached logs                                                                                                                                          | FIXED  | review batch/2026-11-30    | TS-64 item 5 |
@@ -190,6 +191,15 @@ Review notes that predate the bug log live in [Review history](#review-history) 
 - Fix (commit/ticket): not fixed in the 2026-11-30 review batch (the files are the batch's instructions and are not edited). The owner removes `fable-instructions/` (or formats it) before pushing. Until then the batch gate is "no new failure compared with the baseline": typecheck, lint and tests green, and Prettier warns on these three files only.
 
 ## Fixed
+
+### B-176 — `aggregateRunesByContext` OOMed the scheduled ETL refresh — FIXED
+
+- Severity / Area: S2 / etl (`aggregate-runes.ts`, new `aggregate-runes-accumulator.ts`)
+- Steps to reproduce: run `pnpm etl aggregate` on a database with ~79k matches / ~794k participants (the scheduled `ETL refresh` workflow hit this on 2026-12-01 and 2026-12-02).
+- Expected / Actual: expected the aggregation to complete; actual `FATAL ERROR: Reached heap limit Allocation failed - JavaScript heap out of memory`, exit code 134, so `derive-roles`/`export`/`validate-export` never ran and the public exports stayed stale (the DB snapshot was still uploaded via `if: always()`).
+- Environment: GitHub `ubuntu-latest` runner, Node 22, better-sqlite3.
+- Suspected cause: one in-memory Map entry per (champion, role, rank bucket, context key, perks hash) plus a per-player weight map; ~240k expert-ish participants x ~20 context/bucket targets produced millions of entries (>4 GB heap).
+- Fix (commit/ticket): contributions now spill into a dedicated SQLite spill file on a temp dir (a separate connection is required: better-sqlite3 refuses writes while an `.iterate()` cursor is open). The D-102 per-player cap and the distinct-player evidence gate run as SQL (`RuneCtxAccumulator.finalize`), so peak memory is proportional to the filtered result. `perksJson` is deduplicated through a `perksHash -> canonical JSON` map instead of being stored per contribution. Regression coverage: the existing `aggregate-runes.test.ts` suite (23 tests) exercises the spill path end to end; measured on the local 5.6 GB database: 137,433 `rune_ctx` rows in 83 s at 235 MB max RSS (previously >4 GB). Note: `aggregate-items`/`aggregate-starters`/`aggregate-summoners` still use the in-memory `accumulatePlayerWeighted` pattern; they have not hit the limit yet but may need the same treatment if their cardinality grows.
 
 ### B-175 — Unreadable settings or pool file was replaced by the next save — FIXED
 

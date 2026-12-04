@@ -42,6 +42,8 @@ export interface PickRecommendationsProps {
   /** Pick-share export + denominators for the card figure (BL-052). */
   pickRate?: PickRate;
   pickRateSamples?: PickRateSamples;
+  /** Champion shown as the "You" suggestion (display only); its card gets the pre-filled note. */
+  userSuggestionId?: ChampionId;
   /** The user's own pick: excluded from both lists with rank-gap closing. */
   userChampionId: ChampionId | null;
   recommendations: readonly Recommendation[];
@@ -66,6 +68,7 @@ export function PickRecommendations({
   rankBucket,
   pickRate,
   pickRateSamples,
+  userSuggestionId,
   userChampionId,
   recommendations,
   poolRecommendations,
@@ -109,6 +112,7 @@ export function PickRecommendations({
       rankBucket,
       pickRate,
       pickRateSamples,
+      userSuggestionId,
     }),
     [
       champions,
@@ -119,11 +123,12 @@ export function PickRecommendations({
       rankBucket,
       pickRate,
       pickRateSamples,
+      userSuggestionId,
     ],
   );
 
   return (
-    <>
+    <div className="space-y-8">
       {poolIds.length > 0 && (
         <RecommendationsList
           title={strings.fromYourPool}
@@ -179,6 +184,6 @@ export function PickRecommendations({
         unavailable={overallUnavailable}
         cardContext={cardContext}
       />
-    </>
+    </div>
   );
 }

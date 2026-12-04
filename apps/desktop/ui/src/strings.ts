@@ -44,6 +44,14 @@ export const strings = {
     ADC: 'ADC',
     MID: 'Mid',
   },
+  /** Short role names for the 62px avatar captions (mockup A). */
+  roleShortNames: {
+    SUPPORT: 'Supp',
+    TOP: 'Top',
+    JUNGLE: 'Jgl',
+    ADC: 'ADC',
+    MID: 'Mid',
+  },
   bucketNames: {
     IRON: 'Iron',
     BRONZE: 'Bronze',
@@ -86,7 +94,8 @@ export const strings = {
   banRemove: (name: string) => `Remove ban ${name}`,
   banLimitReached: (limit: number) => `Ban limit reached (${limit}); remove a ban first`,
   entryActiveTarget: (label: string) => `Entering: ${label}`,
-  entryHints: 'Type to search · Enter picks · 1-0 jump to a slot · Backspace undoes the last ban',
+  entryHints: 'Enter to pick · 1-0 to jump to pick N',
+  entrySearchPlaceholder: 'Search a champion…',
   championSearchFor: (slot: string) => `Search champion — ${slot}`,
   championClear: 'Clear',
   championNoMatch: 'No champion matches',
@@ -103,6 +112,20 @@ export const strings = {
   userSlot: 'You',
   allySlot: (n: number) => `Ally ${n}`,
   enemySlot: (n: number) => `Enemy ${n}`,
+  versus: 'vs',
+  playerTeamFirst: 'My team first',
+  positionLabel: 'Position',
+  positionOutOf: (max: number) => `/ ${max}`,
+  positionInputLabel: 'Your pick position in your team',
+  positionAuto: 'auto',
+  suggested: 'suggested',
+  prefilledInYou: '★ Pre-filled in “You”',
+  noSuggestion: 'No suggestion yet',
+  likelyRole: (role: string) => `likely ${role}`,
+  bansHeading: (count: number, max: number) => `Bans (${count} of ${max})`,
+  banAdd: 'Add ban',
+  pickNumberLabel: (n: number) => `Pick ${n}`,
+  slotEditorLabel: (label: string) => `Edit ${label}`,
   fromYourPool: 'From your pool',
   bestOverall: 'Best overall',
   recommendationsEmpty: 'No recommendations for this draft yet.',
@@ -145,12 +168,17 @@ export const strings = {
   inPoolTag: 'In your pool',
   inPoolRank: (n: number) => `In your pool · #${n}`,
   sampleSize: 'Sample',
-  pickShareRate: (percent: string, nEff: number) =>
-    `Pick share ${percent}% · n≈${nEff} · all ranks`,
   pickShareInsufficient: (nEff: number | null) =>
     nEff === null
       ? 'Pick share: not enough data'
       : `Pick share: not enough data (n≈${Math.round(nEff)})`,
+  pickShareLabel: 'Pick share',
+  /** Baseline n_eff is kernel-weighted around the selected rank, not a raw game count. */
+  effectiveGamesAtRank: (rank: string) => `${rank} effective games`,
+  /** Pick-share n_eff is the role-wide sample over all ranks (D-131). */
+  effectiveGamesAllRanks: 'All-rank effective games',
+  dataScopeLabel: 'Data scope',
+  dataScopeAllRanks: 'all ranks',
   poolSampleGames: (n: number) => `${n} ${n === 1 ? 'game' : 'games'}`,
   broaderWinRate: (percent: number) => `Broader win rate ${percent.toFixed(1)}%`,
   lowDataLabel: 'low data',
@@ -223,10 +251,9 @@ export const strings = {
   recordNotEnough: (games: number) =>
     `Not enough data (${games} ${games === 1 ? 'game' : 'games'})`,
   recordWithRate: (games: number, percent: number) => `${games} games · ${percent}%`,
-  recordMetaRate: (bucket: string, percent: number, nEff: number) =>
-    `${bucket} avg ${percent}% · n≈${nEff}`,
+  recordMetaRate: (bucket: string, percent: number) => `${bucket} average ${percent}% win`,
   recordMetaInsufficient: (bucket: string, nEff?: number) =>
-    `${bucket} avg: not enough data${nEff === undefined ? '' : ` (n≈${nEff})`}`,
+    `${bucket} average: not enough data${nEff === undefined ? '' : ` (n≈${nEff})`}`,
   recordMetaTooltip: (bucket: string, nEff: number) =>
     `Baseline win rate at ${bucket} rank · effective sample ${nEff}`,
   recordScopeAll: 'all roles',

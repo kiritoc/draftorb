@@ -33,7 +33,9 @@ describe('RecordBadge', () => {
       { kind: 'loaded', profile: makeProfile(games) },
       { baselineIndex, rankBucket: 'DIAMOND' },
     );
-    expect(html).toContain('Diamond avg 59% · n≈250');
+    expect(html).toContain('Diamond average 59% win');
+    // The sample size moved to the tooltip; the visible chip no longer repeats it (mockup A).
+    expect(html).not.toContain('n≈250</span>');
     // 13 games overall, 8 wins -> 62%; 12 SUPPORT games, 7 wins -> 58%.
     expect(html).toContain('You · all roles: 13 games · 62%');
     expect(html).toContain('You · Support: 12 games · 58%');
@@ -58,9 +60,11 @@ describe('RecordBadge', () => {
 
   it('shows the champion average row only when a baseline index is provided', () => {
     const load: ProfileLoad = { kind: 'loaded', profile: makeProfile([]) };
-    expect(badge(load, { baselineIndex, rankBucket: 'DIAMOND' })).toContain('Diamond avg 59%');
+    expect(badge(load, { baselineIndex, rankBucket: 'DIAMOND' })).toContain(
+      'Diamond average 59% win',
+    );
     const noBaseline = badge(load);
-    expect(noBaseline).not.toContain('avg');
+    expect(noBaseline).not.toContain('average');
     expect(noBaseline).not.toContain('n≈');
   });
 
@@ -71,7 +75,7 @@ describe('RecordBadge', () => {
       { baselineIndex: indexBaselines(thin, 'DIAMOND'), rankBucket: 'DIAMOND' },
     );
     // The same string is also the chip's title tooltip, so match the text node.
-    expect(html).toMatch(/>Diamond avg: not enough data \(n≈10\)</);
+    expect(html).toMatch(/>Diamond average: not enough data \(n≈10\)</);
   });
 });
 

@@ -142,7 +142,12 @@ describe('RecommendationsList', () => {
         },
       }),
     );
-    expect(markup).toContain('Pick share 25.0% · n≈40 · all ranks');
+    // Mini-grid cells (BL-066): label, then value, en-US with no space before %.
+    expect(markup).toContain('>Pick share<');
+    expect(markup).toContain('>25.0%<');
+    expect(markup).toContain('>All-rank effective games<');
+    expect(markup).toMatch(/>40<\/div>/);
+    expect(markup).toContain('>all ranks<');
     expect(markup).toContain('Pick share: not enough data (n≈12)');
   });
 

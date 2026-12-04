@@ -75,4 +75,15 @@ describe('DraftEntryBar', () => {
     expect(html).toContain('Blitzcrank');
     expect(html).toContain('aria-label="Remove ban Blitzcrank"');
   });
+
+  it('compact mode is the search-only grey bar with the mockup placeholder and hint', () => {
+    const html = render({ compact: true });
+
+    expect(html).toContain('placeholder="Search a champion…"');
+    expect(html).toContain('Enter to pick · 1-0 to jump to pick N');
+    expect(html).toContain('bg-slate-100');
+    // The slot chips and the ban chips belong to the slot banner in this mode.
+    expect(html).not.toContain('>Enemy 5<');
+    expect(html).not.toContain('aria-label="Ban"');
+  });
 });

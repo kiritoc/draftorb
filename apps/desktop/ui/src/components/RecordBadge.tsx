@@ -16,6 +16,8 @@ export interface RecordBadgeProps {
   baselineIndex?: BaselineIndex;
   /** Rank bucket the baseline index was built for; labels the average row. */
   rankBucket?: RankBucket;
+  /** BL-066: small pills for the card layout (default keeps the larger chips). */
+  compact?: boolean;
 }
 
 function personalText(scope: string, record: PersonalRecord): string {
@@ -36,9 +38,11 @@ export function RecordBadge({
   role,
   baselineIndex,
   rankBucket,
+  compact = false,
 }: RecordBadgeProps) {
-  const chip =
-    'inline-block w-fit rounded-full bg-slate-200 px-3 py-1 text-sm text-slate-800 dark:bg-slate-700 dark:text-slate-100';
+  const chip = compact
+    ? 'inline-block w-fit max-w-full break-words rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-800 dark:bg-slate-700 dark:text-slate-100'
+    : 'inline-block w-fit rounded-full bg-slate-200 px-3 py-1 text-sm text-slate-800 dark:bg-slate-700 dark:text-slate-100';
   const meta =
     baselineIndex !== undefined && rankBucket !== undefined
       ? championMetaRecord(baselineIndex, championId)
@@ -63,7 +67,7 @@ export function RecordBadge({
       : undefined;
 
   return (
-    <div className="mt-1 flex flex-col gap-1">
+    <div className={compact ? 'flex flex-col items-start gap-2.5' : 'mt-1 flex flex-col gap-1'}>
       {meta !== undefined && (
         <span
           className={chip}
@@ -75,11 +79,7 @@ export function RecordBadge({
         >
           {meta === null
             ? insufficient
-            : strings.recordMetaRate(
-                bucketLabel,
-                Math.round(meta.winRate * 100),
-                Math.round(meta.nEff),
-              )}
+            : strings.recordMetaRate(bucketLabel, Math.round(meta.winRate * 100))}
         </span>
       )}
       {stats === null ? (

@@ -8,6 +8,7 @@ import { useMemo, useReducer, useState } from 'react';
 
 import type {
   Champion,
+  ChampionId,
   PickRate,
   PickRateSamples,
   RankBucket,
@@ -52,6 +53,8 @@ export interface RecommendationCardContext {
   /** Pick-share exports for the card figure (BL-052); absent on legacy data. */
   pickRate?: PickRate;
   pickRateSamples?: PickRateSamples;
+  /** Champion shown as the "You" suggestion; its card gets the pre-filled note (mockup A). */
+  userSuggestionId?: ChampionId;
 }
 
 export interface RecommendationsListProps {
@@ -99,16 +102,24 @@ export function RecommendationsList({
   const exhausted = visibleCount >= entries.length;
 
   return (
-    <section className="overflow-hidden rounded-xl border border-slate-300 bg-white dark:border-slate-700 dark:bg-slate-800/60">
-      <h2 className="border-b border-slate-200 px-4 py-3 text-sm font-bold text-indigo-700 dark:border-slate-700 dark:text-indigo-300">
-        {title}
-      </h2>
+    <section className="space-y-3">
+      <div className="flex items-center gap-3">
+        <h2 className="text-sm font-medium text-slate-900 dark:text-slate-100">{title}</h2>
+        <span
+          role="status"
+          aria-live="polite"
+          className="text-xs text-slate-500 dark:text-slate-400"
+        >
+          {strings.showingCount(visibleCount, entries.length)}
+        </span>
+        <div aria-hidden="true" className="h-px flex-1 bg-slate-200 dark:bg-slate-700" />
+      </div>
       {entries.length === 0 ? (
         <p className="p-6 text-center text-slate-500 dark:text-slate-400">
           {strings.recommendationsEmpty}
         </p>
       ) : (
-        <div className="space-y-3 p-4">
+        <div className="reco-grid" data-density="auto">
           {pages
             .slice(0, pageCount)
             .flat()
@@ -124,6 +135,7 @@ export function RecommendationsList({
                   role={cardContext.role}
                   baselineIndex={cardContext.baselineIndex}
                   rankBucket={cardContext.rankBucket}
+                  prefilledInYou={cardContext.userSuggestionId === entry.recommendation.championId}
                   pickShare={
                     cardContext.role === undefined
                       ? undefined
@@ -153,15 +165,8 @@ export function RecommendationsList({
             )}
         </div>
       )}
-      <div className="flex items-center justify-between border-t border-slate-200 px-4 py-3 dark:border-slate-700">
-        <span
-          role="status"
-          aria-live="polite"
-          className="text-xs text-slate-500 dark:text-slate-400"
-        >
-          {strings.showingCount(visibleCount, entries.length)}
-        </span>
-        {!exhausted && entries.length > 0 && (
+      {!exhausted && entries.length > 0 && (
+        <div className="flex justify-end">
           <button
             type="button"
             onClick={() => dispatch({ type: 'showMore', maxPages: pages.length })}
@@ -169,8 +174,8 @@ export function RecommendationsList({
           >
             {strings.showMore(Math.min(pageSize, entries.length - visibleCount))}
           </button>
-        )}
-      </div>
+        </div>
+      )}
     </section>
   );
 }

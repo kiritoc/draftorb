@@ -15,6 +15,18 @@ Live handoff log for DraftOrb. Newest entries first. Historical session logs liv
 
 ## Current handoff
 
+- Date: 2026-12-04
+- Branch/PR: BL-066 pick layout (zip of `main`; the `feat/bl-066-pick-layout` branch and PR #222 were not in the upload, no git history)
+- State: REVIEW
+- Done: draft-order model (`pick/draft-order.ts`), live-draft read model (`pick/live-draft.ts`), pick-only formatter (`pick/format.ts`), new `SlotBanner` (bans row, ten avatars, pick-number badges, You block with suggestion, Position pill, avatar popover), `PickScreen` wiring (order state, ref-based filled keys, first-pick inference, display-only suggestion and roles), compact `DraftEntryBar` with draft-order `1-0` keys, `RecommendationCard` mini-grid, `.reco-grid` CSS and density rules, list layout.
+- Files touched: `apps/desktop/ui/src/{strings.ts,index.css,screens/PickScreen.tsx,components/{SlotBanner,ChampionPortrait,DraftEntryBar,RecordBadge,RecommendationCard,RecommendationsList,PickRecommendations}.tsx,components/{slot-banner,recommendation-card,recommendations-list}.test.ts,pick/{draft-order,live-draft,format}.ts,pick/{draft-order,live-draft}.test.ts}`, `docs/{DECISIONS,PROGRESS}.md`.
+- Mockup A check (2026-12-04): rendered the real components next to the mockup file in headless Chromium. Matches: row 1, You column (124px, 52px avatar, blue pick badge while suggesting), 44px avatars on 62px columns, pick numbers, short role names (Jgl/Supp), grey search bar with "1-0 to jump to pick N", card header, "★ Pre-filled in “You”" note, chips ("Diamond average 52% win"), 2×2 mini-grid. Deliberate differences: mini-grid labels name the real fields (D-156); accent is the app's indigo, not the mockup's blue.
+- Tests: desktop typecheck green; desktop and workspace tests green except `check-public-paths` (needs git history, absent in the zip); lint and Prettier clean. `tauri dev` not run.
+- Blockers / next step: owner answers D-156 (expose cell ids in `lcu-map.ts`); manual smoke checklist in the PR description.
+- Pitfalls: position and first-pick are manual until the snapshot exposes cell ids; a hovered champion counts as picked.
+
+### Previous handoff (review batch 2026-11-30)
+
 - Date: 2026-11-30 (batch finished 2026-12-01)
 - Branch/PR: local branch `review/2026-11-30-fixes`, cut from `main` at baseline `4db978ff7b1c297440ef14cdddded1d1bfe737f5` ("init from zip"). No pull request, no push, no `gh`: local git only. Instructions: `fable-instructions/draftorb-opus-start-here.md`, `draftorb-rust-review-handoff.md`, `draftorb-typescript-review-handoff.md`.
 - State: REVIEW

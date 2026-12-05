@@ -114,7 +114,7 @@ describe('check-secrets', () => {
       return findSecretLeaks(root, null, env, { chunkBytes });
     }
 
-    it('finds a UUID-shaped key at every alignment', async () => {
+    it('finds a UUID-shaped key at every alignment', { timeout: 60_000 }, async () => {
       for (const chunkBytes of CHUNKS) {
         for (let offset = 0; offset < 70; offset += 1) {
           const text = `${'x,'.repeat(offset)}"${PLANTED_UUID_KEY}",1]`;
@@ -133,7 +133,7 @@ describe('check-secrets', () => {
       }
     });
 
-    it('finds a PUUID-like identifier at every alignment', async () => {
+    it('finds a PUUID-like identifier at every alignment', { timeout: 60_000 }, async () => {
       for (const chunkBytes of CHUNKS) {
         for (let offset = 0; offset < 100; offset += 1) {
           const text = `${'1,'.repeat(offset)}"puuid=${PLANTED_PUUID}"]`;

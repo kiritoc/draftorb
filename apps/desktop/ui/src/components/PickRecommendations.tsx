@@ -42,6 +42,8 @@ export interface PickRecommendationsProps {
   /** Pick-share export + denominators for the card figure (BL-052). */
   pickRate?: PickRate;
   pickRateSamples?: PickRateSamples;
+  /** Champion shown as the "You" suggestion (display only); its card gets the pre-filled note. */
+  userSuggestionId?: ChampionId;
   /** The user's own pick: excluded from both lists with rank-gap closing. */
   userChampionId: ChampionId | null;
   recommendations: readonly Recommendation[];
@@ -53,6 +55,11 @@ export interface PickRecommendationsProps {
   poolDropped: readonly number[];
   /** Opens the screen-owned pool editor (empty-pool call to action). */
   onEditorOpenChange: (open: boolean) => void;
+  /**
+   * The empty-pool call to action and the dropped-champions notice. Off for the
+   * second of two stacked rankings so they are not shown twice (BL-066).
+   */
+  showNotices?: boolean;
 }
 
 /** Both recommendation lists, the empty-pool CTA, the hide toggle and the dropped notice. */
@@ -66,6 +73,7 @@ export function PickRecommendations({
   rankBucket,
   pickRate,
   pickRateSamples,
+  userSuggestionId,
   userChampionId,
   recommendations,
   poolRecommendations,
@@ -74,6 +82,7 @@ export function PickRecommendations({
   resetKey,
   poolDropped,
   onEditorOpenChange,
+  showNotices = true,
 }: PickRecommendationsProps): ReactElement {
   const [hideMyPool, setHideMyPool] = useState(false);
 
@@ -109,6 +118,7 @@ export function PickRecommendations({
       rankBucket,
       pickRate,
       pickRateSamples,
+      userSuggestionId,
     }),
     [
       champions,
@@ -119,11 +129,12 @@ export function PickRecommendations({
       rankBucket,
       pickRate,
       pickRateSamples,
+      userSuggestionId,
     ],
   );
 
   return (
-    <>
+    <div className="space-y-8">
       {poolIds.length > 0 && (
         <RecommendationsList
           title={strings.fromYourPool}
@@ -136,7 +147,7 @@ export function PickRecommendations({
         />
       )}
 
-      {poolIds.length === 0 && (
+      {showNotices && poolIds.length === 0 && (
         <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-center text-sm text-slate-500 dark:border-slate-700 dark:bg-slate-800/40 dark:text-slate-400">
           {strings.poolEmptyForRole(strings.roleNames[role])}{' '}
           <button
@@ -149,7 +160,7 @@ export function PickRecommendations({
         </div>
       )}
 
-      {poolDropped.length > 0 && (
+      {showNotices && poolDropped.length > 0 && (
         <p
           role="status"
           className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-500/40 dark:bg-amber-900/30 dark:text-amber-200"
@@ -179,6 +190,6 @@ export function PickRecommendations({
         unavailable={overallUnavailable}
         cardContext={cardContext}
       />
-    </>
+    </div>
   );
 }

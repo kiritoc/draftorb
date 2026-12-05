@@ -20,6 +20,7 @@ import type { PickShareDisplay } from '../pick/pick-share';
 import { strings } from '../strings';
 import { championName } from '../champion-name';
 import { championIconUrl } from '../data/champion-icons';
+import { formatCount, formatPercent } from '../pick/format';
 import { ChampionPortrait } from './ChampionPortrait';
 import { RecordBadge } from './RecordBadge';
 
@@ -36,6 +37,8 @@ export interface RecommendationCardProps {
   rankBucket?: RankBucket;
   /** Pick share + role-wide sample for this card (BL-052); undefined hides it. */
   pickShare?: PickShareDisplay;
+  /** True on the card of the champion shown as the "You" suggestion (mockup A). */
+  prefilledInYou?: boolean;
 }
 
 const LEVEL_CLASS: Record<number, string> = {
@@ -103,96 +106,132 @@ export function RecommendationCard({
   baselineIndex,
   rankBucket,
   pickShare,
+  prefilledInYou = false,
 }: RecommendationCardProps) {
   const { score, poolRank, reasons, reliability, warnings } = recommendation;
   const champion = champions.find((c) => c.id === recommendation.championId);
   const name = championName(champions, recommendation.championId);
-  const winProb = (score * 100).toFixed(1);
   const warningList = warnings.map((warning) => warningText(warning, champions)).join(', ');
+  // Baseline n_eff is kernel-weighted around the selected rank (not a raw
+  // game count); the pick-share sample is role-wide over all ranks (D-131).
+  const rankName = rankBucket === undefined ? strings.rankLabel : strings.bucketNames[rankBucket];
+  const cell = 'min-w-0 break-words';
+  const cellLabel = 'text-[11px] text-slate-500 dark:text-slate-400';
+  const cellValue = 'font-mono text-xs text-slate-800 dark:text-slate-100';
 
   return (
-    <div className="rounded-lg border border-slate-300 bg-white p-4 dark:border-slate-700 dark:bg-slate-800/60">
-      <div className="mb-2 flex items-start justify-between gap-3">
-        <div className="flex items-center gap-3">
+    <div className="flex flex-col gap-2.5 rounded-[10px] border border-slate-300 bg-white p-3.5 dark:border-slate-700 dark:bg-slate-800/60">
+      <div className="flex items-center justify-between gap-3">
+        <div className="flex min-w-0 items-center gap-3">
           <ChampionPortrait
             name={name}
             iconUrl={champion !== undefined ? championIconUrl(iconVersion, champion.icon) : null}
             size="md"
+            className="!h-9 !w-9 !rounded-full"
           />
-          <div className="flex flex-col">
-            <div className="flex items-baseline gap-2">
-              <span className="font-mono text-xs text-slate-400">#{recommendation.rank}</span>
-              <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">{name}</h3>
-              {(poolRank !== undefined || inPool) && (
-                <span className="ml-1 rounded border border-indigo-300 bg-indigo-50 px-1.5 py-0.5 text-xs font-bold text-indigo-700 dark:border-indigo-500/40 dark:bg-indigo-900/40 dark:text-indigo-300">
-                  {poolRank !== undefined ? strings.inPoolRank(poolRank) : strings.inPoolTag}
-                </span>
-              )}
-            </div>
-            {profileLoad !== undefined && role !== undefined && (
-              <RecordBadge
-                load={profileLoad}
-                championId={recommendation.championId}
-                role={role}
-                baselineIndex={baselineIndex}
-                rankBucket={rankBucket}
-              />
-            )}
+          <div className="flex min-w-0 items-baseline gap-2">
+            <span className="font-mono text-xs text-slate-500 dark:text-slate-400">
+              #{recommendation.rank}
+            </span>
+            <h3 className="min-w-0 break-words text-sm font-medium text-slate-900 dark:text-slate-100">
+              {name}
+            </h3>
           </div>
         </div>
-        <span className="font-mono text-sm text-indigo-600 dark:text-indigo-400">
-          {winProb}% {strings.winProbability}
+        <span className="shrink-0 text-[13px] text-indigo-600 dark:text-indigo-400">
+          {formatPercent(score)} {strings.winProbability}
         </span>
       </div>
 
-      <div className="mb-3 flex flex-wrap gap-2 text-xs">
-        {reasons.map((reason, index) => {
-          const level = reason.level ?? 0;
-          return (
-            <span
-              key={index}
-              className={`rounded border px-2 py-1 ${LEVEL_CLASS[level] ?? LEVEL_CLASS[0]}`}
-              title={`${strings.reasonLevelTitle(level)} · ${formatDeltaPp(reason.deltaPp)}`}
-            >
-              {reasonBadgeLabel(reason)}
-              {reasonChampionText(reason, champions)}
-              {reason.deltaPp != null && ` ${formatDeltaPp(reason.deltaPp)}`}
-            </span>
-          );
-        })}
-      </div>
+      {prefilledInYou && (
+        <span className="text-xs text-indigo-600 dark:text-indigo-400">
+          {strings.prefilledInYou}
+        </span>
+      )}
 
-      <div className="flex items-center justify-between gap-3 text-xs text-slate-500 dark:text-slate-400">
-        <div className="flex items-center gap-3">
-          <div className="flex items-center gap-1.5">
-            <span>{strings.sampleSize}</span>
-            <span className="font-mono">{reliability.nEff.toFixed(0)}</span>
+      {(poolRank !== undefined || inPool) && (
+        <span className="w-fit rounded bg-indigo-100 px-2 py-0.5 text-xs font-medium text-indigo-700 dark:bg-indigo-900/40 dark:text-indigo-300">
+          {poolRank !== undefined ? strings.inPoolRank(poolRank) : strings.inPoolTag}
+        </span>
+      )}
+
+      {profileLoad !== undefined && role !== undefined && (
+        <RecordBadge
+          compact
+          load={profileLoad}
+          championId={recommendation.championId}
+          role={role}
+          baselineIndex={baselineIndex}
+          rankBucket={rankBucket}
+        />
+      )}
+
+      <div className="grid grid-cols-2 gap-2 border-t border-slate-200 pt-2.5 dark:border-slate-700">
+        <div className={cell}>
+          <div className={cellLabel}>{strings.effectiveGamesAtRank(rankName)}</div>
+          <div className={cellValue}>
+            {formatCount(reliability.nEff)}
             {reliability.lowData && (
-              <span className="text-amber-600 dark:text-amber-400" title={strings.lowDataHint}>
+              <span
+                className="ml-1 font-sans text-amber-600 dark:text-amber-400"
+                title={strings.lowDataHint}
+              >
                 ⚠ {strings.lowDataLabel}
               </span>
             )}
           </div>
-          {pickShare !== undefined && (
-            <span className="font-mono">
-              {pickShare.kind === 'rate'
-                ? strings.pickShareRate(
-                    (pickShare.share * 100).toFixed(1),
-                    Math.round(pickShare.nEff),
-                  )
-                : strings.pickShareInsufficient(pickShare.nEff)}
-            </span>
-          )}
         </div>
-        {warnings.length > 0 && (
-          <span
-            className="text-red-600 dark:text-red-400"
-            title={strings.warningLabel(warningList)}
-          >
-            ⚠ {warningList}
-          </span>
+        {pickShare !== undefined && (
+          <>
+            <div className={cell}>
+              <div className={cellLabel}>{strings.pickShareLabel}</div>
+              <div className={cellValue}>
+                {pickShare.kind === 'rate'
+                  ? formatPercent(pickShare.share)
+                  : strings.pickShareInsufficient(pickShare.nEff)}
+              </div>
+            </div>
+            <div className={cell}>
+              <div className={cellLabel}>{strings.effectiveGamesAllRanks}</div>
+              <div className={cellValue}>
+                {pickShare.nEff === null ? strings.deltaUnavailable : formatCount(pickShare.nEff)}
+              </div>
+            </div>
+            <div className={cell}>
+              <div className={cellLabel}>{strings.dataScopeLabel}</div>
+              <div className={cellValue}>{strings.dataScopeAllRanks}</div>
+            </div>
+          </>
         )}
       </div>
+
+      {reasons.length > 0 && (
+        <div className="reco-reasons flex flex-wrap gap-2 text-xs">
+          {reasons.map((reason, index) => {
+            const level = reason.level ?? 0;
+            return (
+              <span
+                key={index}
+                className={`rounded border px-2 py-1 ${LEVEL_CLASS[level] ?? LEVEL_CLASS[0]}`}
+                title={`${strings.reasonLevelTitle(level)} · ${formatDeltaPp(reason.deltaPp)}`}
+              >
+                {reasonBadgeLabel(reason)}
+                {reasonChampionText(reason, champions)}
+                {reason.deltaPp != null && ` ${formatDeltaPp(reason.deltaPp)}`}
+              </span>
+            );
+          })}
+        </div>
+      )}
+
+      {warnings.length > 0 && (
+        <div
+          className="reco-warnings break-words text-xs text-red-600 dark:text-red-400"
+          title={strings.warningLabel(warningList)}
+        >
+          ⚠ {warningList}
+        </div>
+      )}
     </div>
   );
 }

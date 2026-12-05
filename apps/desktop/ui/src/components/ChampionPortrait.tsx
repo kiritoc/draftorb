@@ -28,6 +28,8 @@ export interface ChampionPortraitProps {
   name: string;
   iconUrl: string | null;
   size?: PortraitSize;
+  /** Extra classes appended to the portrait box (BL-066: sizing, opacity, shape). */
+  className?: string;
 }
 
 /**
@@ -35,10 +37,10 @@ export interface ChampionPortraitProps {
  * never a broken image). Recommendation cards, draft slots, the pool editor
  * and the ban list will use it (BL-016b/BL-022).
  */
-export function ChampionPortrait({ name, iconUrl, size = 'md' }: ChampionPortraitProps) {
+export function ChampionPortrait({ name, iconUrl, size = 'md', className }: ChampionPortraitProps) {
   // Track the URL that failed (not a boolean) so a new iconUrl is retried.
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
-  const box = `${SIZE_CLASS[size]} shrink-0 rounded-lg`;
+  const box = `${SIZE_CLASS[size]} shrink-0 rounded-lg${className === undefined ? '' : ` ${className}`}`;
   if (iconUrl !== null && shouldShowImage(iconUrl, failedUrl)) {
     return (
       <img

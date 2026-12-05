@@ -68,6 +68,19 @@ export interface DraftEntryBarProps {
   onRemoveBan: (championId: ChampionId) => void;
   /** Ban ids supplied by the LCU auto-fill; they get an "auto" badge. */
   autoBanIds?: ReadonlySet<ChampionId>;
+  /**
+   * BL-066: search-only layout. The slot chips, the ban chips and the old
+   * hint line are left to the slot banner; the active-slot status stays for
+   * screen readers and the hint moves into the search field.
+   */
+  compact?: boolean;
+  /**
+   * BL-066: digit key handler. Receives the 0-based position in the draft
+   * order (key 1 -> 0 ... key 0 -> 9); absent keeps the target-index jump.
+   */
+  onDigitKey?: (orderIndex: number) => void;
+  /** Roles the active slot cannot take (ally slots: the user's own role). */
+  disabledRoles?: ReadonlySet<Role>;
 }
 
 export function DraftEntryBar({
@@ -85,6 +98,9 @@ export function DraftEntryBar({
   onAddBan,
   onRemoveBan,
   autoBanIds,
+  compact = false,
+  onDigitKey,
+  disabledRoles,
 }: DraftEntryBarProps) {
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState(false);
@@ -192,7 +208,8 @@ export function DraftEntryBar({
       const target = targetIndexForDigit(event.key);
       if (target !== null) {
         event.preventDefault();
-        onActiveIndex(target);
+        if (onDigitKey !== undefined) onDigitKey(target);
+        else onActiveIndex(target);
       }
     }
   };
@@ -205,7 +222,11 @@ export function DraftEntryBar({
   return (
     <div
       ref={rootRef}
-      className="rounded-xl border border-slate-200 bg-white p-3 dark:border-slate-700 dark:bg-slate-900/40"
+      className={
+        compact
+          ? ''
+          : 'rounded-xl border border-slate-200 bg-white p-3 dark:border-slate-700 dark:bg-slate-900/40'
+      }
     >
       <div className="flex flex-col gap-2 lg:flex-row lg:items-start">
         <div className="relative flex-1">
@@ -224,11 +245,20 @@ export function DraftEntryBar({
             onFocus={() => setOpen(true)}
             onBlur={handleInputBlur}
             onKeyDown={handleKeyDown}
-            placeholder={strings.championSearch}
+            placeholder={compact ? strings.entrySearchPlaceholder : strings.championSearch}
             aria-label={strings.entrySearch}
             aria-describedby={statusId}
-            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-slate-900 focus:border-indigo-400 focus:outline-none dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
+            className={`w-full rounded-lg border focus:border-indigo-400 focus:outline-none ${
+              compact
+                ? 'border-transparent bg-slate-100 px-3.5 py-3 text-sm text-slate-900 placeholder:text-slate-500 md:pr-72 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-400'
+                : 'border-slate-300 bg-white px-3 py-2 text-slate-900 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100'
+            }`}
           />
+          {compact && (
+            <span className="pointer-events-none absolute right-3.5 top-1/2 hidden -translate-y-1/2 text-sm text-slate-500 md:block dark:text-slate-400">
+              {strings.entryHints}
+            </span>
+          )}
           {open && (
             <div
               ref={listboxRef}
@@ -274,54 +304,65 @@ export function DraftEntryBar({
             targetLabel={targets[activeIndex]?.label ?? ''}
             activeRole={activeRole}
             onSelect={(role) => onSetRole(activeIndex, role)}
+            disabledRoles={disabledRoles}
           />
         )}
       </div>
 
-      <div role="group" aria-label={strings.entryTargets} className="mt-2 flex flex-wrap gap-1.5">
-        {targets.map((target, index) => (
+      {!compact && (
+        <div role="group" aria-label={strings.entryTargets} className="mt-2 flex flex-wrap gap-1.5">
+          {targets.map((target, index) => (
+            <button
+              key={target.key}
+              type="button"
+              aria-pressed={activeIndex === index}
+              onClick={() => onActiveIndex(index)}
+              className={chipClass(activeIndex === index)}
+            >
+              <span className="font-semibold">{target.label}</span>
+              {target.championName !== null && (
+                <span className="ml-1 text-slate-500 dark:text-slate-400">
+                  {target.championName}
+                </span>
+              )}
+            </button>
+          ))}
           <button
-            key={target.key}
             type="button"
-            aria-pressed={activeIndex === index}
-            onClick={() => onActiveIndex(index)}
-            className={chipClass(activeIndex === index)}
+            aria-pressed={activeIndex === BAN_TARGET}
+            onClick={() => onActiveIndex(BAN_TARGET)}
+            className={chipClass(activeIndex === BAN_TARGET)}
           >
-            <span className="font-semibold">{target.label}</span>
-            {target.championName !== null && (
-              <span className="ml-1 text-slate-500 dark:text-slate-400">{target.championName}</span>
-            )}
+            {strings.entryBanCount(bans.length)}
           </button>
-        ))}
-        <button
-          type="button"
-          aria-pressed={activeIndex === BAN_TARGET}
-          onClick={() => onActiveIndex(BAN_TARGET)}
-          className={chipClass(activeIndex === BAN_TARGET)}
-        >
-          {strings.entryBanCount(bans.length)}
-        </button>
-      </div>
+        </div>
+      )}
 
-      <BanList
-        bans={bans}
-        champions={champions}
-        iconVersion={iconVersion}
-        autoIds={autoBanIds}
-        onRemoveBan={onRemoveBan}
-      />
+      {!compact && (
+        <BanList
+          bans={bans}
+          champions={champions}
+          iconVersion={iconVersion}
+          autoIds={autoBanIds}
+          onRemoveBan={onRemoveBan}
+        />
+      )}
 
       <p
         id={statusId}
         role="status"
         aria-live="polite"
-        className="mt-2 text-xs font-medium text-slate-600 dark:text-slate-300"
+        className={
+          compact ? 'sr-only' : 'mt-2 text-xs font-medium text-slate-600 dark:text-slate-300'
+        }
       >
         {strings.entryActiveTarget(activeTargetLabel)}
         {activeIndex === BAN_TARGET && banFull && ` · ${strings.banLimitReached(BAN_LIMIT)}`}
       </p>
 
-      <p className="mt-2 text-xs text-slate-400 dark:text-slate-500">{strings.entryHints}</p>
+      {!compact && (
+        <p className="mt-2 text-xs text-slate-400 dark:text-slate-500">{strings.entryHints}</p>
+      )}
     </div>
   );
 }

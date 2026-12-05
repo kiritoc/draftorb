@@ -15,9 +15,16 @@ export interface EntryRoleChipsProps {
   /** Manual role of the active slot; undefined means auto/inferred. */
   activeRole?: Role;
   onSelect: (role: Role | undefined) => void;
+  /** Roles that cannot be chosen (ally slots: the user's own role). */
+  disabledRoles?: ReadonlySet<Role>;
 }
 
-export function EntryRoleChips({ targetLabel, activeRole, onSelect }: EntryRoleChipsProps) {
+export function EntryRoleChips({
+  targetLabel,
+  activeRole,
+  onSelect,
+  disabledRoles,
+}: EntryRoleChipsProps) {
   const chipClass = (isActive: boolean) =>
     isActive
       ? 'rounded-md bg-indigo-600 px-2 py-1 text-xs font-medium text-white'
@@ -43,8 +50,9 @@ export function EntryRoleChips({ targetLabel, activeRole, onSelect }: EntryRoleC
           key={role}
           type="button"
           aria-pressed={activeRole === role}
+          disabled={disabledRoles?.has(role) === true}
           onClick={() => onSelect(role)}
-          className={chipClass(activeRole === role)}
+          className={`${chipClass(activeRole === role)} disabled:pointer-events-none disabled:opacity-40`}
         >
           {strings.roleNames[role]}
         </button>

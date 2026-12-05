@@ -21,6 +21,20 @@ export const strings = {
     `Cached data generated ${generatedAt} (${reason})`,
   dataNoneFailed: (reason: string) => `No data loaded (${reason})`,
   baselineLabel: 'Baseline ranking',
+  rankingIgnoresDraftMinimal:
+    'Mid and ADC are ranked on champion statistics only, so allies and enemies do not change this ranking.',
+  rankingViewLabel: 'Ranking',
+  rankingViewGeneral: 'General',
+  rankingViewMatchup: 'Matchup',
+  rankingViewBoth: 'Both',
+  generalRankingTitle: 'General ranking',
+  generalRankingHint: (rank: string) =>
+    `Champion statistics at ${rank}. Ignores allies and enemies.`,
+  matchupRankingTitle: 'Matchup ranking',
+  matchupRankingHint: (rank: string) =>
+    `Champion statistics at ${rank}, adjusted for allies and enemies.`,
+  matchupRankingExperimental:
+    'Experimental: not validated by the backtest, so it can rank worse than the general ranking.',
   baselineHint:
     'Scores are champion win rates only - matchup advice is disabled (not validated by the backtest).',
   themeToggleToDark: 'Switch to dark theme',

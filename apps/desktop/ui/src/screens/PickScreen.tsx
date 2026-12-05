@@ -23,7 +23,9 @@ import { dropUnknownChampions, serializePoolConfig } from '../pool/pool-model';
 import { loadMatchupConfig, type MatchupConfig } from '../data/backtest-report';
 import { championName } from '../champion-name';
 import { championsForSlot } from '../pick/champion-availability';
-import { enemyRoleViews } from '../pick/enemy-roles';
+import { teamRoleViews } from '../pick/enemy-roles';
+import { resolveMatchupMode, visibleRankings, type RankingView } from '../pick/matchup-mode';
+import { buildSlotRoles } from '../pick/slot-roles';
 import {
   addBan,
   BAN_TARGET,
@@ -33,7 +35,8 @@ import {
   PICK_TARGETS,
   pickPatch,
   removeBan,
-  rolePatch,
+  clearReservedAllyRole,
+  rolePatchUnique,
 } from '../pick/draft-entry';
 import {
   clampUserPosition,
@@ -52,7 +55,8 @@ import { runRecommend } from '../pick/run-recommend';
 import { usePickData } from '../pick/use-pick-data';
 import { DraftSlot, type DraftSlotEditAspect, type DraftSlotState } from '../components/DraftSlot';
 import { DraftEntryBar, type EntryTargetInfo } from '../components/DraftEntryBar';
-import { SlotBanner, targetLabel, type SlotBannerRole } from '../components/SlotBanner';
+import { RankingViewSelector } from '../components/RankingViewSelector';
+import { SlotBanner, targetLabel } from '../components/SlotBanner';
 import { LcuStatusBar } from '../components/LcuStatusBar';
 import {
   applyLcuSnapshot,
@@ -90,6 +94,13 @@ function emptySlot(): DraftSlotState {
 function isFilled(slot: DraftSlotState): slot is { championId: number; role?: Role } {
   return slot.championId != null;
 }
+
+/** Lists of a ranking that is not shown (not computed). */
+const EMPTY_RECOMMEND = runRecommend(
+  { userRank: 'DIAMOND', userRole: 'TOP', allies: [], enemies: [], blindPick: false },
+  null,
+  null,
+);
 
 export interface PickScreenProps {
   role: Role;
@@ -152,6 +163,10 @@ export function PickScreen({
   // validates them for this role on the loaded patch; null keeps the
   // champion-baseline ranking (fail-safe).
   const [matchupConfig, setMatchupConfig] = useState<MatchupConfig | null>(null);
+  // D-157: which rankings are shown; session-only, never persisted.
+  const [rankingView, setRankingView] = useState<RankingView>('both');
+  const matchupMode = resolveMatchupMode(matchupConfig, role);
+  const visible = visibleRankings(rankingView, matchupMode.minimalRole);
   const [poolConfig, setPoolConfig] = useState<PoolConfig>(emptyPool());
   const [poolEditorOpen, setPoolEditorOpen] = useState(false);
   const [user, setUser] = useState<DraftSlotState>({ championId: null });
@@ -313,13 +328,38 @@ export function PickScreen({
     }
     return indexes;
   }, [lcuAuto]);
+  const autoAllyRoleIndexes = useMemo(() => {
+    const indexes = new Set<number>();
+    for (let index = 0; index < ALLY_COUNT; index += 1) {
+      if (lcuSlotAutoFlags(lcuAuto, lcuSlotKey('ally', index)).role) indexes.add(index);
+    }
+    return indexes;
+  }, [lcuAuto]);
   const enemyViews = useMemo(
     () =>
       pickData === null
         ? []
-        : enemyRoleViews(enemies, pickData.data.roleProb, autoEnemyRoleIndexes),
+        : teamRoleViews(enemies, pickData.data.roleProb, {
+            side: 'enemy',
+            autoRoleIndexes: autoEnemyRoleIndexes,
+          }),
     [enemies, pickData, autoEnemyRoleIndexes],
   );
+  // Allies are resolved by the same engine resolver as the scoring, with the
+  // user's own role reserved (D-050): no teammate is ever inferred into it and
+  // a forced ally role re-infers the others around it.
+  const allyViews = useMemo(
+    () =>
+      pickData === null
+        ? []
+        : teamRoleViews(allies, pickData.data.roleProb, {
+            side: 'ally',
+            reservedRoles: [role],
+            autoRoleIndexes: autoAllyRoleIndexes,
+          }),
+    [allies, pickData, role, autoAllyRoleIndexes],
+  );
+  const userRoleOnly = useMemo(() => new Set<Role>([role]), [role]);
   const autoBanIds = useMemo(() => new Set<ChampionId>(lcuAuto.autoBans), [lcuAuto.autoBans]);
   const lcuStatus =
     lcuPollState === null ? null : describeLcuStatus(lcuPollState, lcuAuto.confirmed);
@@ -371,20 +411,41 @@ export function PickScreen({
 
   // Derived in the same render as draftInput/poolIds (refactor R4): no
   // committed render pairs a new reset key with stale lists.
-  const {
-    recommendations,
-    poolRecommendations,
-    poolUnavailable,
-    insufficientData,
-    error: recommendError,
-  } = useMemo(
-    () => runRecommend(draftInput, pickData?.data ?? null, matchupConfig),
-    [draftInput, pickData, matchupConfig],
+  // Two rankings over the same draft (D-157): the general one never uses
+  // allies or enemies; the matchup one does (validated config, else the
+  // experimental model). Each carries its own all-champions and pool lists.
+  const general = useMemo(
+    () =>
+      visible.general ? runRecommend(draftInput, pickData?.data ?? null, null) : EMPTY_RECOMMEND,
+    [draftInput, pickData, visible.general],
   );
+  const matchup = useMemo(
+    () =>
+      visible.matchup
+        ? runRecommend(draftInput, pickData?.data ?? null, matchupMode.config)
+        : EMPTY_RECOMMEND,
+    [draftInput, pickData, visible.matchup, matchupMode.config],
+  );
+  const recommendError = general.error ?? matchup.error;
 
   /** Any user edit on a slot aspect clears its auto flag — manual wins (D-146). */
   const markSlotManual = (key: string, aspect?: DraftSlotEditAspect) =>
     applyLcuAuto(markLcuSlotManual(lcuAutoRef.current, key, aspect));
+
+  // The user's own role belongs to the ally team: when it changes, a teammate
+  // that was forced to the same role gives it up (back to inferred).
+  useEffect(() => {
+    const cleared = clearReservedAllyRole(draftFieldsRef.current.allies, role);
+    if (cleared === null) return;
+    commitDraft({ allies: cleared.allies });
+    for (const displaced of cleared.displaced) {
+      const other = PICK_TARGETS[displaced];
+      if (other !== undefined && other.kind === 'ally') {
+        markSlotManual(lcuSlotKey('ally', other.index), 'role');
+      }
+    }
+    // Reads refs and render helpers on purpose: re-runs only when the user's role changes.
+  }, [role]);
 
   const usedChampionIds = useMemo(
     () => new Set([user, ...allies, ...enemies].filter(isFilled).map((slot) => slot.championId)),
@@ -507,11 +568,22 @@ export function PickScreen({
     applyLcuAuto(markLcuBanRemoved(lcuAutoRef.current, championId));
   };
 
-  const applyEntryRole = (targetIndex: number, role: Role | undefined) => {
+  const applyEntryRole = (targetIndex: number, newRole: Role | undefined) => {
     const target = PICK_TARGETS[targetIndex];
     if (target === undefined || target.kind === 'user') return;
-    commitDraft(rolePatch(draftFieldsRef.current, targetIndex, role));
+    // Roles stay unique per team: a teammate holding the same role loses it
+    // (and is re-inferred); an ally cannot take the user's own role.
+    const result = rolePatchUnique(draftFieldsRef.current, targetIndex, newRole, role);
+    if (result === null) return;
+    commitDraft(result.patch);
     markSlotManual(lcuSlotKey(target.kind, target.index), 'role');
+    for (const displaced of result.displaced) {
+      const other = PICK_TARGETS[displaced];
+      // Manual, so the next client snapshot cannot hand the role back.
+      if (other !== undefined && other.kind !== 'user') {
+        markSlotManual(lcuSlotKey(other.kind, other.index), 'role');
+      }
+    }
   };
 
   const activeTarget = isPickTargetIndex(activeIndex) ? PICK_TARGETS[activeIndex] : undefined;
@@ -538,7 +610,10 @@ export function PickScreen({
 
   // Display-only (BL-066): neither value is ever written into the draft state
   // — recommendations depend on the draft, so a stored suggestion would loop.
-  const topRecommendation = recommendations[0];
+  // The "You" suggestion follows the matchup ranking when it is shown (the
+  // draft is what it adapts to), else the general one.
+  const suggestionSource = visible.matchup ? matchup : general;
+  const topRecommendation = suggestionSource.recommendations[0];
   const userSuggestion =
     user.championId === null && topRecommendation !== undefined
       ? {
@@ -548,17 +623,11 @@ export function PickScreen({
       : undefined;
 
   const liveTargets = live === null ? null : liveDraftToTargets(live);
-  // Allies: a role from the client or the user is stated, so it reads as
-  // confirmed. Enemies: only the engine's guess, never confirmed.
-  const slotRoles: (SlotBannerRole | null)[] = PICK_TARGETS.map((target, index) => {
-    if (target.kind === 'user') return null;
-    if (target.kind === 'ally') {
-      const liveRole = liveTargets?.roleByTarget[index] ?? null;
-      const role = liveRole ?? allies[target.index]?.role ?? null;
-      return role === null ? null : { role, confirmed: true };
-    }
-    const guess = enemyViews[target.index]?.role ?? null;
-    return guess === null ? null : { role: guess, confirmed: false };
+  const slotRoles = buildSlotRoles({
+    allyStoredRoles: allies.map((slot) => slot.role),
+    allyViews,
+    enemyViews,
+    liveRoleByTarget: liveTargets?.roleByTarget ?? null,
   });
 
   /** Editor shown in the avatar popover; always built for the CURRENT active slot. */
@@ -573,6 +642,10 @@ export function PickScreen({
         label={label}
         slot={slot}
         onChange={(next, aspect) => {
+          if (aspect === 'role' && target.kind !== 'user') {
+            applyEntryRole(targetIndex, next.role);
+            return;
+          }
           if (target.kind === 'user') commitDraft({ user: next });
           else if (target.kind === 'ally') {
             commitDraft({
@@ -589,7 +662,12 @@ export function PickScreen({
         }}
         champions={championsForSlot(champions, blockedChampionIds, slot.championId)}
         showRole={target.kind !== 'user'}
-        roleView={target.kind === 'enemy' ? (enemyViews[target.index] ?? null) : undefined}
+        roleView={
+          target.kind === 'user'
+            ? undefined
+            : ((target.kind === 'ally' ? allyViews : enemyViews)[target.index] ?? null)
+        }
+        disabledRoles={target.kind === 'ally' ? userRoleOnly : undefined}
         autoFields={lcuSlotAutoFlags(lcuAuto, key)}
         iconVersion={iconVersion}
       />
@@ -759,6 +837,7 @@ export function PickScreen({
             excludedIds={blockedChampionIds}
             activeRole={roleEditable ? activeSlot?.role : undefined}
             roleEditable={roleEditable}
+            disabledRoles={activeTarget?.kind === 'ally' ? userRoleOnly : undefined}
             onPick={applyEntryPick}
             onSetRole={applyEntryRole}
             onAddBan={(championId) => {
@@ -767,6 +846,12 @@ export function PickScreen({
             }}
             onRemoveBan={removeBanAndMark}
             autoBanIds={autoBanIds}
+          />
+
+          <RankingViewSelector
+            value={rankingView}
+            minimalRole={matchupMode.minimalRole}
+            onChange={setRankingView}
           />
 
           <LcuStatusBar
@@ -783,26 +868,82 @@ export function PickScreen({
             onResume={() => applyLcuAuto(resumeLcuAutoFill(lcuAutoRef.current))}
           />
 
-          <PickRecommendations
-            role={role}
-            poolIds={poolIds}
-            champions={champions}
-            iconVersion={iconVersion}
-            profileLoad={profileLoad}
-            baselineIndex={baselineIndex}
-            rankBucket={rankBucket}
-            pickRate={pickData.data.pickRate}
-            pickRateSamples={pickData.pickRateSamples}
-            userSuggestionId={userSuggestion?.championId}
-            userChampionId={user.championId}
-            recommendations={recommendations}
-            poolRecommendations={poolRecommendations}
-            poolUnavailable={poolUnavailable}
-            insufficientData={insufficientData}
-            resetKey={draftInput}
-            poolDropped={poolDropped}
-            onEditorOpenChange={setPoolEditorOpen}
-          />
+          {visible.general && (
+            <section className="space-y-3">
+              <div>
+                <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+                  {strings.generalRankingTitle}
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  {strings.generalRankingHint(strings.bucketNames[rankBucket])}
+                </p>
+              </div>
+              <PickRecommendations
+                role={role}
+                poolIds={poolIds}
+                champions={champions}
+                iconVersion={iconVersion}
+                profileLoad={profileLoad}
+                baselineIndex={baselineIndex}
+                rankBucket={rankBucket}
+                pickRate={pickData.data.pickRate}
+                pickRateSamples={pickData.pickRateSamples}
+                userSuggestionId={
+                  suggestionSource === general ? userSuggestion?.championId : undefined
+                }
+                userChampionId={user.championId}
+                recommendations={general.recommendations}
+                poolRecommendations={general.poolRecommendations}
+                poolUnavailable={general.poolUnavailable}
+                insufficientData={general.insufficientData}
+                resetKey={draftInput}
+                poolDropped={poolDropped}
+                onEditorOpenChange={setPoolEditorOpen}
+                showNotices={true}
+              />
+            </section>
+          )}
+
+          {visible.matchup && (
+            <section className="space-y-3">
+              <div>
+                <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+                  {strings.matchupRankingTitle}
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  {strings.matchupRankingHint(strings.bucketNames[rankBucket])}
+                </p>
+                {!matchupMode.validated && (
+                  <p className="text-xs text-amber-700 dark:text-amber-300">
+                    {strings.matchupRankingExperimental}
+                  </p>
+                )}
+              </div>
+              <PickRecommendations
+                role={role}
+                poolIds={poolIds}
+                champions={champions}
+                iconVersion={iconVersion}
+                profileLoad={profileLoad}
+                baselineIndex={baselineIndex}
+                rankBucket={rankBucket}
+                pickRate={pickData.data.pickRate}
+                pickRateSamples={pickData.pickRateSamples}
+                userSuggestionId={
+                  suggestionSource === matchup ? userSuggestion?.championId : undefined
+                }
+                userChampionId={user.championId}
+                recommendations={matchup.recommendations}
+                poolRecommendations={matchup.poolRecommendations}
+                poolUnavailable={matchup.poolUnavailable}
+                insufficientData={matchup.insufficientData}
+                resetKey={draftInput}
+                poolDropped={poolDropped}
+                onEditorOpenChange={setPoolEditorOpen}
+                showNotices={!visible.general}
+              />
+            </section>
+          )}
         </>
       }
     />

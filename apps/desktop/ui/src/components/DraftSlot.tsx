@@ -32,11 +32,13 @@ export interface DraftSlotProps {
   champions: Champion[];
   disabled?: boolean;
   showRole?: boolean;
-  /** Enemy-role inference view (BL-015); absent for ally/user slots. */
+  /** Role inference view (BL-015; allies since BL-066); absent for the user slot. */
   roleView?: EnemyRoleView | null;
   /** LCU auto-fill state per aspect; renders the visible "auto" badge. */
   autoFields?: DraftSlotAutoFields | null;
   iconVersion?: string | null;
+  /** Roles that cannot be chosen here (ally slots: the user's own role). */
+  disabledRoles?: ReadonlySet<Role>;
 }
 
 const ALL_ROLES: readonly Role[] = roleSchema.options;
@@ -51,6 +53,7 @@ export function DraftSlot({
   roleView = null,
   autoFields = null,
   iconVersion = null,
+  disabledRoles,
 }: DraftSlotProps) {
   const handleChampion = (championId: ChampionId | null) => {
     onChange(assignChampion(slot, championId), 'champion');
@@ -114,7 +117,7 @@ export function DraftSlot({
           >
             <option value="">{autoRoleLabel}</option>
             {ALL_ROLES.map((role) => (
-              <option key={role} value={role}>
+              <option key={role} value={role} disabled={disabledRoles?.has(role) === true}>
                 {strings.roleNames[role]}
               </option>
             ))}

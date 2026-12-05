@@ -79,6 +79,8 @@ export interface DraftEntryBarProps {
    * order (key 1 -> 0 ... key 0 -> 9); absent keeps the target-index jump.
    */
   onDigitKey?: (orderIndex: number) => void;
+  /** Roles the active slot cannot take (ally slots: the user's own role). */
+  disabledRoles?: ReadonlySet<Role>;
 }
 
 export function DraftEntryBar({
@@ -98,6 +100,7 @@ export function DraftEntryBar({
   autoBanIds,
   compact = false,
   onDigitKey,
+  disabledRoles,
 }: DraftEntryBarProps) {
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState(false);
@@ -301,6 +304,7 @@ export function DraftEntryBar({
             targetLabel={targets[activeIndex]?.label ?? ''}
             activeRole={activeRole}
             onSelect={(role) => onSetRole(activeIndex, role)}
+            disabledRoles={disabledRoles}
           />
         )}
       </div>

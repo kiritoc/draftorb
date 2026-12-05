@@ -9,6 +9,7 @@ import {
   addBan,
   assignChampion,
   BAN_LIMIT,
+  clearReservedAllyRole,
   BAN_TARGET,
   canBan,
   ENTRY_TARGET_COUNT,
@@ -20,6 +21,7 @@ import {
   removeBan,
   removesLastBanOnKey,
   rolePatch,
+  rolePatchUnique,
   targetIndexForDigit,
 } from './draft-entry';
 
@@ -160,5 +162,74 @@ describe('draft transitions (B-154, refactor R4)', () => {
       enemies: [{ championId: 20, role: undefined }],
     });
     expect(rolePatch(fields, 0, 'TOP')).toEqual({});
+  });
+});
+
+describe('rolePatchUnique (BL-066)', () => {
+  const slot = (championId: number | null, role?: 'TOP' | 'MID' | 'JUNGLE' | 'ADC' | 'SUPPORT') =>
+    role === undefined ? { championId } : { championId, role };
+  const fields = {
+    allies: [slot(1, 'MID'), slot(2, 'TOP'), slot(3), slot(null)],
+    enemies: [slot(11, 'MID'), slot(12), slot(13, 'ADC'), slot(null), slot(null)],
+  };
+
+  it('sets the role and takes it from the teammate that held it', () => {
+    const result = rolePatchUnique(fields, 2, 'MID'); // ally index 1 (target 2) -> MID
+    expect(result?.patch.allies?.map((s) => s.role)).toEqual([
+      undefined,
+      'MID',
+      undefined,
+      undefined,
+    ]);
+    expect(result?.displaced).toEqual([1]);
+  });
+
+  it('applies the same rule to the enemy team and leaves allies untouched', () => {
+    const result = rolePatchUnique(fields, 6, 'MID'); // enemy index 1 (target 6) -> MID
+    expect(result?.patch.enemies?.map((s) => s.role)).toEqual([
+      undefined,
+      'MID',
+      'ADC',
+      undefined,
+      undefined,
+    ]);
+    expect(result?.patch.allies).toBeUndefined();
+    expect(result?.displaced).toEqual([5]);
+  });
+
+  it('does not displace anyone when the role is free or being cleared', () => {
+    expect(rolePatchUnique(fields, 3, 'JUNGLE')?.displaced).toEqual([]);
+    expect(rolePatchUnique(fields, 1, undefined)?.displaced).toEqual([]);
+  });
+
+  it("refuses the user slot and an ally taking the user's own role", () => {
+    expect(rolePatchUnique(fields, 0, 'TOP')).toBeNull();
+    expect(rolePatchUnique(fields, 3, 'SUPPORT', 'SUPPORT')).toBeNull();
+    // The reserved role only constrains the ally team.
+    expect(rolePatchUnique(fields, 7, 'SUPPORT', 'SUPPORT')).not.toBeNull();
+  });
+
+  it('never leaves two slots of a team with the same role', () => {
+    const result = rolePatchUnique(fields, 3, 'TOP');
+    const roles = (result?.patch.allies ?? []).map((s) => s.role).filter((r) => r !== undefined);
+    expect(new Set(roles).size).toBe(roles.length);
+  });
+});
+
+describe('clearReservedAllyRole (BL-066)', () => {
+  it("removes the user's role from allies and reports their target indexes", () => {
+    const allies = [
+      { championId: 1, role: 'SUPPORT' as const },
+      { championId: 2 },
+      { championId: 3, role: 'TOP' as const },
+      { championId: null },
+    ];
+    const result = clearReservedAllyRole(allies, 'SUPPORT');
+    expect(result?.displaced).toEqual([1]);
+    expect(result?.allies.map((s) => s.role)).toEqual([undefined, undefined, 'TOP', undefined]);
+  });
+
+  it('returns null when no ally holds the role', () => {
+    expect(clearReservedAllyRole([{ championId: 1 }], 'SUPPORT')).toBeNull();
   });
 });

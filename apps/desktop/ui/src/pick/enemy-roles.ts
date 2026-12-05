@@ -1,9 +1,11 @@
 /**
- * Enemy role inference view model (BL-015, SPECS §4).
+ * Team role inference view model (BL-015, SPECS §4; allies since BL-066).
  *
  * Wraps the engine's `resolveKnownSlots` — the same resolver `recommend`
  * uses — so the pick screen shows the role and confidence that actually
  * affect scoring. A manually chosen role is an override with confidence 1.
+ * On the ally side the user's own role is reserved (D-050): no ally can be
+ * inferred into it, so a team never holds the same role twice.
  */
 
 import { resolveKnownSlots } from '@draftorb/engine';
@@ -15,6 +17,9 @@ export type EnemyRoleSlot = Omit<Slot, 'championId'> & {
 };
 
 export type EnemyRoleSource = 'manual' | 'auto' | 'inferred' | 'unresolved';
+
+/** The same view model serves both teams. */
+export type TeamRoleView = EnemyRoleView;
 
 export interface EnemyRoleView {
   readonly championId: ChampionId;
@@ -31,11 +36,17 @@ export interface EnemyRoleView {
  * auto-fill (BL-041b): they behave like manual fixed roles for the engine but
  * display as client-supplied, and a user role edit simply removes the index.
  */
-export function enemyRoleViews(
+export function teamRoleViews(
   slots: readonly EnemyRoleSlot[],
   roleProb: ChampionRoleProbabilities,
-  autoRoleIndexes?: ReadonlySet<number>,
+  options: {
+    readonly side: 'ally' | 'enemy';
+    /** Roles another member of the team already holds (ally side: the user's role). */
+    readonly reservedRoles?: readonly Role[];
+    readonly autoRoleIndexes?: ReadonlySet<number>;
+  },
 ): readonly (EnemyRoleView | null)[] {
+  const { side, reservedRoles = [], autoRoleIndexes } = options;
   const filled = slots.filter(
     (slot): slot is EnemyRoleSlot & { championId: ChampionId } => slot.championId !== null,
   );
@@ -43,8 +54,9 @@ export function enemyRoleViews(
     filled.map((slot) =>
       slot.role === undefined ? { championId: slot.championId } : { ...slot, role: slot.role },
     ),
-    'enemy',
+    side,
     roleProb,
+    reservedRoles,
   );
   const byChampion = new Map(resolved.map((slot) => [slot.championId, slot]));
 
@@ -74,6 +86,19 @@ export function enemyRoleViews(
       confidence: known.confidence,
     };
   });
+}
+
+/** Enemy-side view of `teamRoleViews` (no reserved roles). */
+export function enemyRoleViews(
+  slots: readonly EnemyRoleSlot[],
+  roleProb: ChampionRoleProbabilities,
+  autoRoleIndexes?: ReadonlySet<number>,
+): readonly (EnemyRoleView | null)[] {
+  return teamRoleViews(
+    slots,
+    roleProb,
+    autoRoleIndexes === undefined ? { side: 'enemy' } : { side: 'enemy', autoRoleIndexes },
+  );
 }
 
 /** Formats an engine confidence fraction for display (0.705 -> "71%"). */

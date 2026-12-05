@@ -159,3 +159,59 @@ export function rolePatch(
     ? { allies: withRole(fields.allies) }
     : { enemies: withRole(fields.enemies) };
 }
+
+export interface RoleAssignment {
+  readonly patch: { allies?: Slot[]; enemies?: Slot[] };
+  /** Pick-target indexes (1-9) whose manual role was removed to keep roles unique. */
+  readonly displaced: readonly number[];
+}
+
+/**
+ * Sets the role of an ally/enemy target and keeps roles unique inside the
+ * team: a teammate that held the same role loses it (back to inferred), so
+ * forcing a role updates the others. Returns `null` when the change is not
+ * allowed: the user slot has no role, and an ally cannot take the user's own
+ * role (`reservedRole`). Clearing a role (`undefined`) never displaces.
+ */
+export function rolePatchUnique(
+  fields: { allies: readonly Slot[]; enemies: readonly Slot[] },
+  targetIndex: number,
+  role: Role | undefined,
+  reservedRole?: Role,
+): RoleAssignment | null {
+  const target = PICK_TARGETS[targetIndex];
+  if (target === undefined || target.kind === 'user') return null;
+  if (role !== undefined && target.kind === 'ally' && role === reservedRole) return null;
+  const displaced: number[] = [];
+  const offset = target.kind === 'ally' ? 1 : 5;
+  const apply = (slots: readonly Slot[]): Slot[] =>
+    slots.map((slot, index) => {
+      if (index === target.index) return { ...slot, role };
+      if (role !== undefined && slot.role === role) {
+        displaced.push(index + offset);
+        return { ...slot, role: undefined };
+      }
+      return slot;
+    });
+  return target.kind === 'ally'
+    ? { patch: { allies: apply(fields.allies) }, displaced }
+    : { patch: { enemies: apply(fields.enemies) }, displaced };
+}
+
+/**
+ * Removes the manual role `reservedRole` (the user's own role) from every
+ * ally: the user already holds it, so a teammate cannot. `null` when no ally
+ * holds it.
+ */
+export function clearReservedAllyRole(
+  allies: readonly Slot[],
+  reservedRole: Role,
+): { allies: Slot[]; displaced: readonly number[] } | null {
+  const displaced: number[] = [];
+  const next = allies.map((slot, index) => {
+    if (slot.role !== reservedRole) return slot;
+    displaced.push(index + 1);
+    return { ...slot, role: undefined };
+  });
+  return displaced.length === 0 ? null : { allies: next, displaced };
+}

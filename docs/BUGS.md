@@ -6,6 +6,7 @@ Severity: S1 blocker, S2 major, S3 minor, S4 cosmetic. Status: OPEN, INVESTIGATI
 
 | ID    | Sev | Area           | Title                                                                                                                                                                                                                                                                  | Status | Found by/date              | Ticket       |
 | ----- | --- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | -------------------------- | ------------ |
+| B-177 | S2  | scripts        | `check-secrets` reported every text file above 4 MiB as `exceeds scan cap`, so the ETL "Scan exports for leaked secrets" step failed on the large JUNGLE, SUPPORT and TOP `ally-pairs.json` / `enemy-pairs.json` exports and no state release was packed               | FIXED  | ETL run/2026-12-05         | this PR      |
 | B-176 | S2  | etl            | `pnpm etl aggregate` died with a Node heap OOM (exit 134) in `aggregateRunesByContext` once the database grew past ~79k matches, so every scheduled ETL refresh failed before re-exporting                                                                             | FIXED  | CI run 46869570731         | this PR      |
 | B-175 | S3  | desktop        | After the F-01 fix, an unreadable settings or pool file was treated as corrupt and replaced by defaults on the next save                                                                                                                                               | FIXED  | review batch/2026-11-30    | TS-65        |
 | B-174 | S4  | etl            | The Riot client option `logWarnings` was stored and never read                                                                                                                                                                                                         | FIXED  | review batch/2026-11-30    | TS-64 item 6 |
@@ -191,6 +192,15 @@ Review notes that predate the bug log live in [Review history](#review-history) 
 - Fix (commit/ticket): not fixed in the 2026-11-30 review batch (the files are the batch's instructions and are not edited). The owner removes `fable-instructions/` (or formats it) before pushing. Until then the batch gate is "no new failure compared with the baseline": typecheck, lint and tests green, and Prettier warns on these three files only.
 
 ## Fixed
+
+### B-177 — `check-secrets` failed the ETL on large export files — FIXED
+
+- Severity / Area: S2 / scripts + ETL (`scripts/check-secrets.mjs` `classifyFile`, new streamed `scanFile`; `.github/workflows/etl.yml` step "Scan exports for leaked secrets")
+- Steps to reproduce: run the ETL pipeline once the role pair tables grow past 4 MiB (or `node scripts/check-secrets.mjs --dist off` on a `data/public/<patch>/roles/<ROLE>/ally-pairs.json` of 18 MiB).
+- Expected / Actual: expected a clean pass (no key in the files); actual `Secret leak check FAILED` with `data/public/16.23/roles/{JUNGLE,SUPPORT,TOP}/{ally,enemy}-pairs.json: exceeds scan cap`, exit 1, so the exports were not packed or uploaded.
+- Environment: GitHub `ubuntu-latest`, Node 22; reproduced locally with six generated 18 MiB pair files (old script fails with the same six lines).
+- Suspected cause: B-109 made a text file above the fixed 4 MiB cap a finding (correctly, so nothing is silently skipped), but generated exports legitimately outgrow any fixed cap.
+- Fix (commit `fix(scripts): scan large files in streamed pieces in check-secrets`): text files are read in 8 MiB pieces cut right after a character that cannot belong to a secret (outside `[A-Za-z0-9_+/=-]`), so no token is split and the PUUID lookarounds see the same neighbour as in a whole-file scan; the literal `RIOT_API_KEY` value, which may contain such characters, is also tested across the previous piece's tail; multi-byte characters are decoded with a `StringDecoder`. The reported-not-skipped rule stays, with a 1 GiB sanity ceiling instead of 4 MiB. Regression tests plant every needle at every alignment against tiny pieces (7, 16, 64 bytes), including multi-byte text and a run longer than a piece; a mutation that cuts pieces anywhere makes four of them fail. Not run: the GitHub workflow itself (no CI in this sandbox); the same six files scan clean in about 0.9 s locally.
 
 ### B-176 — `aggregateRunesByContext` OOMed the scheduled ETL refresh — FIXED
 

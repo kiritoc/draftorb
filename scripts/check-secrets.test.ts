@@ -74,12 +74,106 @@ describe('check-secrets', () => {
     expect(result.stderr).not.toContain(PLANTED_UUID_KEY);
   });
 
-  it('reports a text file above the scan cap', () => {
+  it('scans a text file above 4 MiB instead of failing on its size', () => {
+    // Generated exports (role pair tables) grow past the old 4 MiB cap.
     const root = tempDir();
-    writeFileSync(join(root, 'big.json'), 'a'.repeat(4 * 1024 * 1024 + 1));
+    writeFileSync(join(root, 'big.json'), '[1,2,"ADC",3]\n'.repeat(400_000));
+    const result = runCheck(['--root', root, '--dist', 'off']);
+    expect(result.status).toBe(0);
+    expect(result.stderr).not.toContain('exceeds scan cap');
+  });
+
+  it('still finds a key placed beyond the old 4 MiB cap', () => {
+    const root = tempDir();
+    writeFileSync(
+      join(root, 'big.json'),
+      '[1,2,"ADC",3]\n'.repeat(400_000) + `{"k":"${PLANTED_KEY}"}\n`,
+    );
     const result = runCheck(['--root', root, '--dist', 'off']);
     expect(result.status).toBe(1);
-    expect(result.stderr).toContain('big.json: exceeds scan cap');
+    expect(result.stderr).toContain('big.json: contains RGAPI- key pattern');
+    expect(result.stderr).not.toContain(PLANTED_KEY);
+  });
+
+  it('reports a text file above the sanity ceiling instead of skipping it', async () => {
+    const root = tempDir();
+    writeFileSync(join(root, 'huge.json'), 'a'.repeat(2048));
+    const { findSecretLeaks } = await import('./check-secrets.mjs');
+    expect(findSecretLeaks(root, null, {}, { maxFileBytes: 1024 })).toEqual([
+      'huge.json: exceeds scan cap',
+    ]);
+  });
+
+  describe('streamed scanning across piece boundaries', () => {
+    // Tiny pieces force a cut inside or next to every secret at some offset.
+    const CHUNKS = [7, 16, 64];
+    async function scan(text: string, env: NodeJS.ProcessEnv, chunkBytes: number) {
+      const root = tempDir();
+      writeFileSync(join(root, 'a.json'), text);
+      const { findSecretLeaks } = await import('./check-secrets.mjs');
+      return findSecretLeaks(root, null, env, { chunkBytes });
+    }
+
+    it('finds a UUID-shaped key at every alignment', async () => {
+      for (const chunkBytes of CHUNKS) {
+        for (let offset = 0; offset < 70; offset += 1) {
+          const text = `${'x,'.repeat(offset)}"${PLANTED_UUID_KEY}",1]`;
+          const findings = await scan(text, {}, chunkBytes);
+          expect(findings, `chunk ${chunkBytes}, offset ${offset}`).toEqual([
+            'a.json: contains RGAPI- UUID key',
+          ]);
+        }
+      }
+    });
+
+    it('finds a long unbroken key even when it is longer than a piece', async () => {
+      for (let offset = 0; offset < 20; offset += 1) {
+        const findings = await scan(`${' '.repeat(offset)}${PLANTED_KEY}`, {}, 7);
+        expect(findings).toEqual(['a.json: contains RGAPI- key pattern']);
+      }
+    });
+
+    it('finds a PUUID-like identifier at every alignment', async () => {
+      for (const chunkBytes of CHUNKS) {
+        for (let offset = 0; offset < 100; offset += 1) {
+          const text = `${'1,'.repeat(offset)}"puuid=${PLANTED_PUUID}"]`;
+          const findings = await scan(text, {}, chunkBytes);
+          expect(findings, `chunk ${chunkBytes}, offset ${offset}`).toEqual([
+            'a.json: contains PUUID-like identifier',
+          ]);
+        }
+      }
+    });
+
+    it('never makes a 78-character match out of a longer run cut by a piece edge', async () => {
+      const run = 'Ab1'.repeat(40); // 120 characters, no delimiter inside
+      for (let offset = 0; offset < 40; offset += 1) {
+        const text = `${'1,'.repeat(offset)}"${run}"]`;
+        expect(await scan(text, {}, 16)).toEqual([]);
+      }
+    });
+
+    it('finds the literal RIOT_API_KEY value even when it contains delimiters', async () => {
+      const key = 'my secret/key value 99'; // spaces are cut points inside the value
+      for (let offset = 0; offset < 40; offset += 1) {
+        const text = `${'z,'.repeat(offset)}"${key}",1]`;
+        const findings = await scan(text, { RIOT_API_KEY: key }, 7);
+        expect(findings, `offset ${offset}`).toEqual(['a.json: contains RIOT_API_KEY value']);
+      }
+    });
+
+    it('decodes multi-byte characters that straddle a piece edge', async () => {
+      for (let offset = 0; offset < 12; offset += 1) {
+        const text = `${'é'.repeat(offset)}"😀 ${PLANTED_UUID_KEY} é"`;
+        const findings = await scan(text, {}, 5);
+        expect(findings, `offset ${offset}`).toEqual(['a.json: contains RGAPI- UUID key']);
+      }
+    });
+
+    it('passes on a clean multi-piece file and on an empty file', async () => {
+      expect(await scan('[1,2,"ADC",3]\n'.repeat(500), {}, 16)).toEqual([]);
+      expect(await scan('', {}, 16)).toEqual([]);
+    });
   });
 
   it('passes on placeholders and test fixtures that only look like keys', () => {

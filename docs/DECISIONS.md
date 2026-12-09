@@ -1903,7 +1903,8 @@ Open point (PROPOSED, gap no decision covers; assumption used): after "Confirm d
 
 - Context: DraftOrb is registered on the Riot Developer Portal as a personal product (RIOT_API.md, verified 2026-11-12). The LCU endpoint annotation required by D-140 and D-144 is not recorded as done. The desktop app shows no "not endorsed by Riot Games" notice (it only appears in docs).
 - Decision: prepare the product registration text with the LCU and Live Client endpoint list (D-144 item 3, D-147) for the owner to submit. Add an "About" page with the legal notice.
-- Status: ACCEPTED (owner, 2026-12-09). Not implemented yet.
+- Implementation (branch `feat/about-legal-notice`): Riot's non-endorsement boilerplate (Developer Portal wording, `docs/reports/bl-040-riot-policy.md`) is shown at the bottom of every screen, because the policy asks for a readily visible location; Settings gains an "About" section with the data sources. The registration text is `docs/reports/riot-product-registration.md`.
+- Status: ACCEPTED (owner, 2026-12-09). App part implemented; the owner still submits the registration update on the Developer Portal.
 
 ### D-166 — v2 and v3 scope; aggregate scope — ACCEPTED (owner, 2026-12-09)
 

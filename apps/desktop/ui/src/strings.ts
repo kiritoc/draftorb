@@ -218,6 +218,16 @@ export const strings = {
   notRecommended: 'Not recommended',
   deltaUnavailable: 'n/a',
   settingsTitle: 'Settings',
+  // --- About and legal notice (D-165). The notice is Riot's required
+  // non-endorsement boilerplate (Developer Portal wording, quoted in
+  // docs/reports/bl-040-riot-policy.md); keep it verbatim. ---
+  aboutTitle: 'About',
+  aboutDescription:
+    'DraftOrb is a free, personal League of Legends draft companion. It is not affiliated with Riot Games.',
+  aboutDataSources:
+    'Match statistics come from the Riot Games API. Champion, item and rune data and images come from Data Dragon.',
+  legalNotice:
+    'DraftOrb is not endorsed by Riot Games and does not reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games and all associated properties are trademarks or registered trademarks of Riot Games, Inc.',
   themeSettingLabel: 'Theme',
   themeOptions: { system: 'Follow Windows', light: 'Light', dark: 'Dark' },
   // --- LCU auto-fill (BL-041b, SPECS §9) ---

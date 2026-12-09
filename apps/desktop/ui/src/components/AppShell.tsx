@@ -4,6 +4,7 @@ import type { DraftHandoff } from '../draft-handoff';
 import { strings } from '../strings';
 import type { ResolvedTheme, ThemeSetting } from '../theme';
 import { Header } from './Header';
+import { LegalNotice } from './LegalNotice';
 import { NewGameDialog } from './NewGameDialog';
 import { Nav, type ScreenId } from './Nav';
 import { PoolSyncBanner } from './PoolSyncBanner';
@@ -139,6 +140,7 @@ export function AppShell(props: AppShellProps) {
           </section>
         )}
       </main>
+      <LegalNotice />
       <NewGameDialog
         open={props.newGameOpen}
         onCancel={() => props.onNewGameOpenChange(false)}

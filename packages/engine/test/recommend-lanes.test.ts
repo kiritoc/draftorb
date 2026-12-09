@@ -13,6 +13,7 @@ import {
   HIGH_GAMES,
   asRoleProb,
   makeData,
+  makeEnemyPairs,
   makeInput,
   makeLaneFull,
   makeLaneVs,
@@ -188,29 +189,47 @@ describe('recommend: conf_lane', () => {
   });
 });
 
-describe('recommend: 1v1 lanes', () => {
-  it.each<Role>(['TOP', 'MID', 'JUNGLE'])('%s applies one lane_vs and skips lane_full', (role) => {
-    const roleProb = asRoleProb({ '1': { [role]: 1 }, '2': { [role]: 1 }, '300': { [role]: 1 } });
-    const laneVs = makeLaneVs([
-      { championId: 1, opp1Id: 300, opp2Id: null, ...HIGH_GAMES, winsW: 45 },
-    ]);
-    const laneFull = makeLaneFull([
-      { championId: 1, partnerId: null, opp1Id: 300, opp2Id: null, ...HIGH_GAMES, winsW: 5 },
-    ]);
-    const data = makeData({ champions: [1, 2, 300], roleProb, laneVs, laneFull });
-    const result = recommend(
-      makeInput({ userRole: role, enemies: [{ championId: 300, role }] }),
-      data,
-      DEFAULT_CONFIG,
-      FULL_ROLE_LAYERS,
-    );
-    const rec = result.recommendations[0];
-    expect(rec?.championId).toBe(1);
-    expect(laneReasons(rec).map((l) => l.with)).toEqual([[300]]);
-    expect(rec?.reasons.some((r) => r.type === 'blind')).toBe(false);
-  });
+describe('recommend: 1v1 lanes (B-179)', () => {
+  // For a 1v1 lane group, lane_vs(c, opp) and pair_enemy(c, opp, myRole) are
+  // built from exactly the same games (aggregate-pairs.ts), so the engine
+  // scores the lane opponent once, through the pair layer.
+  it.each<Role>(['TOP', 'MID', 'JUNGLE'])(
+    '%s scores the lane opponent once: no lane_vs and no lane_full term',
+    (role) => {
+      const roleProb = asRoleProb({ '1': { [role]: 1 }, '2': { [role]: 1 }, '300': { [role]: 1 } });
+      const enemyPairs = makeEnemyPairs([
+        { championId: 1, enemyId: 300, role, ...HIGH_GAMES, winsW: 45 },
+      ]);
+      const laneVs = makeLaneVs([
+        { championId: 1, opp1Id: 300, opp2Id: null, ...HIGH_GAMES, winsW: 45 },
+      ]);
+      const laneFull = makeLaneFull([
+        { championId: 1, partnerId: null, opp1Id: 300, opp2Id: null, ...HIGH_GAMES, winsW: 5 },
+      ]);
+      const input = makeInput({ userRole: role, enemies: [{ championId: 300, role }] });
+      const withLanes = recommend(
+        input,
+        makeData({ champions: [1, 2, 300], roleProb, enemyPairs, laneVs, laneFull }),
+        DEFAULT_CONFIG,
+        FULL_ROLE_LAYERS,
+      );
+      const pairsOnly = recommend(
+        input,
+        makeData({ champions: [1, 2, 300], roleProb, enemyPairs }),
+        DEFAULT_CONFIG,
+        FULL_ROLE_LAYERS,
+      );
+      const rec = withLanes.recommendations[0];
+      expect(rec?.championId).toBe(1);
+      expect(laneReasons(rec)).toEqual([]);
+      expect(rec?.reasons.filter((r) => r.type === 'counter').map((r) => r.with)).toEqual([[300]]);
+      expect(rec?.reasons.some((r) => r.type === 'blind')).toBe(false);
+      // The identical lane_vs row adds nothing on top of the pair term.
+      expect(rec?.score).toBe(pairsOnly.recommendations[0]?.score);
+    },
+  );
 
-  it('TOP ignores a lane_full row even with a known ally jungler', () => {
+  it('TOP ignores lane rows even with a known ally jungler', () => {
     const roleProb = asRoleProb({ '1': { TOP: 1 }, '300': { TOP: 1 }, '301': { JUNGLE: 1 } });
     const laneVs = makeLaneVs([
       { championId: 1, opp1Id: 300, opp2Id: null, ...HIGH_GAMES, winsW: 40 },
@@ -225,7 +244,7 @@ describe('recommend: 1v1 lanes', () => {
       enemies: [{ championId: 300, role: 'TOP' }],
     });
     const rec = recommend(input, data).recommendations.find((r) => r.championId === 1);
-    expect(laneReasons(rec).map((l) => l.with)).toEqual([[300]]);
+    expect(laneReasons(rec)).toEqual([]);
   });
 });
 

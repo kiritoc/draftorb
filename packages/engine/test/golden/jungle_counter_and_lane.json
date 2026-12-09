@@ -35,18 +35,12 @@
       {
         "championId": 1,
         "rank": 1,
-        "reasons": [
-          { "type": "counter", "lowData": false },
-          { "type": "lane", "lowData": false }
-        ]
+        "reasons": [{ "type": "counter", "lowData": false }]
       },
       {
         "championId": 2,
         "rank": 2,
-        "reasons": [
-          { "type": "counter", "lowData": false },
-          { "type": "lane", "lowData": false }
-        ],
+        "reasons": [{ "type": "counter", "lowData": false }],
         "warnings": ["counteredBy:JUNGLE:300"]
       }
     ]

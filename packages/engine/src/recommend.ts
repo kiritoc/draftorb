@@ -223,9 +223,12 @@ export function recommend(
     let logOdds = x + config.s * pairInfo.sum;
 
     // --- Layer 2: lane_vs (all lane-group enemies known) ---
+    // Skipped for 1v1 lane groups (B-179): lane_vs(c, opp) holds exactly the
+    // games of pair_enemy(c, opp, myRole), which layer 1 already scored, so
+    // applying it again would count the lane opponent twice.
     const [enemy1, enemy2] = laneGroupInfo.enemies;
     const laneVsDelta =
-      layersOn && laneEnemiesKnown && enemy1
+      layersOn && !laneGroup.oneToOne && laneEnemiesKnown && enemy1
         ? applyLane(
             laneVsIdx.get(
               makeLaneVsKey(c, enemy1.championId, enemy2?.championId ?? MISSING_LANE_ID),

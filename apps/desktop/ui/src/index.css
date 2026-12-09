@@ -9,15 +9,10 @@
   gap: 12px;
 }
 
-/* Compact density hides the reasons and warnings rows; "auto" does so on short windows. */
+/* Only the explicit compact density hides the reasons and warnings rows. They
+   are never hidden by window height: the default window is 760 px tall (B-178),
+   and the "why" is part of the default display (SPECS §7, D-164). */
 .reco-grid[data-density='compact'] .reco-reasons,
 .reco-grid[data-density='compact'] .reco-warnings {
   display: none;
-}
-
-@media (max-height: 800px) {
-  .reco-grid[data-density='auto'] .reco-reasons,
-  .reco-grid[data-density='auto'] .reco-warnings {
-    display: none;
-  }
 }

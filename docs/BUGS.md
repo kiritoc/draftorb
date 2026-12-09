@@ -7,7 +7,7 @@ Severity: S1 blocker, S2 major, S3 minor, S4 cosmetic. Status: OPEN, INVESTIGATI
 | ID    | Sev | Area           | Title                                                                                                                                                                                                                                                                  | Status | Found by/date              | Ticket       |
 | ----- | --- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | -------------------------- | ------------ |
 | B-179 | S3  | etl+engine     | For 1v1 lanes `lane_vs(c, opp)` and `pair_enemy(c, opp, same role)` come from the same games and `recommend` applies both, so the lane opponent counts twice in the experimental Matchup ranking shown by default (D-157)                                              | OPEN   | code review/2026-12-09     | –            |
-| B-178 | S3  | desktop        | Reasons and warnings are hidden by a `max-height: 800px` rule while the default window is 760 px tall, so the "why" never shows at the default size (SPECS §7)                                                                                                         | OPEN   | code review/2026-12-09     | –            |
+| B-178 | S3  | desktop        | Reasons and warnings are hidden by a `max-height: 800px` rule while the default window is 760 px tall, so the "why" never shows at the default size (SPECS §7)                                                                                                         | FIXED  | code review/2026-12-09     | fix/b-178    |
 | B-177 | S2  | scripts        | `check-secrets` reported every text file above 4 MiB as `exceeds scan cap`, so the ETL "Scan exports for leaked secrets" step failed on the large JUNGLE, SUPPORT and TOP `ally-pairs.json` / `enemy-pairs.json` exports and no state release was packed               | FIXED  | ETL run/2026-12-05         | #227         |
 | B-176 | S2  | etl            | `pnpm etl aggregate` died with a Node heap OOM (exit 134) in `aggregateRunesByContext` once the database grew past ~79k matches, so every scheduled ETL refresh failed before re-exporting                                                                             | FIXED  | CI run 46869570731         | #226         |
 | B-175 | S3  | desktop        | After the F-01 fix, an unreadable settings or pool file was treated as corrupt and replaced by defaults on the next save                                                                                                                                               | FIXED  | review batch/2026-11-30    | TS-65        |
@@ -154,15 +154,6 @@ Review notes that predate the bug log live in [Review history](#review-history) 
 - Suspected cause: SPECS §5 skips `lane_full` for 1v1 groups to avoid duplication, but `lane_vs` duplicates the pair layer too.
 - Fix (commit/ticket): none yet. Planned for roadmap step 0, test-first: skip the pair term of the lane-opponent slots when `lane_vs` applies. The default view also moves to "General" (D-157 update of 2026-12-09). The stacked layers may later be replaced by one fitted model (D-170 item 3).
 
-### B-178 — Reasons and warnings hidden at the default window size — OPEN
-
-- Severity / Area: S3 / desktop (`apps/desktop/ui/src/index.css` `@media (max-height: 800px)`; `src-tauri/tauri.conf.json` window height 760)
-- Steps to reproduce: launch the app at its default size with matchup layers on (or the "Matchup ranking" view) and a draft with known allies or enemies.
-- Expected / Actual: expected reason badges and "countered by" warnings on cards (SPECS §7); actual `.reco-reasons` and `.reco-warnings` are `display: none` because every grid uses `data-density="auto"` and the window is under 800 px tall.
-- Environment: code reading on `main` at `deae053`; not checked in a running app.
-- Suspected cause: the density rule added by BL-066 hides explanations to save height.
-- Fix (commit/ticket): none yet. Interim fix in roadmap step 0: stop hiding them by height. Then replaced by the display levels of D-164 (reasons and warnings belong to Standard, the default).
-
 ### B-157 — report_metrics spike command ships in production builds — OPEN
 
 - Severity / Area: S4 / desktop (`src-tauri/src/main.rs` `report_metrics`; `ui/src/metrics.ts`, `ui/src/main.tsx` call it on every launch; `apps/desktop/scripts/bench.ts` reads the file)
@@ -203,6 +194,15 @@ Review notes that predate the bug log live in [Review history](#review-history) 
 - Fix (commit/ticket): none yet.
 
 ## Fixed
+
+### B-178 — Reasons and warnings hidden at the default window size — FIXED
+
+- Severity / Area: S3 / desktop (`apps/desktop/ui/src/index.css` `@media (max-height: 800px)`; `src-tauri/tauri.conf.json` window height 760)
+- Steps to reproduce: launch the app at its default size with matchup layers on (or the "Matchup ranking" view) and a draft with known allies or enemies.
+- Expected / Actual: expected reason badges and "countered by" warnings on cards (SPECS §7); actual `.reco-reasons` and `.reco-warnings` are `display: none` because every grid uses `data-density="auto"` and the window is under 800 px tall.
+- Environment: code reading on `main` at `deae053`; not checked in a running app.
+- Suspected cause: the density rule added by BL-066 hides explanations to save height.
+- Fix (commit/ticket): branch `fix/b-178-reasons-hidden` (interim fix, roadmap step 0). The `max-height` media query is removed; only the explicit `compact` density still hides the rows, and no screen uses it today. Regression test `apps/desktop/ui/src/reco-density.test.ts` (red before the fix, green after). Not checked in a running Tauri window. The display levels of D-164 replace this later (reasons and warnings belong to Standard, the default).
 
 ### B-092 — Baseline `pnpm format:check` fails on the committed review handoff files — FIXED
 

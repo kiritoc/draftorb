@@ -6,8 +6,10 @@ Severity: S1 blocker, S2 major, S3 minor, S4 cosmetic. Status: OPEN, INVESTIGATI
 
 | ID    | Sev | Area           | Title                                                                                                                                                                                                                                                                  | Status | Found by/date              | Ticket       |
 | ----- | --- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | -------------------------- | ------------ |
-| B-177 | S2  | scripts        | `check-secrets` reported every text file above 4 MiB as `exceeds scan cap`, so the ETL "Scan exports for leaked secrets" step failed on the large JUNGLE, SUPPORT and TOP `ally-pairs.json` / `enemy-pairs.json` exports and no state release was packed               | FIXED  | ETL run/2026-12-05         | this PR      |
-| B-176 | S2  | etl            | `pnpm etl aggregate` died with a Node heap OOM (exit 134) in `aggregateRunesByContext` once the database grew past ~79k matches, so every scheduled ETL refresh failed before re-exporting                                                                             | FIXED  | CI run 46869570731         | this PR      |
+| B-179 | S3  | etl+engine     | For 1v1 lanes `lane_vs(c, opp)` and `pair_enemy(c, opp, same role)` come from the same games and `recommend` applies both, so the lane opponent counts twice in the experimental Matchup ranking shown by default (D-157)                                              | OPEN   | code review/2026-12-09     | –            |
+| B-178 | S3  | desktop        | Reasons and warnings are hidden by a `max-height: 800px` rule while the default window is 760 px tall, so the "why" never shows at the default size (SPECS §7)                                                                                                         | OPEN   | code review/2026-12-09     | –            |
+| B-177 | S2  | scripts        | `check-secrets` reported every text file above 4 MiB as `exceeds scan cap`, so the ETL "Scan exports for leaked secrets" step failed on the large JUNGLE, SUPPORT and TOP `ally-pairs.json` / `enemy-pairs.json` exports and no state release was packed               | FIXED  | ETL run/2026-12-05         | #227         |
+| B-176 | S2  | etl            | `pnpm etl aggregate` died with a Node heap OOM (exit 134) in `aggregateRunesByContext` once the database grew past ~79k matches, so every scheduled ETL refresh failed before re-exporting                                                                             | FIXED  | CI run 46869570731         | #226         |
 | B-175 | S3  | desktop        | After the F-01 fix, an unreadable settings or pool file was treated as corrupt and replaced by defaults on the next save                                                                                                                                               | FIXED  | review batch/2026-11-30    | TS-65        |
 | B-174 | S4  | etl            | The Riot client option `logWarnings` was stored and never read                                                                                                                                                                                                         | FIXED  | review batch/2026-11-30    | TS-64 item 6 |
 | B-173 | S3  | etl            | Match-id redaction required 10 or more digits, so 9-digit ids on non-EUW platforms (for example `OC1_612345678`) reached logs                                                                                                                                          | FIXED  | review batch/2026-11-30    | TS-64 item 5 |
@@ -91,7 +93,7 @@ Severity: S1 blocker, S2 major, S3 minor, S4 cosmetic. Status: OPEN, INVESTIGATI
 | B-095 | S3  | desktop        | No CI job runs the 30 Rust unit tests of the desktop shell (`cargo test` never runs on Windows); not fixed in the 2026-11-30 batch because this checkout's `.github/` predates the `windows` CI job                                                                    | OPEN   | review batch/2026-11-30    | F-03         |
 | B-094 | S2  | etl            | `pull --db` replaced only the main database file; stale `-wal`/`-shm` sidecars from a killed writer were replayed by SQLite over the restored snapshot                                                                                                                 | FIXED  | review batch/2026-11-30    | TS-02        |
 | B-093 | S2  | etl            | `rekey` deleted `players` rows and `match-ingest:` cursors of every match it did not scan (failed fetch, rejected key, `--limit`) and exited 0                                                                                                                         | FIXED  | review batch/2026-11-30    | TS-01        |
-| B-092 | S3  | docs           | Baseline `pnpm format:check` fails on the three review handoff files committed under `fable-instructions/` (not Prettier-formatted); `pnpm check` stops before the tests                                                                                               | OPEN   | review batch/2026-11-30    | –            |
+| B-092 | S3  | docs           | Baseline `pnpm format:check` fails on the three review handoff files committed under `fable-instructions/` (not Prettier-formatted); `pnpm check` stops before the tests                                                                                               | FIXED  | review batch/2026-11-30    | –            |
 | B-091 | S3  | shared         | `gameStateSchema.kills` was `nonnegative` but SPECS §8.2/`stateBucket` treat it as a signed team kill diff — the first real producer (BL-042a LCD mapper) emitted `-3` and failed schema validation                                                                    | FIXED  | Devin Review/PR #218       | BL-042a      |
 | B-090 | S3  | etl            | Local `data/DraftOrb.sqlite` is a 0-byte file (with stale `-shm`/`-wal`); database content lives only in the private state releases, so local ETL commands see an empty DB until `pnpm etl pull --db` restores it (since B-094 the restore removes the stale sidecars) | OPEN   | Devin/2026-11-28           | BL-043a      |
 | B-089 | S3  | desktop        | Header "Baseline ranking" pill is unconditional: once a validated backtest report ships (D-133 `matchup.enabled`), the pill keeps claiming baseline ranking while matchup layers are active — needs to be driven by the same report gate as `matchupEnabled`           | FIXED  | Devin Review/PR #194       | –            |
@@ -143,6 +145,24 @@ Review notes that predate the bug log live in [Review history](#review-history) 
 
 ## Open (details)
 
+### B-179 — Lane opponent counted twice for 1v1 lane groups — OPEN
+
+- Severity / Area: S3 / etl+engine (`packages/etl/src/aggregate-pairs.ts` `processMatch`; `packages/engine/src/recommend.ts` layers 1 and 2)
+- Steps to reproduce: read `processMatch`. For a TOP player, every enemy goes through `addPair(pairEnemy, …, e.role, …)` and the enemy TOP also goes through `addLaneVs(me, opp1, null, …)`. In `recommend`, the pair layer scores `pair_enemy(c, opp, TOP)` and, once the lane enemy is known, layer 2 adds `lane_vs(c, opp)` on top.
+- Expected / Actual: expected each game's evidence to enter the score once; actual the same games feed two terms. The lane term shrinks toward a running prediction that already contains the pair term, so the data's effective weight is about `1 - (k/(n+k))^2` instead of `n/(n+k)`. SUPPORT has the same overlap between `lane_vs` against the enemy bot-lane duo and the two matching enemy pair terms.
+- Environment: code reading on `main` at `deae053`. Not latent: matchup layers are off in the "General" ranking (D-133), but the experimental "Matchup ranking" (D-157) runs the full model and is shown by default ("Both").
+- Suspected cause: SPECS §5 skips `lane_full` for 1v1 groups to avoid duplication, but `lane_vs` duplicates the pair layer too.
+- Fix (commit/ticket): none yet. Planned for roadmap step 0, test-first: skip the pair term of the lane-opponent slots when `lane_vs` applies. The default view also moves to "General" (D-157 update of 2026-12-09). The stacked layers may later be replaced by one fitted model (D-170 item 3).
+
+### B-178 — Reasons and warnings hidden at the default window size — OPEN
+
+- Severity / Area: S3 / desktop (`apps/desktop/ui/src/index.css` `@media (max-height: 800px)`; `src-tauri/tauri.conf.json` window height 760)
+- Steps to reproduce: launch the app at its default size with matchup layers on (or the "Matchup ranking" view) and a draft with known allies or enemies.
+- Expected / Actual: expected reason badges and "countered by" warnings on cards (SPECS §7); actual `.reco-reasons` and `.reco-warnings` are `display: none` because every grid uses `data-density="auto"` and the window is under 800 px tall.
+- Environment: code reading on `main` at `deae053`; not checked in a running app.
+- Suspected cause: the density rule added by BL-066 hides explanations to save height.
+- Fix (commit/ticket): none yet. Interim fix in roadmap step 0: stop hiding them by height. Then replaced by the display levels of D-164 (reasons and warnings belong to Standard, the default).
+
 ### B-157 — report_metrics spike command ships in production builds — OPEN
 
 - Severity / Area: S4 / desktop (`src-tauri/src/main.rs` `report_metrics`; `ui/src/metrics.ts`, `ui/src/main.tsx` call it on every launch; `apps/desktop/scripts/bench.ts` reads the file)
@@ -182,7 +202,9 @@ Review notes that predate the bug log live in [Review history](#review-history) 
 - Planned fix (for the owner's up-to-date `ci.yml`): in the `windows` job, after `pnpm check`, add a step `name: Desktop shell Rust tests`, `run: cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml`, `if: ${{ !cancelled() }}`; document the command in `docs/TESTING.md` (Layers) and `docs/SETUP.md` (Desktop app (dev)). Do not add Rust to `pnpm check` or to the Ubuntu jobs. A failing pre-existing Rust test on the first Windows run is its own bug.
 - Fix (commit/ticket): none yet.
 
-### B-092 — Baseline `pnpm format:check` fails on the committed review handoff files — OPEN
+## Fixed
+
+### B-092 — Baseline `pnpm format:check` fails on the committed review handoff files — FIXED
 
 - Severity / Area: S3 / docs
 - Steps to reproduce: on the snapshot commit `4db978f` ("init from zip"), run `pnpm check` (or `pnpm format:check`).
@@ -190,8 +212,7 @@ Review notes that predate the bug log live in [Review history](#review-history) 
 - Environment: macOS 26 (arm64), Node 26.12.1, pnpm 12.15.0.
 - Suspected cause: the review handoff files were committed with the snapshot. The Rust handoff states they are not meant to be committed.
 - Fix (commit/ticket): not fixed in the 2026-11-30 review batch (the files are the batch's instructions and are not edited). The owner removes `fable-instructions/` (or formats it) before pushing. Until then the batch gate is "no new failure compared with the baseline": typecheck, lint and tests green, and Prettier warns on these three files only.
-
-## Fixed
+- Update (2026-12-09): no longer reproducible. No commit of this repository contains `fable-instructions/` (`git log --all -- 'fable-instructions/*'` is empty) and the folder is absent from the working tree, so `format:check` has nothing of it to check. Closed without a code change. `pnpm format:check` itself was not run (dependencies not installed in that session).
 
 ### B-177 — `check-secrets` failed the ETL on large export files — FIXED
 

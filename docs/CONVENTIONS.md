@@ -2,7 +2,7 @@
 
 ## Language
 
-All code, comments, docs, commit messages, tickets, bug reports, logs, error messages and UI strings are in **English**. UI strings go through a single `strings` module (easy to localize later, but only English ships for now).
+All code, comments, docs, commit messages, tickets, bug reports, logs, error messages and UI strings are in **English**. UI strings go through a single `strings` module. Exception (D-159): the desktop UI ships English and French; the French resource file is the only French text in the repository. Until that ticket lands, only English ships.
 
 ## TypeScript
 

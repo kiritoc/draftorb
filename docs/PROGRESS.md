@@ -15,6 +15,53 @@ Live handoff log for DraftOrb. Newest entries first. Historical session logs liv
 
 ## Current handoff
 
+- Date: 2026-12-09
+- Branch/PR: `docs/roadmap-decisions-2026-12`, cut from `main` at `deae053`. Docs only, not committed yet, no PR.
+- State: REVIEW
+- Done:
+  - Status check of the BL-066 handoff (2026-12-06). BL-066 (#222), B-177 (#227) and B-176 (#226) are merged on `main`. The handoff zip `draftorb-bl066-fixed.zip` differed from `main` only in three files where `main` is newer (D-157 status, this file, two test timeouts), so it was deleted. The BL-066 entry below is kept as the previous handoff; its "blocker" (D-156) is now accepted.
+  - Owner answers to the handoff's 22 questions ("ok + defaults", 2026-12-09) recorded as D-158 to D-166, with the corrections the owner accepted (all in D-160):
+    - Q7: stay on EUW1. The pipeline uses less than half of the EUW1 call budget, so volume is limited by the pipeline, not the region. Multi-region (NA1 + KR, never EUN1, which shares the `europe` budget) is reconsidered only if EUW1 still yields fewer than about 80,000 matches per patch after the data work.
+    - Q8: the 25% timeline cap is kept but changes nothing today, since timelines use about 1-2% of calls.
+    - Q20: a cadence that uses the daily budget continuously instead of runs every 3 h. Runs last 3-5 h and queue.
+  - D-156 ACCEPTED. `AGENTS.md` and `CONVENTIONS.md` carry the French UI exception (D-159). D-023 and D-133 are marked amended by D-161.
+  - D-167 (owner direction): ETL state stored as self-contained chunks. Derived tables leave the state, each run uploads only its new chunk plus a small core, and closed patches are compacted into sealed per-patch chunks.
+  - Draft model work split in three after two reviews (2026-12-09):
+    - D-168 ACCEPTED: estimation core (empirical Bayes priors, hierarchy, rank trend, patch drift), side as calibration, a ranking that never disappears, personal-score structure, evaluation rules.
+    - D-169 ACCEPTED: data plumbing to start now (collection source per match, match-time experience, timelines by hash, sealed holdout rule, calls per match).
+    - D-170 PROPOSED: experiments judged by the harness (skill and experience correction, personal residual, team features, lane and jungle, counter-pick risk, pool-driven matches).
+  - Owner-approved reviews of these docs (2026-12-09), folded in:
+    - D-157 update: the default ranking view becomes General.
+    - D-160: call efficiency first (about ×3.5), timelines by hash up to 25% of the budget.
+    - D-161: rolling evaluation for scheduled runs, a hash-based sealed holdout for matches created after adoption, champ-select information only with masked drafts, gain measured on candidate-varying terms, one pooled-window test, deactivation only on a negative estimate, badge built last, rank-weighted metrics.
+    - D-162: current personalization constants confirmed but labelled "indicative", empirical Bayes later.
+    - D-163: ban fallback without matchup layers.
+    - D-164: configurable global shortcut, no Ctrl+Alt default (AltGr).
+    - D-166: no v3 work before the D-168 core is active.
+  - New bugs from code review: B-178 (reasons hidden below 800 px at the 760 px default window) and B-179 (lane opponent counted twice in the Matchup ranking shown by default). B-092 closed: `fable-instructions/` is in no commit of this repository.
+- Facts to re-check before the data and model work:
+  - Volume: the model-review figures (24k matches, 48,650 SUPPORT games, median pair n_eff 2.3) date from 2026-11-12. B-176 reports more than 79k matches, so the D-133 "×3" revisit point is probably reached. Re-run `pnpm etl backtest draft --roles=SUPPORT,TOP,JUNGLE` first.
+  - Priors are weak. `k0` = 20 implies a prior SD of about 11 points between champion win rates, and `k` = 40 about 8 points per matchup. The baseline-only holdout log-loss (0.6946) was slightly worse than a constant 0.5 (ln 2 ≈ 0.6931). The `tune-priors` grid (k0 10-40, k 20-160) is too narrow.
+  - `personalize()` exists in the engine but no desktop screen calls it (D-162 item 1).
+  - `data-latest` is still published by hand (D-160 item 7).
+- Roadmap (PR order; each PR is one ticket):
+  - Step 0, hygiene: B-178 interim fix, B-179 engine fix (test-first), default ranking view General (D-157 update), About page and legal notice (D-165), B-157, B-095 (`cargo test` in CI).
+  - Step 1: wire `personalize()` into the desktop app (D-162 item 1), then i18n English and French (D-159).
+  - Step 2, data on EUW1: first the D-169 plumbing (collection source, match-time experience, timelines by hash, calls per match); then call efficiency (D-160 item 2), chunked state (D-167), a cadence that uses the daily budget, patch mode, delta exports, automatic rolling evaluation and `publish-public`.
+  - Step 3: evaluation harness (D-161), before any model change.
+  - Step 4, model core (D-168): empirical Bayes priors, hierarchy, rank trend, patch drift, side as calibration, reliability levels. Measured with the harness.
+  - Step 4b, experiments (D-170, PROPOSED, each accepted separately): skill and experience correction, personal residual, team features, counter-pick risk, then lane and jungle (needs the B-120 extractor reset and a timeline refetch) and pool-driven matches.
+  - Step 5, UX: display levels, focus mode, compact window, keyboard, freshness and confidence (D-164); fuzzy search with aliases.
+  - Step 6, sequential draft: bans, learned comp tags (D-163); live position and lock detection (D-156).
+  - Step 7: v2 (D-166).
+  - Step 8: draft history (D-164 item 4).
+  - Step 9: v3 behind an off-by-default flag, not before the D-168 core is active (D-166, D-140).
+- Tests: docs only; Prettier run on the touched files. No code changed.
+- Blockers / next step: owner reviews this branch and the D-158 to D-170 wording (each D-170 experiment needs its own acceptance), then picks the first ticket (suggested: step 0, then step 2 and step 3 in parallel). Owner actions still open from earlier handoffs: real champ-select captures (D-158 item 4), the Live Client probe (D-140, D-150), the `cargo test` CI step (B-095).
+- Pitfalls: the owner forbade `gh` for this session. One read-only `gh run list` / `gh pr list` ran before that instruction; nothing here relies on its output. Issue status, CI and ETL run results were not checked.
+
+### Previous handoff (BL-066 pick layout)
+
 - Date: 2026-12-04
 - Branch/PR: BL-066 pick layout (zip of `main`; the `feat/bl-066-pick-layout` branch and PR #222 were not in the upload, no git history). The 2026-12-05 follow-ups and rankings view were applied on `feat/bl-066-pick-followup`, stacked on PR #222 head `ccf6102`.
 - State: REVIEW

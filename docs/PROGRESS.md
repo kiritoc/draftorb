@@ -57,6 +57,18 @@ Live handoff log for DraftOrb. Newest entries first. Historical session logs liv
   - Step 8: draft history (D-164 item 4).
   - Step 9: v3 behind an off-by-default flag, not before the D-168 core is active (D-166, D-140).
 - Tests: docs only; Prettier run on the touched files. No code changed.
+- Step 0 progress (2026-12-09), local stacked branches, not pushed, no PR (no `gh` in this session). Each branch starts from the previous one:
+  1. `docs/roadmap-decisions-2026-12`: this handoff and D-158 to D-170.
+  2. `fix/b-178-reasons-hidden`: reasons and warnings no longer hidden by window height.
+  3. `fix/b-179-lane-double-count`: 1v1 lane opponent scored once; SPECS §5 updated.
+  4. `feat/default-ranking-view-general`: the pick screen opens on the General ranking (D-157 update).
+  5. `feat/about-legal-notice`: Riot notice on every screen, About section, registration text in `docs/reports/riot-product-registration.md` (D-165).
+  6. `ci/b-095-cargo-test`: `cargo test` step in the `windows` CI job.
+
+  `pnpm check` is green on each branch (221 files, 2,382 tests on the last one); `cargo test` 45 passed locally. Not checked: a running Tauri window, any CI run.
+  - Not done in step 0: B-157 needs an owner decision (proposed: an opt-in environment variable read by both `report_metrics` and `apps/desktop/scripts/bench.ts`).
+  - PR titles: only B-178, B-179 and B-095 have a work item id. The D-157 and D-165 branches need a BL ticket (D-120, `check-pr-title`), to be created by the owner.
+
 - Blockers / next step: owner reviews this branch and the D-158 to D-170 wording (each D-170 experiment needs its own acceptance), then picks the first ticket (suggested: step 0, then step 2 and step 3 in parallel). Owner actions still open from earlier handoffs: real champ-select captures (D-158 item 4), the Live Client probe (D-140, D-150), the `cargo test` CI step (B-095).
 - Pitfalls: the owner forbade `gh` for this session. One read-only `gh run list` / `gh pr list` ran before that instruction; nothing here relies on its output. Issue status, CI and ETL run results were not checked.
 

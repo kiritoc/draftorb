@@ -212,7 +212,7 @@ Review notes that predate the bug log live in [Review history](#review-history) 
 - Environment: macOS 26 (arm64), Node 26.12.1, pnpm 12.15.0.
 - Suspected cause: the review handoff files were committed with the snapshot. The Rust handoff states they are not meant to be committed.
 - Fix (commit/ticket): not fixed in the 2026-11-30 review batch (the files are the batch's instructions and are not edited). The owner removes `fable-instructions/` (or formats it) before pushing. Until then the batch gate is "no new failure compared with the baseline": typecheck, lint and tests green, and Prettier warns on these three files only.
-- Update (2026-12-09): no longer reproducible. No commit of this repository contains `fable-instructions/` (`git log --all -- 'fable-instructions/*'` is empty) and the folder is absent from the working tree, so `format:check` has nothing of it to check. Closed without a code change. `pnpm format:check` itself was not run (dependencies not installed in that session).
+- Update (2026-12-09): no longer reproducible. No commit of this repository contains `fable-instructions/` (`git log --all -- 'fable-instructions/*'` is empty) and the folder is absent from the working tree, so `format:check` has nothing of it to check. Closed without a code change. Confirmed the same day: `pnpm format:check` passes on `main` at `deae053` plus the docs commit `e22201b`.
 
 ### B-177 — `check-secrets` failed the ETL on large export files — FIXED
 

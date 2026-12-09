@@ -240,6 +240,13 @@ jobs:
       - run: pnpm check
         if: ${{ !cancelled() }}
 
+      # B-095: the desktop shell's Rust unit tests (file allowlists, cache
+      # path checks, kill switches, LCU and Live Client readers) on Windows,
+      # the only supported platform. Not part of `pnpm check` (golden rule 4).
+      - name: Desktop shell Rust tests
+        run: cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml
+        if: ${{ !cancelled() }}
+
       # Tauri spike build (BL-002 landed). windows-latest ships a stable Rust
       # toolchain and MSVC; `tauri build` compiles src-tauri in release mode.
       - name: Tauri spike build

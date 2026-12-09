@@ -6,6 +6,7 @@
 2. **Golden scenarios** (engine): fixed input data + draft -> expected ordering/reasons. Stored in `packages/engine/test/golden/*.json`.
 3. **ETL**: fixtures of real Riot JSON (`packages/etl/test/fixtures`), mocked HTTP for the client.
 4. **Web**: smoke tests (render, select champions, see recommendations).
+   **Desktop shell (Rust)**: `cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml` (file allowlists, cache paths, kill switches, LCU and Live Client readers). Runs in the `windows` CI job (B-095), not in `pnpm check`.
 5. **Vision (E7)**: evaluation harness on a screenshot dataset (accuracy per resolution/UI scale/language).
 
 ## Golden scenario ideas (engine)

@@ -90,7 +90,7 @@ Severity: S1 blocker, S2 major, S3 minor, S4 cosmetic. Status: OPEN, INVESTIGATI
 | B-097 | S3  | desktop        | Lockfile process probe spawned PowerShell without `CREATE_NO_WINDOW` from the GUI-subsystem release build (visible console flashes every 30 s while the client is closed) and also spawned `pwsh` after `powershell` had answered                                      | FIXED  | review batch/2026-11-30    | F-02                        |
 | B-098 | S3  | desktop        | Lockfile process probe decodes PowerShell output as UTF-8; Windows PowerShell 5.1 writes redirected output in the OEM code page, so an install path with a non-ASCII character may never be found (suspected, not verified)                                            | OPEN   | review batch/2026-11-30    | F-02                        |
 | B-096 | S2  | desktop        | `load_app_file` reported every read failure (permission, directory, non-UTF-8) as a missing file, so an unreadable `pool.json`/`settings.json` loaded as empty with no notice and the next save overwrote it                                                           | FIXED  | review batch/2026-11-30    | F-01                        |
-| B-095 | S3  | desktop        | No CI job runs the 30 Rust unit tests of the desktop shell (`cargo test` never runs on Windows); not fixed in the 2026-11-30 batch because this checkout's `.github/` predates the `windows` CI job                                                                    | OPEN   | review batch/2026-11-30    | F-03                        |
+| B-095 | S3  | desktop        | No CI job runs the 30 Rust unit tests of the desktop shell (`cargo test` never runs on Windows); not fixed in the 2026-11-30 batch because this checkout's `.github/` predates the `windows` CI job                                                                    | FIXED  | review batch/2026-11-30    | ci/b-095-cargo-test         |
 | B-094 | S2  | etl            | `pull --db` replaced only the main database file; stale `-wal`/`-shm` sidecars from a killed writer were replayed by SQLite over the restored snapshot                                                                                                                 | FIXED  | review batch/2026-11-30    | TS-02                       |
 | B-093 | S2  | etl            | `rekey` deleted `players` rows and `match-ingest:` cursors of every match it did not scan (failed fetch, rejected key, `--limit`) and exited 0                                                                                                                         | FIXED  | review batch/2026-11-30    | TS-01                       |
 | B-092 | S3  | docs           | Baseline `pnpm format:check` fails on the three review handoff files committed under `fable-instructions/` (not Prettier-formatted); `pnpm check` stops before the tests                                                                                               | FIXED  | review batch/2026-11-30    | –                           |
@@ -174,7 +174,9 @@ Review notes that predate the bug log live in [Review history](#review-history) 
 - Candidate fix (not implemented by owner decision of 2026-11-30, because it can only be confirmed on Windows): prefix the probe script with `[Console]::OutputEncoding = [System.Text.Encoding]::UTF8;` and check the result under `CREATE_NO_WINDOW` with both PowerShell editions.
 - Fix (commit/ticket): none yet.
 
-### B-095 — No CI job runs the Rust unit tests of the desktop shell — OPEN
+## Fixed
+
+### B-095 — No CI job runs the Rust unit tests of the desktop shell — FIXED
 
 - Severity / Area: S3 / desktop (CI, review finding F-03; the workflow edit was approved by the owner on 2026-11-30)
 - Steps to reproduce: search the workflows for `cargo`: no step runs `cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml`.
@@ -182,9 +184,7 @@ Review notes that predate the bug log live in [Review history](#review-history) 
 - Environment: `cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml` passes 30/30 locally on macOS 26 arm64 (rustc 1.100.0); never run on Windows.
 - Why not fixed here: the planned edit adds a step to the `windows` job of `.github/workflows/ci.yml`, after `pnpm check` and next to the Tauri spike build. That job does not exist in this checkout: the import commit `4db978f` ("init from zip") changed no file under `.github/`, so `ci.yml` is still the BL-008 version (a `test` matrix on ubuntu and windows running `pnpm test`, no `pnpm check` on Windows, no Tauri build) and `release.yml` is missing, while `docs/PROGRESS.md` (BL-002 entry) and D-130 describe both. Editing the stale file would not reach the owner's real workflow.
 - Planned fix (for the owner's up-to-date `ci.yml`): in the `windows` job, after `pnpm check`, add a step `name: Desktop shell Rust tests`, `run: cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml`, `if: ${{ !cancelled() }}`; document the command in `docs/TESTING.md` (Layers) and `docs/SETUP.md` (Desktop app (dev)). Do not add Rust to `pnpm check` or to the Ubuntu jobs. A failing pre-existing Rust test on the first Windows run is its own bug.
-- Fix (commit/ticket): none yet.
-
-## Fixed
+- Fix (commit/ticket): branch `ci/b-095-cargo-test`. The `windows` job of `.github/workflows/ci.yml` now exists on `main`, so the planned step was added as written: `Desktop shell Rust tests` runs `cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml` after `pnpm check`. Documented in `docs/TESTING.md` (Layers) and `docs/SETUP.md` (Desktop app (dev)). Checked locally on 2026-12-09 (macOS arm64, cargo 1.100.0): 45 passed. The first Windows CI run has not happened yet; a failure there is its own bug.
 
 ### B-179 — Lane opponent counted twice for 1v1 lane groups — FIXED
 

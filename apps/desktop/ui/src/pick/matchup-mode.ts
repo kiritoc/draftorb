@@ -23,6 +23,13 @@ export const EXPERIMENTAL_MATCHUP_CONFIG: MatchupConfig = Object.freeze({
 
 export type RankingView = 'general' | 'matchup' | 'both';
 
+/**
+ * View the pick screen opens on (D-157 update, 2026-12-09): the general
+ * ranking, because the default must show what is validated. The matchup and
+ * "both" views stay one click away; the choice is session-only.
+ */
+export const DEFAULT_RANKING_VIEW: RankingView = 'general';
+
 export interface MatchupMode {
   /** Config for the matchup ranking: the validated one, else the experimental one. */
   readonly config: MatchupConfig;

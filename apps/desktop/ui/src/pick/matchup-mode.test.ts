@@ -1,6 +1,21 @@
 import { describe, expect, it } from 'vitest';
 
-import { EXPERIMENTAL_MATCHUP_CONFIG, resolveMatchupMode, visibleRankings } from './matchup-mode';
+import {
+  DEFAULT_RANKING_VIEW,
+  EXPERIMENTAL_MATCHUP_CONFIG,
+  resolveMatchupMode,
+  visibleRankings,
+} from './matchup-mode';
+
+describe('DEFAULT_RANKING_VIEW (D-157 update, 2026-12-09)', () => {
+  it('opens on the general ranking only, so the default shows what is validated', () => {
+    expect(DEFAULT_RANKING_VIEW).toBe('general');
+    expect(visibleRankings(DEFAULT_RANKING_VIEW, false)).toEqual({
+      general: true,
+      matchup: false,
+    });
+  });
+});
 
 const validated = { enabled: true as const, shrinkK: 12 };
 

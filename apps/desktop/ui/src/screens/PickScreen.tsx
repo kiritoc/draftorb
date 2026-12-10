@@ -24,7 +24,12 @@ import { loadMatchupConfig, type MatchupConfig } from '../data/backtest-report';
 import { championName } from '../champion-name';
 import { championsForSlot } from '../pick/champion-availability';
 import { teamRoleViews } from '../pick/enemy-roles';
-import { resolveMatchupMode, visibleRankings, type RankingView } from '../pick/matchup-mode';
+import {
+  DEFAULT_RANKING_VIEW,
+  resolveMatchupMode,
+  visibleRankings,
+  type RankingView,
+} from '../pick/matchup-mode';
 import { buildSlotRoles } from '../pick/slot-roles';
 import {
   addBan,
@@ -164,7 +169,7 @@ export function PickScreen({
   // champion-baseline ranking (fail-safe).
   const [matchupConfig, setMatchupConfig] = useState<MatchupConfig | null>(null);
   // D-157: which rankings are shown; session-only, never persisted.
-  const [rankingView, setRankingView] = useState<RankingView>('both');
+  const [rankingView, setRankingView] = useState<RankingView>(DEFAULT_RANKING_VIEW);
   const matchupMode = resolveMatchupMode(matchupConfig, role);
   const visible = visibleRankings(rankingView, matchupMode.minimalRole);
   const [poolConfig, setPoolConfig] = useState<PoolConfig>(emptyPool());

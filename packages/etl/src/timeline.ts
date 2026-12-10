@@ -17,6 +17,7 @@ import type Database from 'better-sqlite3';
 import { openDb } from './db';
 import { resolveDbPath } from './config/paths';
 import { isPermanentMatchError, isTransientMatchError } from './matches-process';
+import { HASH_SALT, matchHash } from './match-hash';
 import { RiotAuthError, RiotClient, type Platform } from './riot';
 import { extractTimelineEvents, type TimelineParticipantRef } from './timeline-events';
 import {
@@ -97,7 +98,14 @@ function buildRefs(
   return refs;
 }
 
-/** Matches missing at least one extractor run, newest first. */
+/**
+ * Matches missing at least one extractor run, in fetch order (D-169 item 3):
+ * the most recent patch first, and inside a patch a stable hash of the match
+ * id. Newest-first would never drain a backlog that grows faster than the
+ * per-run limit, and would sample only the latest matches of each day; the
+ * hash order is a reproducible random sample of each patch. Matches whose
+ * patch label is unknown sort last.
+ */
 function pendingMatches(
   db: Database.Database,
   platform: Platform | undefined,
@@ -107,24 +115,37 @@ function pendingMatches(
   const names = extractors.map((e) => e.name);
   const placeholders = names.map(() => '?').join(',');
   const wherePlatform = platform === undefined ? '' : 'AND m.platform = ?';
-  // Bind order follows SQL text: extractor names, count, platform, limit.
+  // Bind order follows SQL text: extractor names, count, platform.
   const params: Array<string | number> = [...names, names.length];
   if (platform !== undefined) params.push(platform);
-  const limitSql = limit === undefined ? '' : 'LIMIT ?';
-  if (limit !== undefined) params.push(limit);
-
-  return db
+  const rows = db
     .prepare(
-      `SELECT m.match_id, m.platform, m.patch FROM matches m
+      `SELECT m.match_id, m.platform, m.patch, COALESCE(p.patch_index, -1) AS patch_index
+       FROM matches m
+       LEFT JOIN patches p ON p.version_label = m.patch
        WHERE (
          SELECT COUNT(DISTINCT extractor) FROM extractor_runs r
          WHERE r.match_id = m.match_id AND r.extractor IN (${placeholders})
        ) < ?
-       ${wherePlatform}
-       ORDER BY m.created_at DESC, m.match_id
-       ${limitSql}`,
+       ${wherePlatform}`,
     )
-    .all(...params) as MatchRow[];
+    .all(...params) as Array<MatchRow & { patch_index: number }>;
+  const keyed = rows.map((row) => ({
+    row,
+    hash: matchHash(HASH_SALT.timeline, row.match_id),
+  }));
+  keyed.sort(
+    (a, b) =>
+      b.row.patch_index - a.row.patch_index ||
+      a.hash - b.hash ||
+      (a.row.match_id < b.row.match_id ? -1 : a.row.match_id > b.row.match_id ? 1 : 0),
+  );
+  const ordered = limit === undefined ? keyed : keyed.slice(0, limit);
+  return ordered.map(({ row }) => ({
+    match_id: row.match_id,
+    platform: row.platform,
+    patch: row.patch,
+  }));
 }
 
 /**

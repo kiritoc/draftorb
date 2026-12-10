@@ -20,7 +20,7 @@ import type {
   RecommendData,
   Role,
 } from '@draftorb/shared';
-import { BASELINE_PRIOR_WINRATE } from './config.js';
+import { BASELINE_PRIOR_WINRATE, roleBaselineK0 } from './config.js';
 import type { RankWeightingConfig, RecommendConfig } from './config.js';
 import type { DataRow, LaneDelta } from './recommend-types.js';
 import type { ScoredCandidate } from './recommend-reasons.js';
@@ -99,6 +99,8 @@ export function recommend(
 ): DraftResult {
   const userBucket = rankToBucket(input.userRank);
   const myRole = input.userRole;
+  // D-168 item 1: the baseline prior strength depends on the drafted role.
+  const baselineK0 = roleBaselineK0(config, myRole);
   // D-133: with matchup layers off the score is exactly the baseline prior.
   const matchupOn = config.matchupEnabled;
   // Minimal roles (ADC/MID, D-097/BL-024) rank on champion-level statistics
@@ -174,7 +176,7 @@ export function recommend(
           enemyPairIdx,
           (c) => {
             const row = baselineIdx.get(c);
-            return row ? baselinePrior(row.winsE, row.gamesE, config.k0) : BASELINE_PRIOR_WINRATE;
+            return row ? baselinePrior(row.winsE, row.gamesE, baselineK0) : BASELINE_PRIOR_WINRATE;
           },
           config,
         )
@@ -202,14 +204,14 @@ export function recommend(
         championId: c,
         nEff: nE,
         ...(raw !== undefined && raw > 0 ? { rawGames: raw } : {}),
-        ...(gamesE > 0 ? { winRate: baselinePrior(winsE, gamesE, config.k0) } : {}),
+        ...(gamesE > 0 ? { winRate: baselinePrior(winsE, gamesE, baselineK0) } : {}),
       });
       continue;
     }
 
     // p0 = shrink(winsE, gamesE, k0, 0.5); baseline log-odds
-    const p0 = baselinePrior(winsE, gamesE, config.k0);
-    const x = baselineLogOdds(winsE, gamesE, config.k0, config.eps);
+    const p0 = baselinePrior(winsE, gamesE, baselineK0);
+    const x = baselineLogOdds(winsE, gamesE, baselineK0, config.eps);
 
     // Determine if this is an off-role pool champion
     const isOffRole =

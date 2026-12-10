@@ -14,6 +14,7 @@ import {
   type RecommendData,
 } from '@draftorb/shared';
 
+import { BASELINE_K0_BY_ROLE } from '../src/config.js';
 import {
   DEFAULT_PERSONALIZE_CONFIG,
   personalize,
@@ -110,8 +111,9 @@ describe('personalize: fallback levels and shrinkage', () => {
     expect(entry.profileWinRate).toBeCloseTo(1, 5);
     // D-080 golden: makeBaselines row [1,'DIAMOND',30,50,0.1,50] gives
     // nE = 50^2/0.1 = 25000, winsE = 30*25000/50 = 15000, gamesE = 25000,
-    // w0 = (15000 + 20*0.5)/(25000+20) = 15010/25020 ≈ 0.5997.
-    const w0 = 15010 / 25020;
+    // w0 = (15000 + k0/2)/(25000 + k0) with the SUPPORT prior of D-168 item 1.
+    const k0 = BASELINE_K0_BY_ROLE.SUPPORT;
+    const w0 = (15000 + k0 / 2) / (25000 + k0);
     expect(entry.baselineWinRate).toBeCloseTo(w0, 6);
     expect(entry.baselineBucket).toBe('DIAMOND');
     expect(entry.deltaVsBaselinePp).toBe(Math.round(100 * (1 - w0)));
@@ -309,8 +311,9 @@ describe('personalize: D-080 baseline badge', () => {
     const result = personalize([rec(1, 1, 0.55)], makeProfile(games), EMPTY_CONTEXT, data, NOW_MS);
     const entry = must(result.entries[0]);
     expect(entry.profileWinRate).toBeCloseTo(2 / 3, 5);
-    // Baseline [1,'DIAMOND',30,50,0.1,50]: w0 = 15010/25020.
-    const w0 = 15010 / 25020;
+    // Baseline [1,'DIAMOND',30,50,0.1,50]: w0 = (15000 + k0/2)/(25000 + k0).
+    const k0 = BASELINE_K0_BY_ROLE.SUPPORT;
+    const w0 = (15000 + k0 / 2) / (25000 + k0);
     expect(entry.baselineWinRate).toBeCloseTo(w0, 6);
     expect(entry.baselineBucket).toBe('DIAMOND');
     expect(entry.deltaVsBaselinePp).toBe(Math.round(100 * (2 / 3 - w0)));

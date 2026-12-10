@@ -162,18 +162,12 @@
         "rank": 1,
         "allReasons": true,
         "reasons": [
-          { "type": "synergy", "with": [10], "level": 0, "deltaPp": 0.01, "lowData": false },
-          { "type": "counter", "with": [200], "level": 3, "deltaPp": 29.96, "lowData": false },
-          { "type": "counter", "with": [201], "level": 0, "deltaPp": 0, "lowData": false },
-          { "type": "synergy", "with": [12], "level": 0, "deltaPp": -0.92, "lowData": false },
-          { "type": "lane", "with": [200, 201], "level": 0, "deltaPp": 0.96, "lowData": false },
-          {
-            "type": "lane",
-            "with": [10, 200, 201],
-            "level": 0,
-            "deltaPp": 0,
-            "lowData": false
-          }
+          { "type": "synergy", "with": [10], "level": 0, "deltaPp": 0.27, "lowData": false },
+          { "type": "counter", "with": [200], "level": 3, "deltaPp": 30.05, "lowData": false },
+          { "type": "counter", "with": [201], "level": 0, "deltaPp": 0.09, "lowData": false },
+          { "type": "synergy", "with": [12], "level": 0, "deltaPp": -0.84, "lowData": false },
+          { "type": "lane", "with": [200, 201], "level": 0, "deltaPp": 0.7, "lowData": false },
+          { "type": "lane", "with": [10, 200, 201], "level": 0, "deltaPp": 0, "lowData": false }
         ]
       },
       {
@@ -184,13 +178,7 @@
           { "type": "synergy", "with": [10], "level": 0, "deltaPp": 0, "lowData": false },
           { "type": "counter", "with": [200], "level": 3, "deltaPp": 9.98, "lowData": false },
           { "type": "lane", "with": [200, 201], "level": 0, "deltaPp": 0.02, "lowData": false },
-          {
-            "type": "lane",
-            "with": [10, 200, 201],
-            "level": 0,
-            "deltaPp": 0,
-            "lowData": false
-          },
+          { "type": "lane", "with": [10, 200, 201], "level": 0, "deltaPp": 0, "lowData": false },
           { "type": "comp", "level": 1, "deltaPp": 4.69, "lowData": false }
         ]
       },
@@ -199,16 +187,16 @@
         "rank": 3,
         "allReasons": true,
         "reasons": [
-          { "type": "synergy", "with": [10], "level": 3, "deltaPp": 19.98, "lowData": false },
-          { "type": "counter", "with": [200], "level": -3, "deltaPp": -27.65, "lowData": false },
-          { "type": "counter", "with": [201], "level": -3, "deltaPp": -27.38, "lowData": false },
-          { "type": "synergy", "with": [12], "level": 3, "deltaPp": 7.65, "lowData": false },
-          { "type": "counter", "with": [203], "level": -3, "deltaPp": -7.99, "lowData": false },
-          { "type": "synergy", "with": [13], "level": 1, "deltaPp": 2.1, "lowData": false },
-          { "type": "synergy", "with": [11], "level": -1, "deltaPp": -2.02, "lowData": false },
-          { "type": "counter", "with": [204], "level": 0, "deltaPp": 0, "lowData": false },
-          { "type": "counter", "with": [202], "level": 1, "deltaPp": 1.23, "lowData": false },
-          { "type": "lane", "with": [200, 201], "level": 2, "deltaPp": 4.09, "lowData": false },
+          { "type": "synergy", "with": [10], "level": 3, "deltaPp": 20.51, "lowData": false },
+          { "type": "counter", "with": [200], "level": -3, "deltaPp": -27.07, "lowData": false },
+          { "type": "counter", "with": [201], "level": -3, "deltaPp": -26.88, "lowData": false },
+          { "type": "synergy", "with": [12], "level": 3, "deltaPp": 8.1, "lowData": false },
+          { "type": "counter", "with": [203], "level": -3, "deltaPp": -7.87, "lowData": false },
+          { "type": "synergy", "with": [13], "level": 1, "deltaPp": 2.32, "lowData": false },
+          { "type": "synergy", "with": [11], "level": -1, "deltaPp": -1.95, "lowData": false },
+          { "type": "counter", "with": [204], "level": 0, "deltaPp": 0.12, "lowData": false },
+          { "type": "counter", "with": [202], "level": 1, "deltaPp": 1.32, "lowData": false },
+          { "type": "lane", "with": [200, 201], "level": 1, "deltaPp": 1.93, "lowData": false },
           {
             "type": "lane",
             "with": [10, 200, 201],

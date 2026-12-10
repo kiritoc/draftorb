@@ -60,6 +60,21 @@ export const rankWeightingConfigSchema = z
     minGames: z.number().nonnegative(),
     highLevelMinGames: z.number().nonnegative(),
     k0: z.number().nonnegative(),
+    /**
+     * Baseline prior strength per drafted role (D-168 item 1). Overrides `k0`
+     * for the roles it lists; a missing role falls back to `k0`. Use
+     * `roleBaselineK0` to read it.
+     */
+    k0ByRole: z
+      .object({
+        TOP: z.number().nonnegative(),
+        JUNGLE: z.number().nonnegative(),
+        MID: z.number().nonnegative(),
+        ADC: z.number().nonnegative(),
+        SUPPORT: z.number().nonnegative(),
+      })
+      .partial()
+      .optional(),
     k: z.number().nonnegative(),
     kLane: z.number().nonnegative(),
     s: z.number().nonnegative(),
@@ -128,6 +143,31 @@ export const rankWeightingConfigSchema = z
 
 export type RankWeightingConfig = z.infer<typeof rankWeightingConfigSchema>;
 
+/**
+ * Baseline prior strength per role (D-168 item 1, D-161 item 10). Champion
+ * win rates differ by only 1-2 points between champions, so a champion's
+ * observed rate is mostly sampling noise and has to be shrunk hard toward 0.5.
+ * Values come from `pnpm etl backtest persistence` on 157,810 matches
+ * (2026-12-10, sealed holdout excluded): the k0 that best predicts a
+ * champion's next-patch win rate, whose regression slope is close to one
+ * (0.85-1.06) where the former k0 of 20 gave 0.17-0.46. An independent
+ * moment estimate on the 16.23 export gave 700 (SUPPORT), 1900 (TOP),
+ * 1000 (JUNGLE), 800 (MID) and 1300 (ADC). Re-run the persistence test after
+ * large data changes; a role missing here uses `k0`.
+ */
+export const BASELINE_K0_BY_ROLE: Readonly<Record<Role, number>> = Object.freeze({
+  TOP: 2000,
+  JUNGLE: 2000,
+  MID: 700,
+  ADC: 1000,
+  SUPPORT: 700,
+});
+
+/** Prior strength of the baseline win rate for `role`: `k0ByRole[role]`, else `k0`. */
+export function roleBaselineK0(config: RankWeightingConfig, role: Role): number {
+  return config.k0ByRole?.[role] ?? config.k0;
+}
+
 export const DEFAULT_CONFIG: RankWeightingConfig = rankWeightingConfigSchema.parse({
   tau: 1.25,
   decay: 0.85,
@@ -136,6 +176,7 @@ export const DEFAULT_CONFIG: RankWeightingConfig = rankWeightingConfigSchema.par
   minGames: 25,
   highLevelMinGames: 100,
   k0: 20,
+  k0ByRole: BASELINE_K0_BY_ROLE,
   k: 40,
   kLane: 40,
   s: 1.0,

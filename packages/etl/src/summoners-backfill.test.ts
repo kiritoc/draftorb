@@ -18,6 +18,7 @@ function seedMatch(db: ReturnType<typeof openDb>, match: RiotMatchDto, createdAt
     created_at: createdAt,
     avg_rank_score: 0,
     rank_known_count: 0,
+    collection_source: null,
   };
   const stmts = prepareMatchPersist(db);
   db.transaction(() => {

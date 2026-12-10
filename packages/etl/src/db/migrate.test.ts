@@ -263,6 +263,7 @@ describe('migration runner', () => {
       '021_item_build_players',
       '022_summoners_starters',
       '023_profile_starter_bundles',
+      '024_matches_collection_source',
     ]);
     expect(migrate(db)).toEqual([]);
 
@@ -341,7 +342,7 @@ describe('migration runner', () => {
       ) VALUES (1, 'TOP', NULL, 10, 5, 'DIAMOND', 1, 1, 1)`,
     ).run();
     expect(db.prepare('SELECT COUNT(*) AS count FROM _migrations').get()).toMatchObject({
-      count: 23,
+      count: 24,
     });
     db.close();
   });
@@ -374,6 +375,7 @@ describe('migration runner', () => {
       '021_item_build_players',
       '022_summoners_starters',
       '023_profile_starter_bundles',
+      '024_matches_collection_source',
     ]);
 
     const columns = db.prepare('PRAGMA table_info(patches)').all() as { name: string }[];
@@ -465,6 +467,7 @@ describe('migration runner', () => {
       '021_item_build_players',
       '022_summoners_starters',
       '023_profile_starter_bundles',
+      '024_matches_collection_source',
     ]);
     expect(migrate(db)).toEqual([]);
 

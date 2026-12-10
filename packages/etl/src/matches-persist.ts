@@ -41,9 +41,9 @@ export function prepareMatchPersist(db: Database.Database): MatchPersistStatemen
     insertMatch: db.prepare(
       `INSERT OR IGNORE INTO matches
        (match_id, platform, patch, queue_id, duration, created_at, avg_rank_score,
-        rank_known_count, fetched_timeline, enriched)
+        rank_known_count, fetched_timeline, enriched, collection_source)
       VALUES (@match_id, @platform, @patch, @queue_id, @duration, @created_at, @avg_rank_score,
-         @rank_known_count, 0, 0)`,
+         @rank_known_count, 0, 0, @collection_source)`,
     ),
     updateMatchRanks: db.prepare(
       `UPDATE matches SET
@@ -109,6 +109,14 @@ export function isCompleteStoredMatch(participantCount: number | undefined): boo
   return participantCount !== undefined && participantCount >= MATCH_PARTICIPANT_COUNT;
 }
 
+/**
+ * How collection reached a stored match (D-169 item 1): `seed` through the
+ * default rank-ordered selection, `pool` through a player already seen on a
+ * configured pool champion x role pair. Rows stored before migration 024 are
+ * NULL (unknown).
+ */
+export type CollectionSource = 'seed' | 'pool';
+
 export interface StoredMatchRow {
   match_id: string;
   platform: string;
@@ -118,6 +126,8 @@ export interface StoredMatchRow {
   created_at: number;
   avg_rank_score: number;
   rank_known_count: number;
+  /** Written once at insert; a duplicate or a repair never changes it. */
+  collection_source: CollectionSource | null;
 }
 
 /**

@@ -1984,7 +1984,7 @@ Open point (PROPOSED, gap no decision covers; assumption used): after "Confirm d
   3. **Timeline sampling**: select pending timelines by a hash of the match id instead of newest first, and raise the share toward the D-160 cap of 25% of the call budget.
   4. **Sealed holdout membership** (D-161 item 2): a deterministic hash rule on the match id, applied to matches created after the adoption date of this decision. Nothing is stored for it; the rule is fixed in code and tested.
   5. **Calls per stored match** are measured and logged per run (D-160 item 2), together with the calls used against the budget, the number of tracked players, and why each run stopped (all players visited, time budget or call budget reached). This decides whether volume is limited by the schedule or by the tracked-player set (D-160 update of 2026-12-10).
-- Status: ACCEPTED (owner, 2026-12-09). Not implemented yet.
+- Status: ACCEPTED (owner, 2026-12-09). Item 1 implemented on branch `feat/d169-collection-source` (migration 024, `matches.collection_source`: `pool` when the player that first stored the match was already seen on a pool champion x role pair, else `seed`; earlier rows stay NULL, the first source wins). Items 2-5 not implemented yet.
 
 ### D-170 — Draft model experiments judged by the harness — PROPOSED
 

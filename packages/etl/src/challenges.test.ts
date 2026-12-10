@@ -49,6 +49,7 @@ function seedMatch(db: ReturnType<typeof openDb>, matchId: string): void {
     created_at: 1_760_000_000,
     avg_rank_score: 0,
     rank_known_count: 0,
+    collection_source: null,
   };
   const participants: ParticipantRow[] = Array.from({ length: 10 }, (_, index) => ({
     match_id: matchId,

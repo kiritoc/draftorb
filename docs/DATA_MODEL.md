@@ -12,7 +12,8 @@ CREATE TABLE matches (
   match_id TEXT PRIMARY KEY, platform TEXT, patch TEXT, queue_id INTEGER,
   duration INTEGER, created_at INTEGER, avg_rank_score REAL,
   rank_known_count INTEGER NOT NULL DEFAULT 0, -- known participant ranks including the seed; ingested matches are >= 1
-  fetched_timeline INTEGER DEFAULT 0
+  fetched_timeline INTEGER DEFAULT 0,
+  collection_source TEXT CHECK (collection_source IS NULL OR collection_source IN ('seed', 'pool'))  -- how collection reached the match (D-169, migration 024): 'seed' = rank-ordered selection, 'pool' = through a player seen on a pool champion x role pair; NULL = stored before the column existed. First source wins; never exported
 );
 CREATE TABLE participants (
   match_id TEXT NOT NULL REFERENCES matches(match_id) ON DELETE CASCADE,

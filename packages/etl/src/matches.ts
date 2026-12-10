@@ -310,7 +310,11 @@ export async function ingestMatches(
         minDuration,
         sincePatchIndex,
         resolvePatchIndex: patchResolver.resolve,
-        player: { puuid: player.puuid, rank_score: player.rank_score },
+        player: {
+          puuid: player.puuid,
+          rank_score: player.rank_score,
+          source: player.poolMatch ? 'pool' : 'seed',
+        },
         loadRanks,
         base,
         onProgress: log,

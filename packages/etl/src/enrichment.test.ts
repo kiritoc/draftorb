@@ -103,6 +103,7 @@ function setupDb(
     created_at: 1_760_000_000_000,
     avg_rank_score: seedRankScore,
     rank_known_count: 1,
+    collection_source: null,
   };
   stmts.insertMatch.run(matchRow);
 
@@ -451,6 +452,7 @@ describe('enrichParticipants — champion games and mastery', () => {
       created_at: 1_760_000_000_000,
       avg_rank_score: SEED_RANK_SCORE,
       rank_known_count: 1,
+      collection_source: null,
     };
     stmts.insertMatch.run(matchRow2);
     for (const p of participants2) {
@@ -562,6 +564,7 @@ describe('enrichParticipants — champion games and mastery', () => {
       created_at: 1_760_000_000_000,
       avg_rank_score: SEED_RANK_SCORE,
       rank_known_count: 1,
+      collection_source: null,
     };
     stmts.insertMatch.run(matchRow2);
     for (const p of participants2) {

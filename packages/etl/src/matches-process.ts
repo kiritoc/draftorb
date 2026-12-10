@@ -19,6 +19,7 @@ import {
   isCompleteStoredMatch,
   storedParticipantCount,
   persistAcceptedMatch,
+  type CollectionSource,
   type MatchPersistStatements,
 } from './matches-persist';
 import {
@@ -43,7 +44,7 @@ export interface MatchProcessContext {
   sincePatchIndex?: number;
   /** `version_label -> patch_index` via the `patches` table (refreshes on miss). */
   resolvePatchIndex: (versionLabel: string) => Promise<number | undefined>;
-  player: { puuid: string; rank_score: number };
+  player: { puuid: string; rank_score: number; source: CollectionSource };
   loadRanks: (puuids: readonly string[]) => Map<string, number>;
   base: { stored: number; duplicates: number; filtered: number; invalid: number };
   onProgress?: (message: string) => void;
@@ -191,6 +192,7 @@ export async function processMatch(
           created_at: match.info.gameCreation,
           avg_rank_score: rank.avg,
           rank_known_count: rank.known,
+          collection_source: ctx.player.source,
         };
         outcome = persistAcceptedMatch(ctx.db, ctx.stmts, {
           match: matchRow,

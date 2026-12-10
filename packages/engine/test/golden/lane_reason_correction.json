@@ -46,8 +46,8 @@
         "allReasons": true,
         "reasons": [
           { "type": "synergy", "with": [10], "level": 0, "deltaPp": 0.27, "lowData": false },
-          { "type": "lane", "with": [200, 201], "level": 0, "deltaPp": 0, "lowData": false },
-          { "type": "lane", "with": [10, 200, 201], "level": 3, "deltaPp": 35.94, "lowData": false }
+          { "type": "lane", "with": [200, 201], "level": 0, "deltaPp": 0.01, "lowData": false },
+          { "type": "lane", "with": [10, 200, 201], "level": 3, "deltaPp": 35.77, "lowData": false }
         ]
       },
       {
@@ -55,13 +55,13 @@
         "rank": 2,
         "allReasons": true,
         "reasons": [
-          { "type": "synergy", "with": [10], "level": 3, "deltaPp": 36.21, "lowData": false },
-          { "type": "lane", "with": [200, 201], "level": -3, "deltaPp": -35.88, "lowData": false },
+          { "type": "synergy", "with": [10], "level": 3, "deltaPp": 35.37, "lowData": false },
+          { "type": "lane", "with": [200, 201], "level": -3, "deltaPp": -34.87, "lowData": false },
           {
             "type": "lane",
             "with": [10, 200, 201],
             "level": -3,
-            "deltaPp": -49.98,
+            "deltaPp": -49.9,
             "lowData": false
           }
         ]

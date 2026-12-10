@@ -28,7 +28,7 @@ Severity: S1 blocker, S2 major, S3 minor, S4 cosmetic. Status: OPEN, INVESTIGATI
 | B-160 | S4  | engine         | Engine tie-breaks used `localeCompare` with the host collation, and lint covered neither locale-sensitive APIs in the engine nor Date/Math.random in `packages/shared`                                                                                                 | FIXED  | review batch/2026-11-30    | TS-54                       |
 | B-159 | S4  | engine         | A `PersonalizeConfig` without `blendMode` silently used the legacy rankNorm blend although D-089 makes logit the default                                                                                                                                               | FIXED  | review batch/2026-11-30    | TS-53                       |
 | B-158 | S4  | engine         | A reason's level used the raw `deltaPp` while the displayed delta and the counteredBy warning used the rounded one, so they disagreed at a threshold                                                                                                                   | FIXED  | review batch/2026-11-30    | TS-52                       |
-| B-157 | S4  | desktop        | The BL-002 `report_metrics` spike command ships in production builds and every launch writes `%TEMP%/draftorb-spike-metrics.json`                                                                                                                                      | OPEN   | review batch/2026-11-30    | F-11                        |
+| B-157 | S4  | desktop        | The BL-002 `report_metrics` spike command ships in production builds and every launch writes `%TEMP%/draftorb-spike-metrics.json`                                                                                                                                      | FIXED  | review batch/2026-11-30    | fix/b-157-spike-metrics     |
 | B-156 | S4  | desktop        | The `profile_file.rs` and `repo_pool.rs` Rust tests left their temp directories behind                                                                                                                                                                                 | FIXED  | review batch/2026-11-30    | F-10                        |
 | B-155 | S4  | desktop        | A malformed LCU gameflow-phase body was reported as a healthy idle phase `""` instead of unavailable                                                                                                                                                                   | FIXED  | review batch/2026-11-30    | F-08                        |
 | B-154 | S4  | desktop        | Pick-screen orchestration (data loaders, engine call, draft transitions) lived inside `PickScreen.tsx` and was duplicated in `SetupScreen.tsx` and `DraftSlot.tsx`, so no test could reach it (refactor R4)                                                            | FIXED  | review batch/2026-11-30    | R4                          |
@@ -145,15 +145,6 @@ Review notes that predate the bug log live in [Review history](#review-history) 
 
 ## Open (details)
 
-### B-157 — report_metrics spike command ships in production builds — OPEN
-
-- Severity / Area: S4 / desktop (`src-tauri/src/main.rs` `report_metrics`; `ui/src/metrics.ts`, `ui/src/main.tsx` call it on every launch; `apps/desktop/scripts/bench.ts` reads the file)
-- Steps to reproduce: launch the installed app; `%TEMP%/draftorb-spike-metrics.json` is (re)written with a frontend-supplied string.
-- Expected / Actual: expected spike-only instrumentation to stay out of the shipped program; actual it runs on every launch.
-- Environment: code reading (Rust review F-11).
-- Suspected cause: the command exists for the BL-002 benchmark, which measures the release binary, so it cannot simply be limited to debug builds.
-- Fix (commit/ticket): none in this batch, by the finding's own recommendation (record only). Any fix changes the benchmark workflow and needs an owner decision (for example an opt-in environment variable read by both the command and `bench.ts`).
-
 ### B-125 — Live Client Data reader uses plain HTTP; Riot documents HTTPS — OPEN
 
 - Severity / Area: S3 / desktop (`apps/desktop/src-tauri/src/live_client.rs` `DEFAULT_BASE_URL`, `http_client`; D-147 item 1; SPECS §9 item 2; review finding F-12)
@@ -175,6 +166,15 @@ Review notes that predate the bug log live in [Review history](#review-history) 
 - Fix (commit/ticket): none yet.
 
 ## Fixed
+
+### B-157 — report_metrics spike command ships in production builds — FIXED
+
+- Severity / Area: S4 / desktop (`src-tauri/src/main.rs` `report_metrics`; `ui/src/metrics.ts`, `ui/src/main.tsx` call it on every launch; `apps/desktop/scripts/bench.ts` reads the file)
+- Steps to reproduce: launch the installed app; `%TEMP%/draftorb-spike-metrics.json` is (re)written with a frontend-supplied string.
+- Expected / Actual: expected spike-only instrumentation to stay out of the shipped program; actual it runs on every launch.
+- Environment: code reading (Rust review F-11).
+- Suspected cause: the command exists for the BL-002 benchmark, which measures the release binary, so it cannot simply be limited to debug builds.
+- Fix (commit/ticket): branch `fix/b-157-spike-metrics`, owner decision D-171. `report_metrics` now writes the file only when the process env carries a non-empty `DRAFTORB_SPIKE_METRICS`; `bench.ts` sets it on the spawned exe, so the benchmark workflow is unchanged. The frontend still invokes the command on every launch — a no-op without the env var — because the WebView cannot read process env vars. The write decision lives in `spike_metrics_path`, covered by two `cargo test` unit tests; `cargo test` is 47/47 locally (macOS arm64, rustc 1.100.0). Not run: a packaged Windows build.
 
 ### B-095 — No CI job runs the Rust unit tests of the desktop shell — FIXED
 

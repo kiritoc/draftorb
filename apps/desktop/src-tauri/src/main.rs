@@ -7,6 +7,8 @@ mod live_client;
 mod profile_file;
 mod repo_pool;
 
+use std::ffi::OsStr;
+use std::path::PathBuf;
 use std::sync::OnceLock;
 use tauri::Manager;
 use std::time::Instant;
@@ -91,12 +93,31 @@ fn write_repo_pool(repo_folder: String, json: String) -> Result<(), String> {
     repo_pool::write(&repo_folder, &json)
 }
 
+/// Opt-in env var that enables the BL-002 spike metrics sink (B-157).
+/// `scripts/bench.ts` sets it when it launches the binary; a normal launch
+/// leaves it unset and `report_metrics` is a no-op.
+const SPIKE_METRICS_ENV: &str = "DRAFTORB_SPIKE_METRICS";
+
+/// Path of the spike metrics file when the opt-in env var carries a
+/// non-empty value, `None` otherwise.
+fn spike_metrics_path(env_value: Option<&OsStr>) -> Option<PathBuf> {
+    match env_value {
+        Some(v) if !v.is_empty() => {
+            Some(std::env::temp_dir().join("draftorb-spike-metrics.json"))
+        }
+        _ => None,
+    }
+}
+
 /// Receives the frontend metrics JSON and writes it to a temp file so an
 /// external benchmark script can measure wall-clock cold start and read the
-/// engine latency numbers without any IPC back-channel.
+/// engine latency numbers without any IPC back-channel. No-op unless the
+/// process was started with `DRAFTORB_SPIKE_METRICS` set (B-157).
 #[tauri::command]
 fn report_metrics(payload: String) {
-    let path = std::env::temp_dir().join("draftorb-spike-metrics.json");
+    let Some(path) = spike_metrics_path(std::env::var_os(SPIKE_METRICS_ENV).as_deref()) else {
+        return;
+    };
     let _ = std::fs::write(path, payload);
 }
 
@@ -122,4 +143,24 @@ fn main() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running DraftOrb");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn spike_metrics_path_is_none_without_opt_in() {
+        assert_eq!(spike_metrics_path(None), None);
+        assert_eq!(spike_metrics_path(Some(OsStr::new(""))), None);
+    }
+
+    #[test]
+    fn spike_metrics_path_points_at_temp_file_with_opt_in() {
+        let path = spike_metrics_path(Some(OsStr::new("1"))).expect("env var set");
+        assert_eq!(
+            path,
+            std::env::temp_dir().join("draftorb-spike-metrics.json")
+        );
+    }
 }

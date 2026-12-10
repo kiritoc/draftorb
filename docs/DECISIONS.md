@@ -2026,3 +2026,9 @@ Open point (PROPOSED, gap no decision covers; assumption used): after "Confirm d
   - Archetypes miss very specific mechanics; champion-pair estimates exist only once their data suffices.
 - Order: experiments 1 and 2, then 3, then 5, then 4 and 6.
 - Status: PROPOSED. Each experiment needs the owner's acceptance before it is built.
+
+### D-171 — Spike metrics sink is opt-in via `DRAFTORB_SPIKE_METRICS` — ACCEPTED (owner, 2026-12-10)
+
+- Context: B-157 — the BL-002 `report_metrics` Tauri command shipped in production builds and every launch wrote `%TEMP%/draftorb-spike-metrics.json` from a frontend-supplied string. The sink cannot be limited to debug builds because `apps/desktop/scripts/bench.ts` measures the release binary.
+- Decision: `report_metrics` writes the file only when the process environment carries a non-empty `DRAFTORB_SPIKE_METRICS`; `bench.ts` sets it on the spawned exe. The frontend keeps invoking the command unconditionally — a no-op without the env var — because the WebView cannot read process env vars. `process_uptime_ms` is unchanged (it only returns a number and feeds the same benchmark).
+- Status: ACCEPTED (owner, 2026-12-10, in chat). Fixes B-157.

@@ -4,8 +4,9 @@
  *
  * Usage: pnpm --filter @draftorb/desktop bench [-- --runs 5] [--exe <path>]
  *
- * For each run it launches the built Tauri exe, waits for the frontend to
- * write %TEMP%/draftorb-spike-metrics.json (written right after first
+ * For each run it launches the built Tauri exe with DRAFTORB_SPIKE_METRICS=1
+ * (the opt-in that enables the metrics sink, B-157), waits for the frontend
+ * to write %TEMP%/draftorb-spike-metrics.json (written right after first
  * render), measures wall-clock cold start from spawn to that write, then
  * samples idle memory of draftorb.exe plus its WebView2 child processes.
  */
@@ -123,7 +124,11 @@ for (let i = 0; i < RUNS; i++) {
   await sleep(300);
 
   const t0 = performance.now();
-  const child = spawn(EXE, [], { stdio: 'ignore', windowsHide: false });
+  const child = spawn(EXE, [], {
+    stdio: 'ignore',
+    windowsHide: false,
+    env: { ...process.env, DRAFTORB_SPIKE_METRICS: '1' },
+  });
   const metrics = await waitForMetrics(20000);
   const externalColdStartMs = metrics ? performance.now() - t0 : null;
 

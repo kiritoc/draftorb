@@ -67,7 +67,7 @@ Live handoff log for DraftOrb. Newest entries first. Historical session logs liv
   6. `ci/b-095-cargo-test`: `cargo test` step in the `windows` CI job.
 
   `cargo test` 45 passed locally. Not checked: a running Tauri window, any CI run.
-  - Not done in step 0: B-157 needs an owner decision (proposed: an opt-in environment variable read by both `report_metrics` and `apps/desktop/scripts/bench.ts`).
+  - Step 0 follow-up: B-157 fixed on branch `fix/b-157-spike-metrics` (owner decision D-171: opt-in `DRAFTORB_SPIKE_METRICS` env var gates `report_metrics`; `bench.ts` sets it on the spawned exe).
 
 - D-169 data plumbing (2026-12-10), local stacked branches on top of `docs/measured-volume-and-spread`, not pushed. Each branch starts from the previous one and is one commit:
   1. `feat/d169-collection-source`: migration 024 `matches.collection_source` ('seed', 'pool', NULL = unknown), written at ingestion.
@@ -80,7 +80,7 @@ Live handoff log for DraftOrb. Newest entries first. Historical session logs liv
 
 - Per-role baseline prior (2026-12-10, branch `feat/per-role-baseline-k0`, D-168 item 1): the owner's persistence run rejects `k0` = 20 for every role and gives 2000 (TOP, JUNGLE), 700 (MID, SUPPORT), 1000 (ADC). They are constants in `BASELINE_K0_BY_ROLE` (engine config), used by the score, the setup statistic, personalization and the record badge. Effect on the app: win probabilities sit closer to 50% and thin high win rates no longer top the list. Two golden fixtures and a few tests pinned the old prior and were updated; one reason level changed (lane, L2 to L1 in `full_draft_support`). The JUNGLE value was checked on the full MSE curve (flat between 1500 and 3000, 1000 costs +1.1%): it stays at 2000. Follow-ups: the matchup priors `k` and `kLane` are still 40 and have no persistence-style evidence yet.
 - Persistence test (2026-12-10): `pnpm etl backtest persistence` is implemented (branch `feat/persistence-test`, D-161 item 10, merged in #250). It was only run on simulated data by the implementer; the owner ran it on the real database and the per-role `k0` above comes from that run. Next for me, once that output exists: the per-role `k0` (D-168 item 1): ETL export of the chosen values, engine support for a per-role prior, app loading, all behind the D-161 activation rule.
-- Blockers / next step: D-169 is merged. B-157 still needs an owner decision (an opt-in environment variable read by both `report_metrics` and `apps/desktop/scripts/bench.ts`). Owner: read the `Run report:` lines of the first scheduled runs to settle D-160 items 2 and 4 and the timeline limit, and confirm the sealed holdout adoption date (2026-12-11). Each D-170 experiment needs its own acceptance. Owner actions still open from earlier handoffs: real champ-select captures (D-158 item 4), the Live Client probe (D-140, D-150).
+- Blockers / next step: D-169 is merged. Owner: read the `Run report:` lines of the first scheduled runs to settle D-160 items 2 and 4 and the timeline limit, and confirm the sealed holdout adoption date (2026-12-11). Each D-170 experiment needs its own acceptance. Owner actions still open from earlier handoffs: real champ-select captures (D-158 item 4), the Live Client probe (D-140, D-150).
 - Pitfalls: the owner forbade `gh` for this session. One read-only `gh run list` / `gh pr list` ran before that instruction; nothing here relies on its output. Issue status, CI and ETL run results were not checked.
 
 ### Previous handoff (BL-066 pick layout)

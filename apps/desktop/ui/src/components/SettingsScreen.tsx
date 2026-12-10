@@ -117,6 +117,11 @@ export function SettingsScreen({
           <p className="text-base text-slate-600 dark:text-slate-300">{profileStatus}</p>
         </div>
       )}
+      <div className="space-y-1">
+        <h3 className="text-lg">{strings.aboutTitle}</h3>
+        <p className="text-base text-slate-600 dark:text-slate-300">{strings.aboutDescription}</p>
+        <p className="text-base text-slate-600 dark:text-slate-300">{strings.aboutDataSources}</p>
+      </div>
     </section>
   );
 }

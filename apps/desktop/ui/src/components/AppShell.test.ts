@@ -85,6 +85,20 @@ describe('AppShell', () => {
     expect(settings).toContain('Settings were reset');
   });
 
+  it('shows the Riot non-endorsement notice on every screen (D-165)', () => {
+    expect(strings.legalNotice).toContain('DraftOrb is not endorsed by Riot Games');
+    for (const screen of ['pick', 'setup', 'settings'] as const) {
+      expect(render({ screen })).toContain(strings.legalNotice);
+    }
+  });
+
+  it('has an About section with the data sources on the settings screen (D-165)', () => {
+    const settings = render({ screen: 'settings' });
+    expect(settings).toContain(`>${strings.aboutTitle}<`);
+    expect(settings).toContain(strings.aboutDescription);
+    expect(settings).toContain(strings.aboutDataSources);
+  });
+
   it('renders the LCU auto-fill toggle on the settings screen (BL-041b)', () => {
     const settings = render({
       screen: 'settings',

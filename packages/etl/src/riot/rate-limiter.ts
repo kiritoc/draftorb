@@ -83,6 +83,12 @@ export class RiotRateLimiter {
   getRequestsMade(): number {
     return this.requestsMade;
   }
+  /** Request attempts per method key, 'other' when none (D-169 item 5). */
+  private requestsByMethod = new Map<string, number>();
+  /** Snapshot of request attempts per method key since construction. */
+  getRequestsByMethod(): ReadonlyMap<string, number> {
+    return new Map(this.requestsByMethod);
+  }
 
   /**
    * Returns active method limit windows for a given method key.
@@ -105,6 +111,8 @@ export class RiotRateLimiter {
 
     await previousTurn;
     this.requestsMade += 1;
+    const countKey = methodKey ?? 'other';
+    this.requestsByMethod.set(countKey, (this.requestsByMethod.get(countKey) ?? 0) + 1);
     try {
       await this.waitForSlot(methodKey);
     } finally {

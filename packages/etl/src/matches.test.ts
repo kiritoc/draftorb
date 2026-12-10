@@ -646,7 +646,10 @@ describe('match ingestion', () => {
     seedUnenrichedMatch(db, 'EUW1_A');
     seedUnenrichedMatch(db, 'EUW1_B');
     const client = Object.assign(mockClient({}, {}), {
-      getRateLimiter: () => ({ getRequestsMade: () => 1 }),
+      getRateLimiter: () => ({
+        getRequestsMade: () => 1,
+        getRequestsByMethod: () => new Map<string, number>(),
+      }),
     });
 
     await ingestMatches({ platform: PLATFORM, db, client, callBudget: 1 });

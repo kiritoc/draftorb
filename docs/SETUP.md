@@ -165,6 +165,7 @@ pnpm etl rekey [platform]      # rewrite stored PUUIDs to the current API key (a
 pnpm etl profile-sync [id] [--publish]  # sync configured profiles -> SQLite -> data/public/profiles/ (T-091, D-068; --publish also packs exports into public-exports.tar.gz)
 pnpm etl backfill-profile-starters [id] [--limit=N] [--call-budget=N]  # fill starter_bundle_json for profile_games rows left NULL by pre-migration-023 syncs (BL-060; resumable, rerun after profile-sync/export)
 pnpm etl backtest draft [--out=<path>]  # offline validation of recommendations vs recorded outcomes (T-027)
+pnpm etl backtest persistence [--out=<path>] [--roles=<...>] [--grid=<k0,...>]  # does a champion's estimate on earlier patches predict its next-patch win rate? slope and best k0 per role (D-161 item 10); read-only, sealed holdout matches left out
 pnpm etl pull                # download newest state-* release exports into data/public (T-108, D-079)
 ```
 

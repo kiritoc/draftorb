@@ -40,8 +40,9 @@ Live handoff log for DraftOrb. Newest entries first. Historical session logs liv
     - D-166: no v3 work before the D-168 core is active.
   - New bugs from code review: B-178 (reasons hidden below 800 px at the 760 px default window) and B-179 (lane opponent counted twice in the Matchup ranking shown by default). B-092 closed: `fable-instructions/` is in no commit of this repository.
 - Facts to re-check before the data and model work:
-  - Volume: the model-review figures (24k matches, 48,650 SUPPORT games, median pair n_eff 2.3) date from 2026-11-12. B-176 reports more than 79k matches, so the D-133 "×3" revisit point is probably reached. Re-run `pnpm etl backtest draft --roles=SUPPORT,TOP,JUNGLE` first.
-  - Priors are weak. `k0` = 20 implies a prior SD of about 11 points between champion win rates, and `k` = 40 about 8 points per matchup. The baseline-only holdout log-loss (0.6946) was slightly worse than a constant 0.5 (ln 2 ≈ 0.6931). The `tune-priors` grid (k0 10-40, k 20-160) is too narrow.
+  - Volume (measured 2026-12-10, see D-160 update): 157,810 matches stored on 2026-12-09, about 5,500 a day at steady state (about 75,000-85,000 per saturated patch); about 90% of the recent growth was catch-up on patch 16.23. Ingestion is incremental over 4,624 tracked players, so volume follows the tracked-player set, not the schedule. Calls per match and run stop reasons are still unmeasured (D-169 item 5). The model-review figures (24k matches, median pair n_eff 2.3) date from 2026-11-12.
+  - Backtest of 2026-12-10 (owner's local `main`): holdout 16.24 has 1,044 matches (floor: 5,000 per role); engine 0.6942 against baseline 0.6925 and constant 0.6931, interval includes 0; calibration slope about 0.35 (D-161 update).
+  - Priors are far too weak. The measured spread of champion win rates is 1.1-1.9 points, so `k0` should be about 700-1,900 per role, not 20; with `k0` = 20 the champion ranking is mostly sampling noise (D-168 update). The `tune-priors` grid (k0 10-40, k 20-160) is far too narrow.
   - `personalize()` exists in the engine but no desktop screen calls it (D-162 item 1).
   - `data-latest` is still published by hand (D-160 item 7).
 - Roadmap (PR order; each PR is one ticket):
@@ -57,7 +58,7 @@ Live handoff log for DraftOrb. Newest entries first. Historical session logs liv
   - Step 8: draft history (D-164 item 4).
   - Step 9: v3 behind an off-by-default flag, not before the D-168 core is active (D-166, D-140).
 - Tests: docs only; Prettier run on the touched files. No code changed.
-- Step 0 progress (2026-12-09), local stacked branches, not pushed, no PR (no `gh` in this session). Each branch starts from the previous one:
+- Step 0 (2026-12-09), merged by the owner on `main` as PRs #230 to #235 (checked with `git fetch` on 2026-12-10; `main` is green: 221 files, 2,382 tests). Branches, in stacking order:
   1. `docs/roadmap-decisions-2026-12`: this handoff and D-158 to D-170.
   2. `fix/b-178-reasons-hidden`: reasons and warnings no longer hidden by window height.
   3. `fix/b-179-lane-double-count`: 1v1 lane opponent scored once; SPECS §5 updated.
@@ -65,11 +66,10 @@ Live handoff log for DraftOrb. Newest entries first. Historical session logs liv
   5. `feat/about-legal-notice`: Riot notice on every screen, About section, registration text in `docs/reports/riot-product-registration.md` (D-165).
   6. `ci/b-095-cargo-test`: `cargo test` step in the `windows` CI job.
 
-  `pnpm check` is green on each branch (221 files, 2,382 tests on the last one); `cargo test` 45 passed locally. Not checked: a running Tauri window, any CI run.
+  `cargo test` 45 passed locally. Not checked: a running Tauri window, any CI run.
   - Not done in step 0: B-157 needs an owner decision (proposed: an opt-in environment variable read by both `report_metrics` and `apps/desktop/scripts/bench.ts`).
-  - PR titles: only B-178, B-179 and B-095 have a work item id. The D-157 and D-165 branches need a BL ticket (D-120, `check-pr-title`), to be created by the owner.
 
-- Blockers / next step: owner reviews this branch and the D-158 to D-170 wording (each D-170 experiment needs its own acceptance), then picks the first ticket (suggested: step 0, then step 2 and step 3 in parallel). Owner actions still open from earlier handoffs: real champ-select captures (D-158 item 4), the Live Client probe (D-140, D-150), the `cargo test` CI step (B-095).
+- Blockers / next step: step 0 is merged except B-157 (needs an owner decision: an opt-in environment variable read by both `report_metrics` and `apps/desktop/scripts/bench.ts`). Next: D-169 plumbing (step 2), then the evaluation harness with the persistence test (step 3) and per-role `k0` (D-168). Each D-170 experiment needs its own acceptance. Owner actions still open from earlier handoffs: real champ-select captures (D-158 item 4), the Live Client probe (D-140, D-150), the `cargo test` CI step (B-095).
 - Pitfalls: the owner forbade `gh` for this session. One read-only `gh run list` / `gh pr list` ran before that instruction; nothing here relies on its output. Issue status, CI and ETL run results were not checked.
 
 ### Previous handoff (BL-066 pick layout)

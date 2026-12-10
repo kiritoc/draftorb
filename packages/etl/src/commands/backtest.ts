@@ -36,6 +36,7 @@ import type { Role } from '@draftorb/shared';
 import { UsageError } from '../cli-args';
 import { defaultManualDataDir, resolveRepoRoot, defaultPublicDataDir } from '../config/paths';
 import { migrate } from '../db';
+import { runPersistenceCommand, PERSISTENCE_USAGE } from './backtest-persistence';
 import { log, parsePositionals, type Command } from './shared';
 
 const ALL_ROLES: readonly Role[] = ['TOP', 'JUNGLE', 'MID', 'ADC', 'SUPPORT'];
@@ -213,6 +214,11 @@ export function runMatchupExperiment(
 }
 
 async function runBacktest(args: string[]): Promise<void> {
+  // `backtest persistence` has its own options and report (D-161 item 10).
+  if (args[0] === 'persistence') {
+    await runPersistenceCommand(args.slice(1), resolveDbPathReadOnly());
+    return;
+  }
   // `--out=<path>` and `--pair-adjust` are handled here, not by
   // parsePositionals: the shared helper uses strict parseArgs with no
   // options, which would reject the flags.
@@ -366,7 +372,8 @@ async function runBacktest(args: string[]): Promise<void> {
 
 export const backtestCommand: Command = {
   name: 'backtest',
-  usage: 'backtest draft [--out=<path>] [--pair-adjust] [--roles=<TOP,JUNGLE,MID,ADC,SUPPORT>]',
-  description: 'Backtest the draft recommendation model on a frozen temporal holdout',
+  usage: `backtest draft [--out=<path>] [--pair-adjust] [--roles=<TOP,JUNGLE,MID,ADC,SUPPORT>] | ${PERSISTENCE_USAGE}`,
+  description:
+    'Backtest the draft recommendation model on a frozen temporal holdout, or test how well champion estimates persist across patches',
   run: runBacktest,
 };

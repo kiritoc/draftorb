@@ -216,6 +216,7 @@ export function buildBuildFiles(
     } catch (error: unknown) {
       throw new Error(
         `Invalid build export for roles/${myRole}/${subdirectory}/${championId}.json: ${error instanceof Error ? error.message : String(error)}`,
+        { cause: error },
       );
     }
     files.push({

@@ -146,7 +146,7 @@ export function getEtlStatus(db: Database.Database, platform?: Platform | string
         entry = { done: 0, partial: 0 };
         platformMap.set(rowPlatform, entry);
       }
-      let isDone = false;
+      let isDone: boolean;
       try {
         const parsed = JSON.parse(row.value) as { status?: string };
         isDone = parsed?.status === 'done';

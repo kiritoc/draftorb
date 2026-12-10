@@ -159,7 +159,7 @@ function readClassesFile(path: string): Record<string, ItemClassEntry> {
     return itemClassesFileSchema.parse(JSON.parse(readFileSync(path, 'utf8'))).items;
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
-    throw new Error(`Cannot load item classes from ${path}: ${reason}`);
+    throw new Error(`Cannot load item classes from ${path}: ${reason}`, { cause: error });
   }
 }
 

@@ -240,6 +240,7 @@ export async function validateChampionTagsFile(
   } catch (err) {
     throw new Error(
       `Failed to read tags file at ${tagsFilePath}: ${err instanceof Error ? err.message : String(err)}`,
+      { cause: err },
     );
   }
 
@@ -249,6 +250,7 @@ export async function validateChampionTagsFile(
   } catch (err) {
     throw new Error(
       `Tags file is not valid JSON: ${err instanceof Error ? err.message : String(err)}`,
+      { cause: err },
     );
   }
 
@@ -269,6 +271,7 @@ export async function validateChampionTagsFile(
   } catch (err) {
     throw new Error(
       `Failed to read champions file at ${championsFilePath}: ${err instanceof Error ? err.message : String(err)}`,
+      { cause: err },
     );
   }
 
@@ -278,6 +281,7 @@ export async function validateChampionTagsFile(
   } catch (err) {
     throw new Error(
       `Champions file is not valid JSON: ${err instanceof Error ? err.message : String(err)}`,
+      { cause: err },
     );
   }
 

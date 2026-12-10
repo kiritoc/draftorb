@@ -47,6 +47,7 @@ function gatedRowsByRole(
     } catch (error: unknown) {
       throw new Error(
         `Invalid pick-rate export for ${fileName} (role ${row.role}): ${error instanceof Error ? error.message : String(error)}`,
+        { cause: error },
       );
     }
     const entry = byRole.get(row.role) ?? [];
@@ -108,6 +109,7 @@ export function exportPickRates(rows: readonly RoleProbRow[], exportMinGames: nu
   } catch (error: unknown) {
     throw new Error(
       `Invalid pick-rate export for pick-rate.json: ${error instanceof Error ? error.message : String(error)}`,
+      { cause: error },
     );
   }
 }
@@ -144,6 +146,7 @@ export function exportPickRateSamples(
   } catch (error: unknown) {
     throw new Error(
       `Invalid pick-rate export for pick-rate-samples.json: ${error instanceof Error ? error.message : String(error)}`,
+      { cause: error },
     );
   }
 }

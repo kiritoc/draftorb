@@ -15,7 +15,7 @@
   "dependencies": {
     "@draftorb/engine": "workspace:*",
     "@draftorb/shared": "workspace:*",
-    "better-sqlite3": "13.0.3"
+    "better-sqlite3": "^13.2.0"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",

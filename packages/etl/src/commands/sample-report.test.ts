@@ -68,7 +68,8 @@ describe('sampleReportCommand', () => {
     rmSync(directory, { recursive: true, force: true });
   });
 
-  const output = (): string => logSpy.mock.calls.map((call) => String(call[0])).join('\n');
+  const output = (): string =>
+    logSpy.mock.calls.map((call: unknown[]) => String(call[0])).join('\n');
 
   it('prints per-file rows and n_eff stats for the latest patch', async () => {
     writeExport('16.22');

@@ -277,7 +277,6 @@ export async function processMatch(
       });
       persist();
       run.invalid += 1;
-      didCountOutcome = true;
       return { outcome: 'invalid', playerFailed: false };
     }
     if (isTransientMatchError(error)) {

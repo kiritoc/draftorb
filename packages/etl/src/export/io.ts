@@ -129,6 +129,7 @@ export function publishTempDir(
           throw new AggregateError(
             [publishError, rollbackError],
             `Failed to publish ${targetDir} and restore its previous directory`,
+            { cause: rollbackError },
           );
         }
       }

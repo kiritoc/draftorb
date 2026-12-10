@@ -54,6 +54,7 @@ export function exportRoleProbabilities(
       } catch (error: unknown) {
         throw new Error(
           `Invalid role-prob export for role-prob.json (champion ${championId}): ${error instanceof Error ? error.message : String(error)}`,
+          { cause: error },
         );
       }
       if (index === residualIndex) return 0;
@@ -71,6 +72,7 @@ export function exportRoleProbabilities(
   } catch (error: unknown) {
     throw new Error(
       `Invalid role-prob export for role-prob.json: ${error instanceof Error ? error.message : String(error)}`,
+      { cause: error },
     );
   }
 }

@@ -167,6 +167,7 @@ export function buildSummonerFiles(
     } catch (error: unknown) {
       throw new Error(
         `Invalid summoner export for roles/${myRole}/summoners/${championId}.json: ${error instanceof Error ? error.message : String(error)}`,
+        { cause: error },
       );
     }
     files.push({

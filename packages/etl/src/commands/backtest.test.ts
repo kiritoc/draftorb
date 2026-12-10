@@ -395,7 +395,7 @@ describe('backtestCommand', () => {
 
     await backtestCommand.run(['draft']);
 
-    const output = logSpy.mock.calls.map((call) => String(call[0])).join('\n');
+    const output = logSpy.mock.calls.map((call: unknown[]) => String(call[0])).join('\n');
     expect(output).toMatch(/no database|nothing to backtest|insufficient data/i);
   });
 

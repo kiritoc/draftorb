@@ -27,6 +27,7 @@ export function loadProfilesConfig(configPath = defaultProfilesConfigPath()): Pr
   } catch (error) {
     throw new Error(
       `Cannot read profiles config at ${configPath}: ${error instanceof Error ? error.message : String(error)}`,
+      { cause: error },
     );
   }
   let parsed: unknown;
@@ -35,6 +36,7 @@ export function loadProfilesConfig(configPath = defaultProfilesConfigPath()): Pr
   } catch (error) {
     throw new Error(
       `Profiles config at ${configPath} is not valid JSON: ${error instanceof Error ? error.message : String(error)}`,
+      { cause: error },
     );
   }
   return profileConfigSchema.parse(parsed);

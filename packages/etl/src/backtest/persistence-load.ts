@@ -8,6 +8,8 @@
 import type Database from 'better-sqlite3';
 import type { Role } from '@draftorb/shared';
 import { isSealedHoldout } from '../sealed-holdout';
+import { groupRowsByMatch } from '../aggregate-shared';
+import type { MatchupMatch, MatchupParticipant } from './persistence-matchup';
 import type { PersistenceRow } from './persistence';
 
 interface RawRow {
@@ -40,6 +42,52 @@ export function* loadPersistenceRows(db: Database.Database): Generator<Persisten
       win: row.win,
       matchRankScore: row.matchRankScore,
       rankKnownCount: row.rankKnownCount,
+    };
+  }
+}
+
+interface MatchupRawRow {
+  matchId: string;
+  patch: string;
+  teamId: number;
+  championId: number;
+  role: Role;
+  win: number;
+  rankScore: number;
+  rankKnownCount: number;
+  createdAt: number;
+}
+
+/**
+ * Stored matches with their full roster, one match at a time (input ordered
+ * by match_id). Sealed holdout matches are left out, same as
+ * `loadPersistenceRows`. Used by the matchup persistence test, which needs
+ * the whole draft context of every participant.
+ */
+export function* loadMatchupMatches(db: Database.Database): Generator<MatchupMatch> {
+  const statement = db.prepare(
+    `SELECT m.match_id AS matchId, m.patch AS patch, p.team_id AS teamId,
+            p.champion_id AS championId, p.role AS role, p.win AS win,
+            m.avg_rank_score AS rankScore, m.rank_known_count AS rankKnownCount,
+            m.created_at AS createdAt
+     FROM participants p
+     JOIN matches m ON m.match_id = p.match_id
+     ORDER BY p.match_id`,
+  );
+  for (const group of groupRowsByMatch(statement.iterate() as Iterable<MatchupRawRow>)) {
+    const first = group[0];
+    if (first === undefined || isSealedHoldout(first.matchId, first.createdAt)) continue;
+    const participants: MatchupParticipant[] = group.map((row) => ({
+      teamId: row.teamId,
+      championId: row.championId,
+      role: row.role,
+      win: row.win,
+    }));
+    yield {
+      patch: first.patch,
+      rankScore: first.rankScore,
+      rankKnownCount: first.rankKnownCount,
+      participants,
     };
   }
 }

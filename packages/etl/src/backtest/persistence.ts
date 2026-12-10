@@ -109,13 +109,13 @@ interface Acc {
   wins: number;
 }
 
-interface Point {
+export interface PersistencePoint {
   cluster: string;
   /** Observed rank-weighted win rate on the test patch. */
   y: number;
   /** Weight: the test patch's effective sample. */
   v: number;
-  /** Training estimate per k0, in grid order. */
+  /** Training estimate per grid value, in grid order. */
   x: number[];
 }
 
@@ -192,37 +192,60 @@ function percentile(sorted: readonly number[], q: number): number {
   return sorted[index] ?? 0;
 }
 
-function evaluateRole(
-  role: Role,
-  points: readonly Point[],
-  testPatches: string[],
-  options: PersistenceOptions,
-): PersistenceRoleReport {
-  const grid = [...options.k0Grid];
+/** One prior strength's regression of observed win rate on the estimate. */
+export interface PersistenceGridResult {
+  /** The prior strength (k0 for the champion test, k/kLane for matchups). */
+  prior: number;
+  slope: number | null;
+  slopeCiLower: number | null;
+  slopeCiUpper: number | null;
+  intercept: number | null;
+  mse: number;
+}
+
+export interface PersistenceGridEvaluation {
+  insufficientData: boolean;
+  /** Distinct clusters behind the points. */
+  clusters: number;
+  byPrior: PersistenceGridResult[];
+  bestPrior: number | null;
+  bestAtGridEdge: boolean;
+}
+
+/**
+ * Weighted regression of `point.y` on each grid column of `point.x`, with a
+ * bootstrap interval over `point.cluster` resamples. Shared by the champion
+ * persistence test (k0) and the matchup persistence test (k, kLane).
+ */
+export function evaluatePersistenceGrid(
+  points: readonly PersistencePoint[],
+  grid: readonly number[],
+  options: {
+    resamples?: number;
+    confidenceLevel?: number;
+    minPoints?: number;
+    /** Base seed for the per-grid-point bootstrap; each grid index adds its own. */
+    seed?: number;
+  } = {},
+): PersistenceGridEvaluation {
   const minPoints = options.minPoints ?? 30;
-  const clusters = new Map<string, Point[]>();
+  const clusters = new Map<string, PersistencePoint[]>();
   for (const point of points) {
     const list = clusters.get(point.cluster) ?? [];
     list.push(point);
     clusters.set(point.cluster, list);
   }
-  const base: PersistenceRoleReport = {
-    role,
-    testPatches,
-    points: points.length,
-    champions: clusters.size,
-    insufficientData: points.length < minPoints,
-    byK0: [],
-    bestK0: null,
-    bestAtGridEdge: false,
-  };
-  if (base.insufficientData) return base;
+  const base = { insufficientData: points.length < minPoints, clusters: clusters.size };
+  if (base.insufficientData) {
+    return { ...base, byPrior: [], bestPrior: null, bestAtGridEdge: false };
+  }
 
   const resamples = options.resamples ?? 500;
   const level = options.confidenceLevel ?? 0.95;
+  const seed = options.seed ?? PERSISTENCE_SEED;
   const clusterList = [...clusters.values()];
-  const byK0: PersistenceK0Result[] = [];
-  for (const [g, k0] of grid.entries()) {
+  const byPrior: PersistenceGridResult[] = [];
+  for (const [g, prior] of grid.entries()) {
     const clusterSums = clusterList.map((list) =>
       list.reduce<Sums>((acc, p) => {
         const x = p.x[g] ?? 0;
@@ -248,7 +271,7 @@ function evaluateRole(
     let lower: number | null = null;
     let upper: number | null = null;
     if (fit !== null && resamples > 0) {
-      const rand = mulberry32(PERSISTENCE_SEED + g);
+      const rand = mulberry32(seed + g);
       const slopes: number[] = [];
       for (let r = 0; r < resamples; r += 1) {
         let drawn = ZERO_SUMS;
@@ -265,8 +288,8 @@ function evaluateRole(
         upper = percentile(slopes, 1 - (1 - level) / 2);
       }
     }
-    byK0.push({
-      k0,
+    byPrior.push({
+      prior,
       slope: fit?.slope ?? null,
       slopeCiLower: lower === null || fit === null ? null : Math.min(lower, fit.slope),
       slopeCiUpper: upper === null || fit === null ? null : Math.max(upper, fit.slope),
@@ -275,16 +298,48 @@ function evaluateRole(
     });
   }
 
-  let best = byK0[0];
-  for (const result of byK0) {
+  let best = byPrior[0];
+  for (const result of byPrior) {
     if (best === undefined || result.mse < best.mse) best = result;
   }
   const largest = Math.max(...grid);
   return {
     ...base,
-    byK0,
-    bestK0: best?.k0 ?? null,
-    bestAtGridEdge: best !== undefined && best.k0 === largest && grid.length > 1,
+    byPrior,
+    bestPrior: best?.prior ?? null,
+    bestAtGridEdge: best !== undefined && best.prior === largest && grid.length > 1,
+  };
+}
+
+function evaluateRole(
+  role: Role,
+  points: readonly PersistencePoint[],
+  testPatches: string[],
+  options: PersistenceOptions,
+): PersistenceRoleReport {
+  const grid = [...options.k0Grid];
+  const evalResult = evaluatePersistenceGrid(points, grid, {
+    resamples: options.resamples,
+    confidenceLevel: options.confidenceLevel,
+    minPoints: options.minPoints,
+  });
+  const byK0: PersistenceK0Result[] = evalResult.byPrior.map((r) => ({
+    k0: r.prior,
+    slope: r.slope,
+    slopeCiLower: r.slopeCiLower,
+    slopeCiUpper: r.slopeCiUpper,
+    intercept: r.intercept,
+    mse: r.mse,
+  }));
+  return {
+    role,
+    testPatches,
+    points: points.length,
+    champions: evalResult.clusters,
+    insufficientData: evalResult.insufficientData,
+    byK0: evalResult.insufficientData ? [] : byK0,
+    bestK0: evalResult.bestPrior,
+    bestAtGridEdge: evalResult.bestAtGridEdge,
   };
 }
 
@@ -309,7 +364,7 @@ export function runPersistenceTest(
   );
   const idx = (label: string): number => options.patchIndex.get(label) ?? 0;
 
-  const pointsByRole = new Map<Role, Point[]>();
+  const pointsByRole = new Map<Role, PersistencePoint[]>();
   const testPatchesByRole = new Map<Role, Set<string>>();
   // A patch is closed when a later patch exists; the latest one is skipped.
   for (let q = 1; q < labels.length - 1; q += 1) {

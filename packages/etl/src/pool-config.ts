@@ -41,6 +41,7 @@ export function loadPoolConfig(configPath = poolConfigPathFromEnv()): PoolConfig
     }
     throw new Error(
       `Cannot read pool config at ${configPath}: ${error instanceof Error ? error.message : String(error)}`,
+      { cause: error },
     );
   }
   let parsed: unknown;
@@ -49,6 +50,7 @@ export function loadPoolConfig(configPath = poolConfigPathFromEnv()): PoolConfig
   } catch (error) {
     throw new Error(
       `Pool config at ${configPath} is not valid JSON: ${error instanceof Error ? error.message : String(error)}`,
+      { cause: error },
     );
   }
   return poolConfigSchema.parse(parsed);

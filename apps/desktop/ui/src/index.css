@@ -1,6 +1,6 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+@import 'tailwindcss';
+
+@custom-variant dark (&:where(.dark, .dark *));
 
 /* Recommendation cards (BL-066): auto-fill grid, 340px minimum card width. */
 .reco-grid {

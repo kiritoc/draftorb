@@ -161,6 +161,7 @@ export function buildTableFile<Row extends WeightedRow, Entry extends readonly u
   } catch (error: unknown) {
     throw new Error(
       `Invalid table export for ${relativePath}: ${error instanceof Error ? error.message : String(error)}`,
+      { cause: error },
     );
   }
   return { relativePath, content: JSON.stringify(tuples) };

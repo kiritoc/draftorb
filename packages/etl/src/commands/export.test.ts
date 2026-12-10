@@ -41,7 +41,8 @@ describe('exportCommand', () => {
     rmSync(directory, { recursive: true, force: true });
   });
 
-  const output = (): string => logSpy.mock.calls.map((call) => String(call[0])).join('\n');
+  const output = (): string =>
+    logSpy.mock.calls.map((call: unknown[]) => String(call[0])).join('\n');
 
   it('prints a message and returns when the database is missing', async () => {
     process.env.DRAFTORB_DB_PATH = join(directory, 'missing.sqlite');

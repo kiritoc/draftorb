@@ -39,7 +39,8 @@ describe('deriveRolesCommand', () => {
     rmSync(directory, { recursive: true, force: true });
   });
 
-  const output = (): string => logSpy.mock.calls.map((call) => String(call[0])).join('\n');
+  const output = (): string =>
+    logSpy.mock.calls.map((call: unknown[]) => String(call[0])).join('\n');
 
   let seq = 0;
   const addParticipant = (

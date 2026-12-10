@@ -107,7 +107,7 @@ export function loadChampionTags(tagsPath: string): Map<number, string> {
     raw = championTagsMapSchema.parse(JSON.parse(readFileSync(tagsPath, 'utf8')));
   } catch (error: unknown) {
     const reason = error instanceof Error ? error.message : String(error);
-    throw new Error(`Cannot load champion tags from ${tagsPath}: ${reason}`);
+    throw new Error(`Cannot load champion tags from ${tagsPath}: ${reason}`, { cause: error });
   }
   const tags = new Map<number, string>();
   for (const [key, tag] of Object.entries(raw)) {

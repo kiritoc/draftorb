@@ -210,7 +210,8 @@ function parseFlags(tokens) {
       continue;
     }
     let key;
-    let inlineValue = null;
+    /** @type {string | null} */
+    let inlineValue;
     if (token.startsWith('--')) {
       const eq = token.indexOf('=');
       const name = eq === -1 ? token : token.slice(0, eq);

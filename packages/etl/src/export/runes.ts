@@ -209,6 +209,7 @@ export function buildRuneFiles(
     } catch (error: unknown) {
       throw new Error(
         `Invalid rune export for roles/${myRole}/runes/${championId}.json: ${error instanceof Error ? error.message : String(error)}`,
+        { cause: error },
       );
     }
     files.push({

@@ -209,6 +209,7 @@ export function buildStarterFiles(
     } catch (error: unknown) {
       throw new Error(
         `Invalid starter export for roles/${myRole}/starters/${championId}.json: ${error instanceof Error ? error.message : String(error)}`,
+        { cause: error },
       );
     }
     files.push({
@@ -239,6 +240,7 @@ export function buildStarterFiles(
     } catch (error: unknown) {
       throw new Error(
         `Invalid starter export for roles/${role}/starters.json: ${error instanceof Error ? error.message : String(error)}`,
+        { cause: error },
       );
     }
     files.push({

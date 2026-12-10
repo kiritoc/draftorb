@@ -1970,7 +1970,19 @@ Open point (PROPOSED, gap no decision covers; assumption used): after "Confirm d
 
   Emerald and Master+ give the same values within 0.1-0.2 points. With `k0` = 20 the "Best overall" list is mostly sampling noise, which matches the calibration slope of about 0.35 (D-161 update). The current database holds about twice as many matches (D-160 update), so these shares roughly double, to about 15-32% (JUNGLE about 60%); that is an extrapolation, not a measurement. Caveats: the spread includes player-skill effects, and the rank-bucket rows of a champion overlap. These values are inputs, not constants: the pipeline re-estimates `k0` per role at each aggregation and the persistence test (D-161 item 10) validates it before use.
 
-- Status: ACCEPTED (owner, 2026-12-09). Not implemented yet. Each change still reaches the app only through the D-161 activation rule.
+- Update (2026-12-10), baseline prior per role. `pnpm etl backtest persistence` run by the owner on the 157,810 stored matches (sealed holdout excluded) rejects `k0` = 20 for every role (regression slope of next-patch win rate on the estimate 0.17-0.46, upper bound of the interval below 0.6) and finds a best `k0` whose slope is close to one:
+
+  | Role    | Points | Champions | Slope at `k0` = 20 | Best `k0` | Slope at best     |
+  | ------- | ------ | --------- | ------------------ | --------- | ----------------- |
+  | TOP     | 434    | 144       | 0.17 [0.03, 0.27]  | 2000      | 1.06 [0.64, 1.37] |
+  | JUNGLE  | 297    | 92        | 0.26 [0.13, 0.41]  | 2000      | 0.92 [0.41, 1.52] |
+  | MID     | 383    | 136       | 0.32 [0.19, 0.43]  | 700       | 0.85 [0.54, 1.19] |
+  | ADC     | 281    | 97        | 0.41 [0.13, 0.58]  | 1000      | 0.93 [0.47, 1.07] |
+  | SUPPORT | 287    | 101       | 0.46 [0.33, 0.56]  | 700       | 0.87 [0.58, 1.12] |
+
+  They agree with the independent moment estimates of the first update (700, 1,900, 1,000, 800, 1,300) except for JUNGLE (2000 against 1,000), whose interval is wide. The values are adopted as constants in the engine config (`BASELINE_K0_BY_ROLE`, `k0ByRole`, `roleBaselineK0`), used by the recommendation score, the setup broader statistic, personalization and the record badge, on branch `feat/per-role-baseline-k0`. The dynamic export planned above is not needed for now: the spread of champion win rates is a stable property, so the persistence test is simply re-run after large data changes and the constants updated. The best `k0` was chosen on the same patch pairs that give the slope, so the slopes at the best `k0` are slightly optimistic; the JUNGLE value is to be re-checked with the weighted MSE curve of `backtest-persistence.json`. Effect: win probabilities move toward 50% (a champion at 60% over 250 games is now shown at about 52.6% for SUPPORT) and a thin high win rate no longer outranks a well-sampled slightly lower one.
+
+- Status: ACCEPTED (owner, 2026-12-09). Item 1 (per-role `k0`) implemented as above; the other items are not implemented yet. Each change still reaches the app only through the D-161 activation rule; for `k0` the persistence test of D-161 item 10 is that rule.
 
 ### D-169 — Data plumbing for the model work, started now — ACCEPTED (owner, 2026-12-09)
 

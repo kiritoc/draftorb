@@ -45,7 +45,7 @@ export function RecordBadge({
     : 'inline-block w-fit rounded-full bg-slate-200 px-3 py-1 text-sm text-slate-800 dark:bg-slate-700 dark:text-slate-100';
   const meta =
     baselineIndex !== undefined && rankBucket !== undefined
-      ? championMetaRecord(baselineIndex, championId)
+      ? championMetaRecord(baselineIndex, championId, role)
       : undefined;
   const bucketLabel = rankBucket === undefined ? '' : strings.bucketNames[rankBucket];
   const thinSample =

@@ -71,7 +71,7 @@ Candidate set: champions with `roleProb[c][myRole] >= roleProbThreshold` (config
 All effects are combined on the log-odds scale (`logit(p) = ln(p / (1 - p))`, `sigmoid` = its inverse) and every context layer is shrunk toward the layer below it (D-021). Weighted counts are converted to _equivalent counts_ before shrinkage (weights are <= 1, so `k` is in raw-game units): `games_e = n_eff`, `wins_e = wins_w * n_eff / games_w`.
 
 ```
-p0       = (wins_e + k0*0.5)/(games_e + k0)   // baseline winrate of c (rank/recency weighted, §3), shrunk toward 0.5, k0 = 20
+p0       = (wins_e + k0*0.5)/(games_e + k0)   // baseline winrate of c (rank/recency weighted, §3), shrunk toward 0.5, k0 = k0ByRole[myRole] (D-168 item 1: SUPPORT 700, TOP 2000, JUNGLE 2000, MID 700, ADC 1000; generic k0 = 20 only when a role has no entry)
 x        = logit(p0)
 pairSum  = sum over known slots s of                                        // layer 1: pairs
            conf(s) * influence[myRole][s.side][s.role][draft] * pairTerm(c, s)

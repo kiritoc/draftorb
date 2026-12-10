@@ -6,7 +6,7 @@ import { describe, it, expect } from 'vitest';
 import type { BaselineTable } from '@draftorb/shared';
 import { draftResultSchema } from '@draftorb/shared';
 import { recommend } from '../src/recommend.js';
-import { DEFAULT_CONFIG, DEFAULT_RECOMMEND_CONFIG } from '../src/config.js';
+import { BASELINE_K0_BY_ROLE, DEFAULT_CONFIG, DEFAULT_RECOMMEND_CONFIG } from '../src/config.js';
 import {
   BOT_ROLE_PROB,
   asRoleProb,
@@ -43,7 +43,9 @@ describe('recommend: candidate set and baseline gate', () => {
       [2, 'DIAMOND', 30, 50, 0.1, 50],
     ];
     const result = recommend(makeInput(), makeData({ champions: [1, 2], baselines }));
-    expect(result.insufficientData[0]?.winRate).toBeCloseTo(0.6, 5);
+    // winsE = 8, gamesE = 10, shrunk toward 0.5 with the SUPPORT prior (D-168 item 1).
+    const k0 = BASELINE_K0_BY_ROLE.SUPPORT;
+    expect(result.insufficientData[0]?.winRate).toBeCloseTo((8 + k0 / 2) / (10 + k0), 5);
   });
 
   it('excludes champions missing from roleProb entirely', () => {

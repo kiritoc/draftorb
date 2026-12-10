@@ -48,6 +48,7 @@ import {
 
 import {
   DEFAULT_CONFIG,
+  roleBaselineK0,
   DEFAULT_RUNE_CONFIG,
   DEFAULT_STARTER_CONFIG,
   DEFAULT_SUMMONER_CONFIG,
@@ -181,7 +182,10 @@ function championRoleBroaderStatistic(
   }
   return {
     kind: 'championRoleWinRate',
-    winRate: row.gamesE > 0 ? baselinePrior(row.winsE, row.gamesE, config.k0) : null,
+    winRate:
+      row.gamesE > 0
+        ? baselinePrior(row.winsE, row.gamesE, roleBaselineK0(config, input.userRole))
+        : null,
     nEff: row.nE,
     ...(row.rawGames !== undefined && row.rawGames > 0 ? { games: row.rawGames } : {}),
     insufficientData: isLowData(row.nE, config.minGames),

@@ -20,6 +20,7 @@
 
 import {
   DEFAULT_CONFIG,
+  roleBaselineK0,
   DEFAULT_RECOMMEND_CONFIG,
   RANK_BUCKET_ORDER,
   baselinePrior,
@@ -360,7 +361,7 @@ function evaluatePlayer(
   const result = recommend(input, data, config, rc);
   const picked = result.recommendations.find((r) => r.championId === row.championId);
 
-  const baseline = championBaseline(data, row.championId, bucket, config.k0);
+  const baseline = championBaseline(data, row.championId, bucket, roleBaselineK0(config, row.role));
   return {
     matchId: row.matchId,
     playerId: row.playerId,

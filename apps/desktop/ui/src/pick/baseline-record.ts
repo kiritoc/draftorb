@@ -7,8 +7,14 @@
  * (golden rule 8, D-075/D-103). Display only — it never feeds `score(c)`.
  */
 
-import { baselineGate, baselinePrior, DEFAULT_CONFIG, indexBaselines } from '@draftorb/engine';
-import type { ChampionId } from '@draftorb/shared';
+import {
+  baselineGate,
+  baselinePrior,
+  DEFAULT_CONFIG,
+  indexBaselines,
+  roleBaselineK0,
+} from '@draftorb/engine';
+import type { ChampionId, Role } from '@draftorb/shared';
 
 /** Per-bucket baseline lookup built once per draft (BL-051). */
 export type BaselineIndex = ReturnType<typeof indexBaselines>;
@@ -27,12 +33,13 @@ export interface MetaRecord {
 export function championMetaRecord(
   index: BaselineIndex,
   championId: ChampionId,
+  role: Role,
 ): MetaRecord | null {
   const row = index.get(championId);
   if (row === undefined || row.gamesE <= 0) return null;
   if (!baselineGate(row.nE, DEFAULT_CONFIG.minGames)) return null;
   return {
-    winRate: baselinePrior(row.winsE, row.gamesE, DEFAULT_CONFIG.k0),
+    winRate: baselinePrior(row.winsE, row.gamesE, roleBaselineK0(DEFAULT_CONFIG, role)),
     nEff: row.nE,
   };
 }

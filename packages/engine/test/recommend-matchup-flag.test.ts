@@ -10,7 +10,7 @@
 import { describe, it, expect } from 'vitest';
 import type { BaselineTable } from '@draftorb/shared';
 import { recommend } from '../src/recommend.js';
-import { DEFAULT_CONFIG, DEFAULT_RECOMMEND_CONFIG } from '../src/config.js';
+import { DEFAULT_CONFIG, DEFAULT_RECOMMEND_CONFIG, roleBaselineK0 } from '../src/config.js';
 import { indexBaselines } from '../src/recommend-indexes.js';
 import { baselinePrior } from '../src/levels.js';
 import {
@@ -55,7 +55,10 @@ describe('recommend: matchupEnabled flag', () => {
       const row = baselineIdx.get(rec.championId);
       expect(row).toBeDefined();
       if (row === undefined) throw new Error('missing baseline row');
-      expect(rec.score).toBeCloseTo(baselinePrior(row.winsE, row.gamesE, DEFAULT_CONFIG.k0), 12);
+      expect(rec.score).toBeCloseTo(
+        baselinePrior(row.winsE, row.gamesE, roleBaselineK0(DEFAULT_CONFIG, input.userRole)),
+        12,
+      );
       expect(rec.reasons).toEqual([]);
       expect(rec.warnings ?? []).not.toContain('counteredBy:SUPPORT:200');
       expect((rec.warnings ?? []).some((w) => w.startsWith('counteredBy'))).toBe(false);
@@ -99,7 +102,7 @@ describe('recommend: matchupShrinkK partial pooling', () => {
     const baselineIdx = indexBaselines(baselines, 'DIAMOND');
     const row = baselineIdx.get(2);
     if (!row) throw new Error('missing baseline');
-    const p0 = baselinePrior(row.winsE, row.gamesE, DEFAULT_CONFIG.k0);
+    const p0 = baselinePrior(row.winsE, row.gamesE, roleBaselineK0(DEFAULT_CONFIG, input.userRole));
 
     // HIGH_GAMES gives n_eff ≈ 25000, so k must be on that scale to matter.
     const k0 = recommend(input, data, { ...DEFAULT_CONFIG, matchupShrinkK: 0 });

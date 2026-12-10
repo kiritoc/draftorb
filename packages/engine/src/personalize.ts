@@ -26,7 +26,7 @@ import {
   type Role,
 } from '@draftorb/shared';
 
-import { DEFAULT_CONFIG, GLOBAL_PRIOR, rankToBucket } from './config.js';
+import { DEFAULT_CONFIG, GLOBAL_PRIOR, rankToBucket, roleBaselineK0 } from './config.js';
 import { baselineGate, baselinePrior } from './levels.js';
 import { indexBaselines } from './recommend-indexes.js';
 import { resolveKnownSlots } from './recommend-slots.js';
@@ -290,7 +290,7 @@ export function personalize(
   // recommendation layer (n_eff >= baselineMinGames, gamesE > 0).
   const baselineIdx = indexBaselines(data.baselines, context.rankBucket);
   const baselineMinGames = config.baselineMinGames ?? DEFAULT_CONFIG.minGames;
-  const baselineK0 = config.baselineK0 ?? DEFAULT_CONFIG.k0;
+  const baselineK0 = config.baselineK0 ?? roleBaselineK0(DEFAULT_CONFIG, context.role);
   // D-089: an omitted blendMode means 'logit', not the legacy blend (B-159).
   const blendMode = config.blendMode ?? 'logit';
 

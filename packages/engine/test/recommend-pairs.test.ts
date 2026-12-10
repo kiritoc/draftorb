@@ -5,7 +5,7 @@
 import { describe, it, expect } from 'vitest';
 import type { BaselineTable, ChampionId, ChampionTagsMap, Role } from '@draftorb/shared';
 import { recommend } from '../src/recommend.js';
-import { DEFAULT_CONFIG, DEFAULT_RECOMMEND_CONFIG } from '../src/config.js';
+import { DEFAULT_CONFIG, DEFAULT_RECOMMEND_CONFIG, roleBaselineK0 } from '../src/config.js';
 import { indexBaselines, indexPairs, makePairKey } from '../src/recommend-indexes.js';
 import { baselineLogOdds, baselinePrior, deltaPp, scorePair } from '../src/levels.js';
 import {
@@ -51,14 +51,15 @@ describe('recommend: pair terms', () => {
       { championId: 1, allyId: 10, role: 'ADC', ...HIGH_GAMES, winsW: 40 },
     ]);
     const data = makeData({ champions: [1, 10], roleProb: BOT_ROLE_PROB, baselines, allyPairs });
-    const rec = recommend(makeInput({ allies: [{ championId: 10, role: 'ADC' }] }), data)
-      .recommendations[0];
+    const input = makeInput({ allies: [{ championId: 10, role: 'ADC' }] });
+    const rec = recommend(input, data).recommendations[0];
     const base = indexBaselines(baselines, 'DIAMOND').get(1);
     const pair = indexPairs(allyPairs, 'DIAMOND').get(makePairKey(1, 10, 'ADC'));
     if (!base || !pair) throw new Error('missing rows');
     const cfg = DEFAULT_CONFIG;
-    const p0 = baselinePrior(base.winsE, base.gamesE, cfg.k0);
-    const x0 = baselineLogOdds(base.winsE, base.gamesE, cfg.k0, cfg.eps);
+    const k0 = roleBaselineK0(cfg, input.userRole);
+    const p0 = baselinePrior(base.winsE, base.gamesE, k0);
+    const x0 = baselineLogOdds(base.winsE, base.gamesE, k0, cfg.eps);
     const term = cfg.s * scorePair(pair.winsE, pair.gamesE, p0, cfg).term;
     expect(rec?.reasons.map((r) => r.type)).toEqual(['synergy']);
     expect(rec?.reasons[0]?.deltaPp).toBe(Math.round(deltaPp(x0, term) * 100) / 100);

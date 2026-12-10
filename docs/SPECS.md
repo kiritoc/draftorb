@@ -378,6 +378,7 @@ For candidate `c` in the current draft, over the profile's in-scope games played
 ### 18.3 Personalized list UI (v2)
 
 - List labeled with the profile label (e.g. "KiriToc's picks"), beside "Best overall" and "From your pool", same pagination (5 by 5, "Show more", independent state, resets on draft/profile change) and a11y rules as §7.1. Absent when no profile JSON is exported/loaded. Insufficient-data entries render the sample size, never a percentage.
+- Desktop (D-162 item 1): the list carries an "indicative" label until the blend constants are fitted; it blends with the general (champion-baseline) list, is hidden for ADC and Mid, leaves out the user's own pick, and shows the overall rank on each card.
 
 ### 18.4 Favorites (D-074)
 

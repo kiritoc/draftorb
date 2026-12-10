@@ -1885,7 +1885,11 @@ Open point (PROPOSED, gap no decision covers; assumption used): after "Confirm d
   2. Data: ranked solo/duo games only. The current recency weighting stays (`halfLifeDays` 60 in `personalize.ts`); games older than 6 months are dropped (their weight is already below 0.125).
   3. The handoff defaults match the current constants, so they are confirmed, not changed: a personal figure from 5 games, `kShrink` 15 toward the player's own win rate in the role, then `kTrust` 20 toward the population estimate (SPECS §18.2). SPECS §18.2 is amended only when a value changes. These constants are loose: 5 wins in 5 games move the blended score by about +2.5 points, the whole spread between champions. Until item 4 replaces them, personal figures and the "my results" list are labelled "indicative".
   4. With the new draft model (D-168, D-170), `kShrink` and `kTrust` are estimated from the histories of all collected players (empirical Bayes) instead of being set by hand; the main user's few hundred games are too few to fit them. The personal effect becomes a residual relative to what the population model predicts in those games. The pool still never changes `score(c)` (D-024).
-- Status: ACCEPTED (owner, 2026-12-09). Not implemented yet.
+- Update (2026-12-10), item 1 implemented on branch `feat/personalize-wiring`. The pick screen shows a list titled "<gameName>'s picks" (never "For you"), labelled "indicative", built by `buildPersonalList` from `personalize()`:
+  - Meta reference: the general (champion-baseline) recommendations, always computed even when the General view is hidden. The matchup list is not used as reference while it is unvalidated.
+  - Hidden for ADC and Mid (no in-scope profile games, D-097/D-136). The user's own pick is left out and ranks are renumbered; the overall rank stays on each card.
+  - An entry without enough games shows its effective sample size and no percentage (golden rule 8).
+- Status: ACCEPTED (owner, 2026-12-09). Item 1 implemented (pending merge); items 2-4 not implemented yet.
 
 ### D-163 — Sequential draft: bans, learned comp tags, "You" suggestion — ACCEPTED (owner, 2026-12-09)
 

@@ -88,9 +88,11 @@ describe('recommend: pair terms', () => {
   });
 
   it('falls back to L1 for a large positive delta below highLevelMinGames', () => {
-    // n_eff = 50^2 / 50 = 50: above minGames (25), below highLevelMinGames (100).
+    // n_eff = 99^2 / 99 = 99: above minGames (25), below highLevelMinGames
+    // (100). A perfect record so the delta stays large under the pair prior
+    // `k` (D-168 update, 640).
     const allyPairs = makeAllyPairs([
-      { championId: 1, allyId: 10, role: 'ADC', winsW: 45, gamesW: 50, gamesW2: 50 },
+      { championId: 1, allyId: 10, role: 'ADC', winsW: 99, gamesW: 99, gamesW2: 99 },
     ]);
     const data = makeData({ champions: [1, 10], roleProb: BOT_ROLE_PROB, allyPairs });
     const rec = recommend(makeInput({ allies: [{ championId: 10, role: 'ADC' }] }), data)

@@ -163,6 +163,26 @@ export const BASELINE_K0_BY_ROLE: Readonly<Record<Role, number>> = Object.freeze
   SUPPORT: 700,
 });
 
+/**
+ * Prior strength `k` of the ally and enemy pair cells (D-172, D-161 item 10).
+ * From `pnpm etl backtest matchup-persistence` on 157,868 matches
+ * (2026-12-10, sealed holdout excluded, TOP/JUNGLE/SUPPORT): 640 predicts a
+ * cell's next-patch win rate best in every tested role (slopes 0.94, 0.74,
+ * 0.75); against the former 40 it cuts the squared error by 22-26%, and the
+ * curve is flat (< 0.5%) from 640 to 10,240. One value for every role: the
+ * curve leaves no room for per-role tuning. Re-run after large data changes.
+ */
+export const MATCHUP_PAIR_K = 640;
+
+/**
+ * Prior strength `kLane` of the lane cells (`lane_vs`, `lane_full`; D-172).
+ * Measured on SUPPORT only (the one in-scope role with a 2v2 lane): 160 is
+ * best (slope 0.70), the former 40 costs 12.6% more squared error (slope
+ * 0.31), 640 only +0.35%. Thin evidence (1,104 points), so re-run the test
+ * when the database has grown.
+ */
+export const MATCHUP_LANE_K = 160;
+
 /** Prior strength of the baseline win rate for `role`: `k0ByRole[role]`, else `k0`. */
 export function roleBaselineK0(config: RankWeightingConfig, role: Role): number {
   return config.k0ByRole?.[role] ?? config.k0;
@@ -177,8 +197,8 @@ export const DEFAULT_CONFIG: RankWeightingConfig = rankWeightingConfigSchema.par
   highLevelMinGames: 100,
   k0: 20,
   k0ByRole: BASELINE_K0_BY_ROLE,
-  k: 40,
-  kLane: 40,
+  k: MATCHUP_PAIR_K,
+  kLane: MATCHUP_LANE_K,
   s: 1.0,
   eps: 1e-4,
   lambda: 0.3,

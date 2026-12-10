@@ -67,6 +67,13 @@ export interface MatchIngestionOptions {
   poolConfigPath?: string;
 }
 
+/**
+ * Why `ingestMatches` ended: every selected player was visited (`complete`),
+ * the time or call budget was reached, or three consecutive transient
+ * failures stopped it (`failures`).
+ */
+export type IngestionStopReason = 'complete' | 'time-budget' | 'call-budget' | 'failures';
+
 export interface PlayerIngestionResult {
   puuid: string;
   status: 'skipped' | 'done' | 'failed';
@@ -87,12 +94,45 @@ export interface MatchIngestionResult {
   stoppedEarly: boolean;
   /** True when the run stopped cleanly at --call-budget or --time-budget. */
   budgetExhausted: boolean;
+  /** Why the run ended (D-169 item 5). */
+  stopReason: IngestionStopReason;
+  /** Players the run selected (before any budget or failure stop). */
+  playersSelected: number;
+  /** API calls made by this run; absent when the client exposes no counter. */
+  callsMade?: number;
+  /** This run's calls per method key (e.g. `match-v5.match`). */
+  callsByMethod?: Record<string, number>;
   listed: number;
   stored: number;
   duplicates: number;
   filtered: number;
   invalid: number;
   playerResults: PlayerIngestionResult[];
+}
+
+interface CallSnapshot {
+  total: number;
+  byMethod: ReadonlyMap<string, number>;
+}
+
+/** Call counters of the client's rate limiter; undefined for a client without one. */
+function snapshotCalls(client: RiotClient): CallSnapshot | undefined {
+  const limiter = (client as Partial<RiotClient>).getRateLimiter?.();
+  if (limiter === undefined) return undefined;
+  return { total: limiter.getRequestsMade(), byMethod: limiter.getRequestsByMethod() };
+}
+
+function callsSince(
+  start: CallSnapshot | undefined,
+  end: CallSnapshot | undefined,
+): { callsMade?: number; callsByMethod?: Record<string, number> } {
+  if (start === undefined || end === undefined) return {};
+  const callsByMethod: Record<string, number> = {};
+  for (const [method, count] of end.byMethod) {
+    const delta = count - (start.byMethod.get(method) ?? 0);
+    if (delta > 0) callsByMethod[method] = delta;
+  }
+  return { callsMade: end.total - start.total, callsByMethod };
 }
 
 const ZERO_RUN: RunTotals = { stored: 0, duplicates: 0, filtered: 0, invalid: 0 };
@@ -204,11 +244,13 @@ export async function ingestMatches(
     let consecutiveFailed = 0;
     let stoppedEarly = false;
 
+    const callsStart = snapshotCalls(client);
     const stmts = prepareMatchPersist(db);
     const loadRanks = createRankLoader(db);
     const deadline =
       options.timeBudgetMs !== undefined ? Date.now() + options.timeBudgetMs : undefined;
     let budgetExhausted = false;
+    let stopReason: IngestionStopReason = 'complete';
 
     for (const [index, player] of players.entries()) {
       // Budgets are checked at player boundaries only: a single player costs
@@ -219,6 +261,7 @@ export async function ingestMatches(
         const made = client.getRateLimiter().getRequestsMade();
         if (made >= options.callBudget) {
           budgetExhausted = true;
+          stopReason = 'call-budget';
           log(
             `Call budget ${options.callBudget} reached (${made} calls); stopping ` +
               `(${players.length - index} selected player(s) not reached).`,
@@ -228,6 +271,7 @@ export async function ingestMatches(
       }
       if (deadline !== undefined && Date.now() >= deadline) {
         budgetExhausted = true;
+        stopReason = 'time-budget';
         log(
           `Time budget reached; stopping (${players.length - index} selected player(s) not reached).`,
         );
@@ -401,6 +445,24 @@ export async function ingestMatches(
         `${totals.invalid} invalid; failed=${playersFailed}.`,
     );
 
+    // Run report (D-169 item 5): counts only, safe for a public log (D-078).
+    if (stoppedEarly) stopReason = 'failures';
+    const calls = callsSince(callsStart, snapshotCalls(client));
+    const perMethod = Object.entries(calls.callsByMethod ?? {})
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+      .map(([method, count]) => `${method}=${count}`)
+      .join(', ');
+    const callsText = calls.callsMade === undefined ? 'n/a' : `${calls.callsMade} (${perMethod})`;
+    const perStored =
+      calls.callsMade === undefined || totals.stored === 0
+        ? 'n/a'
+        : (calls.callsMade / totals.stored).toFixed(2);
+    log(
+      `Run report: calls=${callsText}; stored=${totals.stored}; calls per stored match=${perStored}; ` +
+        `players visited=${playerResults.length}/${players.length} ` +
+        `(skipped=${playersSkipped}, failed=${playersFailed}); stop=${stopReason}.`,
+    );
+
     return {
       platform,
       sincePatch,
@@ -409,6 +471,9 @@ export async function ingestMatches(
       playersFailed,
       stoppedEarly,
       budgetExhausted,
+      stopReason,
+      playersSelected: players.length,
+      ...calls,
       ...totals,
       playerResults,
     };

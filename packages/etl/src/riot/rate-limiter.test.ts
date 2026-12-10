@@ -159,4 +159,20 @@ describe('RiotRateLimiter', () => {
       expect(currentTime).toBe(3000);
     });
   });
+  describe('request counting by method (D-169 item 5)', () => {
+    it('counts every request attempt under its method key, "other" when none', async () => {
+      const limiter = new RiotRateLimiter();
+      await limiter.acquire('match-v5.match');
+      await limiter.acquire('match-v5.match');
+      await limiter.acquire('match-v5.matchIds');
+      await limiter.acquire();
+      expect(Object.fromEntries(limiter.getRequestsByMethod())).toEqual({
+        'match-v5.match': 2,
+        'match-v5.matchIds': 1,
+        other: 1,
+      });
+      const total = [...limiter.getRequestsByMethod().values()].reduce((a, b) => a + b, 0);
+      expect(total).toBe(limiter.getRequestsMade());
+    });
+  });
 });

@@ -37,6 +37,10 @@ import { UsageError } from '../cli-args';
 import { defaultManualDataDir, resolveRepoRoot, defaultPublicDataDir } from '../config/paths';
 import { migrate } from '../db';
 import { runPersistenceCommand, PERSISTENCE_USAGE } from './backtest-persistence';
+import {
+  runMatchupPersistenceCommand,
+  MATCHUP_PERSISTENCE_USAGE,
+} from './backtest-matchup-persistence';
 import { log, parsePositionals, type Command } from './shared';
 
 const ALL_ROLES: readonly Role[] = ['TOP', 'JUNGLE', 'MID', 'ADC', 'SUPPORT'];
@@ -214,9 +218,14 @@ export function runMatchupExperiment(
 }
 
 async function runBacktest(args: string[]): Promise<void> {
-  // `backtest persistence` has its own options and report (D-161 item 10).
+  // `backtest persistence` and `backtest matchup-persistence` have their own
+  // options and reports (D-161 item 10 and its matchup counterpart).
   if (args[0] === 'persistence') {
     await runPersistenceCommand(args.slice(1), resolveDbPathReadOnly());
+    return;
+  }
+  if (args[0] === 'matchup-persistence') {
+    await runMatchupPersistenceCommand(args.slice(1), resolveDbPathReadOnly());
     return;
   }
   // `--out=<path>` and `--pair-adjust` are handled here, not by
@@ -372,8 +381,8 @@ async function runBacktest(args: string[]): Promise<void> {
 
 export const backtestCommand: Command = {
   name: 'backtest',
-  usage: `backtest draft [--out=<path>] [--pair-adjust] [--roles=<TOP,JUNGLE,MID,ADC,SUPPORT>] | ${PERSISTENCE_USAGE}`,
+  usage: `backtest draft [--out=<path>] [--pair-adjust] [--roles=<TOP,JUNGLE,MID,ADC,SUPPORT>] | ${PERSISTENCE_USAGE} | ${MATCHUP_PERSISTENCE_USAGE}`,
   description:
-    'Backtest the draft recommendation model on a frozen temporal holdout, or test how well champion estimates persist across patches',
+    'Backtest the draft recommendation model on a frozen temporal holdout, or test how well champion/matchup estimates persist across patches',
   run: runBacktest,
 };

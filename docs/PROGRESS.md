@@ -43,7 +43,7 @@ Live handoff log for DraftOrb. Newest entries first. Historical session logs liv
   - Volume (measured 2026-12-10, see D-160 update): 157,810 matches stored on 2026-12-09, about 5,500 a day at steady state (about 75,000-85,000 per saturated patch); about 90% of the recent growth was catch-up on patch 16.23. Ingestion is incremental over 4,624 tracked players, so volume follows the tracked-player set, not the schedule. Calls per match and run stop reasons are still unmeasured (D-169 item 5). The model-review figures (24k matches, median pair n_eff 2.3) date from 2026-11-12.
   - Backtest of 2026-12-10 (owner's local `main`): holdout 16.24 has 1,044 matches (floor: 5,000 per role); engine 0.6942 against baseline 0.6925 and constant 0.6931, interval includes 0; calibration slope about 0.35 (D-161 update).
   - Priors are far too weak. The measured spread of champion win rates is 1.1-1.9 points, so `k0` should be about 700-1,900 per role, not 20; with `k0` = 20 the champion ranking is mostly sampling noise (D-168 update). The `tune-priors` grid (k0 10-40, k 20-160) is far too narrow.
-  - `personalize()` exists in the engine but no desktop screen calls it (D-162 item 1).
+  - `personalize()` is wired into the desktop pick screen as the "<gameName>'s picks" list on branch `feat/personalize-wiring` (D-162 item 1, pending merge).
   - `data-latest` is still published by hand (D-160 item 7).
 - Roadmap (PR order; each PR is one ticket):
   - Step 0, hygiene: B-178 interim fix, B-179 engine fix (test-first), default ranking view General (D-157 update), About page and legal notice (D-165), B-157, B-095 (`cargo test` in CI).

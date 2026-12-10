@@ -145,6 +145,23 @@ export const strings = {
   recommendationsEmpty: 'No recommendations for this draft yet.',
   showingCount: (shown: number, total: number) => `Showing ${shown} of ${total}`,
   showMore: (n: number) => `Show ${n} more`,
+  personalPicksTitle: (gameName: string) => `${gameName}'s picks`,
+  personalIndicative: 'indicative',
+  personalIndicativeHint:
+    'Your own results blended with the overall list; the blend constants are not fitted yet.',
+  personalWinRate: (percent: number) => `${percent}% win`,
+  personalGames: (nEff: number) => `${nEff.toFixed(1)} effective games`,
+  personalLevel: {
+    1: 'Same ally ADC and enemy support',
+    2: 'Same enemy support',
+    3: 'Similar enemy team',
+    4: 'Any matchup in this role',
+    5: 'Overall record',
+  } as Record<1 | 2 | 3 | 4 | 5, string>,
+  personalDelta: (pp: number, bucket: string) =>
+    `${pp >= 0 ? '+' : '−'}${Math.abs(pp)} pp vs ${bucket} average`,
+  personalInsufficient: (nEff: number) => `Not enough games (${nEff.toFixed(1)} effective)`,
+  personalOverallRank: (n: number) => `Overall #${n}`,
   editPool: 'Edit pool',
   editPoolCta: 'Edit your pool',
   hideMyPool: 'Hide my pool',

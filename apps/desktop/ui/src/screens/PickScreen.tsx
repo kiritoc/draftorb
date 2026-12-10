@@ -56,6 +56,7 @@ import {
   type UserPosition,
 } from '../pick/draft-order';
 import { deriveLiveDraft, liveDraftKey, liveDraftToTargets } from '../pick/live-draft';
+import { buildPersonalList } from '../pick/personal-list';
 import { runRecommend } from '../pick/run-recommend';
 import { usePickData } from '../pick/use-pick-data';
 import { DraftSlot, type DraftSlotEditAspect, type DraftSlotState } from '../components/DraftSlot';
@@ -81,6 +82,7 @@ import {
 import type { LcuPollState } from '../lcu/lcu-client';
 import { createLcuPoller } from '../lcu/lcu-poller';
 import { describeLcuStatus } from '../lcu/lcu-status';
+import { PersonalPicksList } from '../components/PersonalPicksList';
 import { PickRecommendations } from '../components/PickRecommendations';
 import { PickScreenFrame } from '../components/PickScreenFrame';
 import { pickLoadView } from '../pick/pick-load-view';
@@ -420,9 +422,9 @@ export function PickScreen({
   // allies or enemies; the matchup one does (validated config, else the
   // experimental model). Each carries its own all-champions and pool lists.
   const general = useMemo(
-    () =>
-      visible.general ? runRecommend(draftInput, pickData?.data ?? null, null) : EMPTY_RECOMMEND,
-    [draftInput, pickData, visible.general],
+    // Always computed: the personalized list blends with it (D-162).
+    () => runRecommend(draftInput, pickData?.data ?? null, null),
+    [draftInput, pickData],
   );
   const matchup = useMemo(
     () =>
@@ -432,6 +434,19 @@ export function PickScreen({
     [draftInput, pickData, visible.matchup, matchupMode.config],
   );
   const recommendError = general.error ?? matchup.error;
+  // D-162 item 1: the profile's own results blended with the general list.
+  const personalList = useMemo(
+    () =>
+      buildPersonalList({
+        profileLoad,
+        draftInput,
+        data: pickData?.data ?? null,
+        recommendations: general.recommendations,
+        userChampionId: user.championId,
+        nowMs: Date.now(),
+      }),
+    [profileLoad, draftInput, pickData, general, user.championId],
+  );
 
   /** Any user edit on a slot aspect clears its auto flag — manual wins (D-146). */
   const markSlotManual = (key: string, aspect?: DraftSlotEditAspect) =>
@@ -948,6 +963,15 @@ export function PickScreen({
                 showNotices={!visible.general}
               />
             </section>
+          )}
+
+          {personalList !== null && (
+            <PersonalPicksList
+              list={personalList}
+              champions={champions}
+              iconVersion={iconVersion}
+              resetKey={draftInput}
+            />
           )}
         </>
       }

@@ -36,7 +36,7 @@ Vision is a fallback. Policy check required before shipping.
 
 Documented limitation. Owner decision 2026-10-29.
 
-### D-009 — English only in the repo — ACCEPTED
+### D-009 — English only in the repo — ACCEPTED, amended by D-159
 
 Code, docs, commits, tickets, bugs, logs and UI text are English. Chat language with AI assistants is free; anything written to files is English.
 
@@ -160,7 +160,7 @@ Owner decision 2026-10-29.
 
 Owner decision 2026-10-29.
 
-### D-023 — Offline backtest gates every weight and parameter — ACCEPTED, amended by D-097
+### D-023 — Offline backtest gates every weight and parameter — ACCEPTED, amended by D-097, amended by D-161
 
 - Context: Influence weights, shrinkage strengths, the rank kernel and the recency decay are all guesses until checked against real outcomes. A tool that ranks champions by win rate must prove its numbers predict wins on games it has not seen.
 - Decision: New ETL command `pnpm etl backtest`, split into T-027.a (draft predictions) and T-027.b (rune/item context calibration), role-parametrized (`myRole`, reports per `myRole` and per phase; Phase 1 runs only `SUPPORT`). A frozen test holdout (default: the latest patch in the window, or the last 20 % by `created_at`) is never used for training or tuning; tuning uses a rolling temporal validation window inside the training period. Evaluation: `userRank` = each holdout game's own rank bucket (a fixed-Diamond run is also reported) and `currentPatchIndex` = the patch right before the holdout; the engine predicts each holdout player's win with (a) the full draft and (b) masked drafts (blind pick, enemy lane group only, random partial). Metrics: log-loss, Brier score, calibration error over 10 bins, layer coverage (share of holdout drafts where each D-021 layer fires) and per-layer/per-slot ablation, against 0.5 and champion-baseline-only. Gate: an `engine/config.ts` parameter change is accepted only if a paired bootstrap (config `bootstrapResamples`, default 1000) with resampling unit `bootstrapUnit` (`match` default, `player` option — the same player appears in many matches, so match-level resampling can understate variance; the report includes both) shows no significant regression in holdout log-loss beyond `logLossTolerance` (config) AND the model stays significantly better than baseline-only. For runes/items the backtest checks calibration of the shrunk context win rates on holdout purchases (T-027.b). Reports go to `data/reports/backtest-<myRole>-<phase>-<timestamp>.json` (gitignored) and are linked in the PR.
@@ -891,7 +891,7 @@ Owner decision 2026-11-07.
 
 Owner decision 2026-11-08.
 
-### D-078 — ETL state lives in release assets of a private GitHub repo — ACCEPTED
+### D-078 — ETL state lives in release assets of a private GitHub repo — ACCEPTED, amended by D-167
 
 - Context: D-057 stored the gzipped DB on the orphan branch etl-db of the PUBLIC repo, so every match row and participant puuid was downloadable by anyone, and the single amended commit with force-push left no rollback. Cloudflare R2 and Cloudflare Access were rejected because they require a payment method; the owner requires services without one.
 - Decision:
@@ -1533,7 +1533,7 @@ Two boundary questions raised by review of the D-102 mechanism (BL-013a); the im
 - **Pick-share denominator.** `pickShare` uses the raw `games_w` total of the rows present at export (before the `n_eff`/`players` export gates), matching the pre-existing convention. Rows suppressed at aggregation by `evidenceMinDistinctPlayers` never reach the export, so they are absent from the denominator: exported pick shares are shares of retained (minimum-player) evidence, not of all observed weight. Alternative: persist pre-gate context totals so suppressed weight still counts in the denominator — a heavier pipeline change (new stored totals + migration), flagged for owner decision.
 - Owner ruling 2026-11-29: accepted as written — the pick-share denominator excludes rows dropped by the distinct-player gate, so shares are slightly inflated; this is acceptable.
 
-### D-133 — Matchup layers behind a report-driven flag; champion baseline is the default ranking — ACCEPTED (owner, 2026-11-26, BL-014)
+### D-133 — Matchup layers behind a report-driven flag; champion baseline is the default ranking — ACCEPTED (owner, 2026-11-26, BL-014), gate replaced by D-161
 
 The D-023 gate failed on the first real report (BL-014): on holdout patch 16.22 the deployed engine's log-loss (0.6972) is significantly _worse_ than the champion-baseline-only model (0.6950); paired bootstrap Δ = −0.0023, 95% CI [−0.0029, −0.0016] on the `match` unit and [−0.0028, −0.0018] on the `player` unit (repeat appearances clustered by player id). The owner rejected both ticket fallback options (champion-level stats only / keep the unvalidated ranking) and chose a third: **baseline by default, matchups behind a flag driven by the backtest report**.
 
@@ -1796,12 +1796,14 @@ Open point (PROPOSED, gap no decision covers; assumption used): after "Confirm d
 - Question for the owner: is "refuse to save until a later read succeeds" the right behaviour, or should the user be able to confirm an overwrite?
 - Assumption used: when the read itself rejects, `loadSettings` / `loadPool` return defaults (an empty pool) with `unreadable: true` and a distinct notice ("could not be read; … left untouched"); `saveSettings` / `savePool` then reject without writing until a later read of the same file succeeds (the pool is re-read on every data refresh; settings at the next launch). Corrupt content keeps the existing reset behaviour; a file whose bytes are not UTF-8 counts as corrupt content (the shell prefixes that error with `invalid content: `). Only the pool editor's own read sets or clears the pool guard; the App sync-status read is a probe that never touches it. No retry loop, no file watcher.
 
-### D-156 — Pick-screen draft order, live detection limits and card labels (BL-066) — PROPOSED
+### D-156 — Pick-screen draft order, live detection limits and card labels (BL-066) — ACCEPTED (owner, 2026-12-09)
 
 - Context: BL-066 (draft-order pick flow, live draft detection, pick-screen layout) needs the user's pick position, which team picks first, and hover vs lock-in from the League client. The snapshot type `LcuDraftSnapshot` (BL-041a, `lcu-map.ts`) exposes none of them: no local or per-player cell id, no session id, no hover/lock distinction (any non-zero `championId` counts as picked, D-144). The task forbade editing the snapshot type, the poller and Rust.
 - Question for the owner: may `lcu-map.ts` expose additive, optional fields (local player cell id, per-player cell ids, completed pick actions) so the position and the first-picking team can be read live and a hovered champion is not counted?
 - Assumption used: `deriveLiveDraft` leaves `userPosition` and `playerTeamFirst` as `null`, so "My team first" and "Position" stay manual (the lock logic is wired and activates once the values exist). A hovered champion counts as picked. Allies arrive in myTeam order without the local player, which is the ordinal layout of the pick targets; with a manual position that differs from the real one the labels (Ally n) can be off. The first pick on a team's first slot flips "My team first"; a first pick elsewhere does not. Enemy roles are never shown as confirmed.
 - Card labels: `reliability.nEff` is a rank-kernel-weighted effective sample, not a raw game count, so the card says "<Rank> effective games"; the pick-share sample is role-wide over all ranks ("All-rank effective games", "Data scope: all ranks").
+- Owner ruling 2026-12-09 (roadmap handoff question 1, answer "defaults"): yes, `lcu-map.ts` may expose the additive optional fields (local player cell id, per-player cell ids, completed pick actions). The existing snapshot fields and their meaning stay unchanged. The implementation ticket must use real champ-select captures (D-158 item 4) and keep the current manual fallback when the fields are absent. The card labels above are accepted as shipped (they will be reworded by the i18n and display-level work, D-159 and D-164).
+- Status: ACCEPTED (owner, 2026-12-09). Implementation is not done yet.
 
 ### D-157 — Allies and enemies do not move the ranking while matchup layers are off (BL-066) — ACCEPTED (owner, 2026-12-05)
 
@@ -1809,3 +1811,184 @@ Open point (PROPOSED, gap no decision covers; assumption used): after "Confirm d
 - Done: the pick screen now shows a notice when the draft has allies or enemies and the ranking ignores them, naming the reason (minimal role, or matchup advice not validated).
 - Owner choice (2026-12-05, revised the same day): show the results of both rankings instead of a single on/off switch. A session-only selector "Ranking: General | Matchup | Both" (default Both, never persisted) controls two stacked blocks. General = champion statistics at the selected rank, ignoring allies and enemies; Matchup = the same statistics adjusted for allies and enemies. Each block carries its own all-champions list and its own pool list, so there are four lists. The matchup block uses the validated backtest config when there is one (D-133), otherwise the full model (`shrinkK` 0) labelled \"Experimental: not validated by the backtest, so it can rank worse than the general ranking\". D-097 is untouched: for Mid and ADC no separate matchup ranking exists (it would equal the general one), the selector is locked to General with an explanation. The \"You\" suggestion follows the matchup ranking when it is shown, else the general one. The header badge \"Baseline ranking\" still reflects only the backtest validation.
 - Status: ACCEPTED (owner, 2026-12-05, in chat during PR preparation).
+- Update (owner, 2026-12-09, review of the roadmap decisions): the default view becomes "General". The Matchup block stays one click away and "Both" stays available, still session-only. Reason: the default view must show what is validated; the experimental matchup ranking is known to rank worse than the baseline (D-133) and double counts the lane opponent (B-179). The "You" suggestion keeps following the matchup ranking only when it is shown. Not implemented yet (roadmap step 0).
+
+### D-158 — Roadmap working frame (handoff 2026-12-06, questions 1-5) — ACCEPTED (owner, 2026-12-09)
+
+- Context: the BL-066 handoff (2026-12-06) closed with 22 open questions, each with a proposed default. The owner answered "ok + defaults" on 2026-12-09, with the corrections to questions 7, 8 and 20 recorded in D-160. D-156 is accepted in its own entry and D-157 was already accepted on 2026-12-05.
+- Decision:
+  1. Answers to the handoff questions are recorded as ACCEPTED decisions D-158 to D-166.
+  2. The AI may create branches and pull requests. The owner runs CI, the ETL and the backtest.
+  3. The owner provides real data when a task needs it: one anonymized `data/public` export of a patch plus its backtest report.
+  4. The owner tests each PR by hand on Windows, from a checklist in the PR description, and provides 2-3 real champ-select sessions as redacted JSON for test fixtures.
+  5. The owner merges. PRs may be stacked.
+- Validated roadmap scope (owner answers in the same handoff):
+  - Math: more data with the current key; an evaluation protocol for the ranking (D-161); uncertainty shown without hiding raw values; personalization as the main item to fix (D-162); patch drift; sequential draft and bans (D-163); learned roles and comp tags.
+  - UX: a display mode readable at a glance with at least 3 options, plain wording instead of jargon, LCU on by default, visible data freshness and confidence, compact window and shortcuts, French and English UI (D-159), draft history (D-164). Onboarding without a terminal is out of scope.
+  - Functional: Riot compliance (D-165); fast free data updates with the current key (D-160); v2 then v3 (D-166). License and community, distribution, and the remaining functional items are out of scope.
+- Status: ACCEPTED (owner, 2026-12-09).
+
+### D-159 — UI text in English and French — ACCEPTED (owner, 2026-12-09), amends D-009
+
+- Decision: user-visible UI text ships in English and French through resource files: one set of strings per language behind the existing `strings` module. Code, identifiers, comments, docs, commits, tickets, logs and error details written to files stay in English (D-009). French copy addresses the player informally ("tu"). The French resource file is the only place in the repository where French text is allowed.
+- Consequences: the `AGENTS.md` language rule carries the same exception. Number and percent formatting follow the selected language (today `pick/format.ts` hard-codes `en-US`). The language choice is a setting; the default follows the Windows display language (proposed during the review, confirmed by the owner on 2026-12-09).
+- Status: ACCEPTED (owner, 2026-12-09). Not implemented yet.
+
+### D-160 — Data collection on EUW1: call budget, ETL cadence, patch mode and automatic publishing — ACCEPTED (owner, 2026-12-09)
+
+- Context: handoff questions 7, 8 and 20, and functional item 4 (fast free updates). Review on 2026-12-09, from docs, not from run logs:
+  - Question 7 proposed collecting EUW1, EUN1, NA1 and KR. The binding limit today is the pipeline, not the region.
+  - `etl.yml` runs every 12 h with `matches` budgets of 240 + 60 minutes, so ingestion uses about 10 of every 24 hours of the key's application budget. RIOT_API.md measured 100 requests / 120 s on EUW1; Riot documents app limits per region.
+  - Volume: the database grew from 26,765 matches (2026-11-19, BL-007) to more than 79,000 (B-176, early December), roughly 3,700 new matches a day, or about 52,000 per two-week patch. Ten hours of budget is about 30,000 calls, so the pipeline spends about 8 calls per stored match, not the 2.1-2.3 documented in RIOT_API.md. At that efficiency a fully used budget gives about ×2.4 (about 125,000 matches per patch), and more once avoidable calls are cut. These are estimates from docs, not from run logs.
+  - EUW1 is also the player's region, so the data and the evaluation (D-161) cover the population the player plays in, with no cross-region weighting. The owner chose to stay on EUW1 (translated from French: "if you think EUW1 is enough, then we stay on that").
+  - EUN1 would add almost no volume: match-v5 (most calls) routes EUW1 and EUN1 to `europe` (`platformToRegion` in `packages/etl/src/riot/types.ts`), so they share one budget.
+  - Timelines already use about 1-2% of the call budget (`timeline --limit 200` per run), so the "25% cap" default changes nothing today.
+  - A 3-hour cadence cannot work as written: a run lasts 3-5 hours by construction and `cancel-in-progress: false` queues the next run.
+  - The workflow lives in the public repository, so Actions minutes are free (D-123); the "public or private" question is settled.
+  - `data-latest` is only published by a manual `pnpm etl publish-public`, so the app downloads data as old as the last manual publish.
+- Decision:
+  1. Collection stays on EUW1 only, ranked solo/duo, Emerald and above, in one job. The app has no region setting; the manifest keeps its `region` field, so regions can be added later without a format change. Multi-region is reconsidered only if, after the changes below, EUW1 still yields fewer than about 80,000 matches per patch (about 160,000 games per role, the order of magnitude a 1-point policy test needs, D-161 power note). It would then use NA1 and KR (independent budgets), never EUN1.
+  2. First priority: measure the real calls per stored match and cut avoidable calls (listings that return already known matches, rank and mastery enrichment, retries). Going from about 8 to the documented 2.3 calls per match gives about ×3.5, more than a continuous schedule alone (about ×2.4). The archive records one refresh with 286 new matches for 877 duplicates, so known-match listings are a likely cause.
+  3. Timelines may use up to 25% of each run's call budget (about 18,000 a day at full budget, enough to cover every new match), selected by match-id hash rather than newest first (D-169).
+  4. The schedule and time budgets are set so ingestion uses the daily application budget continuously (for example a run every 6 hours whose budgets fit inside the interval) instead of two 5-hour runs a day. Exact values are set in the implementation PR and measured on real runs.
+  5. Patch detection: a scheduled check of Data Dragon `versions.json`. For 72 hours after a new patch, a "patch mode" ingests only matches from the new patch (match-date filter) and exports more often.
+  6. Delta exports, so the app downloads only files that changed (D-167).
+  7. The scheduled ETL runs the rolling draft evaluation and `publish-public` after a successful `validate-export`. Only the activation rule of D-161 item 4 can turn model layers on or off. Scheduled runs never touch the sealed holdout.
+- Status: ACCEPTED (owner, 2026-12-09). Not implemented yet.
+
+### D-161 — Ranking evaluation protocol and validation gate — ACCEPTED (owner, 2026-12-09), amends D-023 and D-133
+
+- Context: the only evaluation today is one frozen holdout patch reused from PR to PR, with log-loss of the pick actually made. The gate needs 30 holdout matches (`ETL_CONFIG.backtest.minHoldoutMatches`, marked `thresholdsPendingOwnerConfirmation`). Handoff §7 and questions 9 and 11.
+- Decision:
+  1. Prediction and calibration, rolling: train on patches up to p, test on the closed patch p+1. Scheduled ETL runs use only this evaluation (D-160 item 7).
+  2. Sealed holdout: 10% of matches chosen by a hash of the match id, among matches created after the date this rule is adopted (older matches were already used by `tune-priors` and the D-133 experiment). They are excluded from every training and tuning step and evaluated only when the model version changes (an engine PR), on an owner-triggered run, never by scheduled runs.
+  3. What is measured: only what is known in champ select. Predictions use the visible champions, roles, the main user's own history and side; never other players' skill or history, even when the model used them to correct its estimates during fitting. Evaluation uses masked drafts (0 to 5 enemies hidden at random, since match-v5 gives no pick order). A layer's gain is measured on the candidate-varying terms only, by ablation: a term that is the same for every candidate can improve match prediction without changing the choice.
+  4. Activation of model layers (replaces the D-133 single-holdout gate): one paired-bootstrap log-loss test on a pooled window of the last 2-3 closed patches (rule of item 3) must pass, and the sealed holdout must pass for that model version. Pooling keeps the power that two separate tests would lose (two tests at 50% power each pass together only about 25% of the time). A layer turns off only when its estimated gain on the pooled window is negative, not merely non-significant, so a small real effect does not flicker. The rule is evaluated per closed patch, not per ETL run.
+  5. The "validated" badge is separate from activation and is built last. It claims that following the recommendation wins more: doubly robust estimator, bounded pick propensity, bootstrap by match, positive lower bound on the pooled window. A layer can be active and calibrated without the badge; the UI says so.
+  6. Agreement gain (sanity check) and pairwise consistency of the displayed difference.
+  7. Size: at least 5,000 games per role in each evaluation window. This replaces the provisional 30-match floor and settles `thresholdsPendingOwnerConfirmation`.
+  8. The main user's population: every metric weights games by the rank kernel around the user's rank (Diamond), because the collected games are mostly Master+. A calibration check on the main user's own games is reported as indicative only (a few hundred games).
+  9. Display: two candidates whose difference is under 0.5 percentage points, or whose intervals overlap, are labelled "≈ equivalent". The numeric order is kept.
+- Power note, recorded so the gate is not read as a promise: with a 50% base rate and 80% power, a two-group comparison needs about 157,000 games per group for 0.5 points, 39,000 for 1 point and 10,000 for 2 points. A doubly robust estimator has more variance than this simple case, and "followed the recommendation" is a fraction of a patch's games. At the current EUW1 volume, policy effects of 1 point or less are not expected to pass even on a pooled window. For a single model coefficient, the effect detectable at 80% power is about 0.5 points at 80,000 matches and 0.6 points at 52,000 (one patch), before the rank weighting of item 8 reduces the effective sample. D-160 item 1 ties its multi-region condition to this.
+- Status: ACCEPTED (owner, 2026-12-09; items 1-5 and 8 refined by the owner-approved reviews the same day). Not implemented yet. Implemented before any model change (roadmap order in `docs/PROGRESS.md`).
+
+### D-162 — Personalization from the player's own history — ACCEPTED (owner, 2026-12-09)
+
+- Context: owner's main math item. `personalize()` exists in the engine (logit blend, D-089) but no desktop screen calls it.
+- Decision:
+  1. First step: wire the existing `personalize()` into the desktop app (roadmap step 1; it does not depend on the new model). It feeds the blended "my results" list (D-100, v2); "Best overall" stays the population ranking.
+  2. Data: ranked solo/duo games only. The current recency weighting stays (`halfLifeDays` 60 in `personalize.ts`); games older than 6 months are dropped (their weight is already below 0.125).
+  3. The handoff defaults match the current constants, so they are confirmed, not changed: a personal figure from 5 games, `kShrink` 15 toward the player's own win rate in the role, then `kTrust` 20 toward the population estimate (SPECS §18.2). SPECS §18.2 is amended only when a value changes. These constants are loose: 5 wins in 5 games move the blended score by about +2.5 points, the whole spread between champions. Until item 4 replaces them, personal figures and the "my results" list are labelled "indicative".
+  4. With the new draft model (D-168, D-170), `kShrink` and `kTrust` are estimated from the histories of all collected players (empirical Bayes) instead of being set by hand; the main user's few hundred games are too few to fit them. The personal effect becomes a residual relative to what the population model predicts in those games. The pool still never changes `score(c)` (D-024).
+- Status: ACCEPTED (owner, 2026-12-09). Not implemented yet.
+
+### D-163 — Sequential draft: bans, learned comp tags, "You" suggestion — ACCEPTED (owner, 2026-12-09)
+
+- Decision:
+  1. Ban recommendations: the champions whose presence most lowers the win probability of the player's pool, using the active (validated) model layers. Without validated matchup layers, the fallback ranks the champions of the roles that face the player by (win rate − role mean) × pick share, lane opponent role first, and labels the list "based on champion strength only". The enemy's likely remaining picks are shown as information only.
+  2. Comp tags are learned from data; the hand-written tags (`champion-tags.json`) remain the fallback.
+  3. The "You" suggestion follows the matchup ranking when it is shown, else the general one (confirms D-157; the default view becomes General, D-157 update of 2026-12-09).
+- Status: ACCEPTED (owner, 2026-12-09). Not implemented yet.
+
+### D-164 — Display levels, focus mode, compact window and draft history — ACCEPTED (owner, 2026-12-09)
+
+- Decision:
+  1. Three display levels: Essential / Standard / Detailed. The default is Standard, set in Settings and switchable with a key. Reasons and warnings are part of Standard: the level replaces the window-height rule that hides them below 800 px (B-178).
+  2. Focus mode: three visible options, pool first.
+  3. Window: a compact banner, automatic show/hide on champ select, a configurable global shortcut and keyboard control. The handoff proposed Ctrl+Alt+D, but Ctrl+Alt is AltGr on Windows (it types characters on AZERTY), so the default avoids Ctrl+Alt and is chosen in the implementation PR. Always-on-top is off by default. Second-screen layout and a ghost mode come later. New Tauri plugins (global shortcut, window state) are recorded as dependencies in the implementation PR.
+  4. Draft history: stored locally, outcome read from the profile export, no sharing.
+- Status: ACCEPTED (owner, 2026-12-09). Not implemented yet.
+
+### D-165 — Riot registration update and in-app legal notice — ACCEPTED (owner, 2026-12-09)
+
+- Context: DraftOrb is registered on the Riot Developer Portal as a personal product (RIOT_API.md, verified 2026-11-12). The LCU endpoint annotation required by D-140 and D-144 is not recorded as done. The desktop app shows no "not endorsed by Riot Games" notice (it only appears in docs).
+- Decision: prepare the product registration text with the LCU and Live Client endpoint list (D-144 item 3, D-147) for the owner to submit. Add an "About" page with the legal notice.
+- Status: ACCEPTED (owner, 2026-12-09). Not implemented yet.
+
+### D-166 — v2 and v3 scope; aggregate scope — ACCEPTED (owner, 2026-12-09)
+
+- Decision:
+  1. Implement v2 (runes, summoners, starters, blended ranking) and then v3 (in-game items, "fed" option, sell advice).
+  2. v3 ships behind a flag that is off by default, and is not released while Riot has not confirmed in writing (D-140 stays the gate; D-143 guardrails apply). v3 work does not start before the D-168 estimation core is active in the app: the owner runs CI, ETL, backtests, manual tests and merges, so the scope is sequenced.
+  3. Aggregates stay limited to Summoner's Rift ranked solo/duo (queue 420, D-141 / BL-062). ADC and Mid stay minimal (D-097).
+- Status: ACCEPTED (owner, 2026-12-09).
+
+### D-167 — ETL state as self-contained chunks; each run uploads only new data — ACCEPTED (owner, 2026-12-09) as direction, amends D-078
+
+- Context: D-078 uploads the whole database (`DraftOrb.sqlite.gz`) at the end of every run and keeps 7 copies. The file grows with every run. It was 1.21 GiB (209 MiB gzipped) at 26,765 matches (BL-007), and `rune_ctx` alone was 53.5% of it; `docs/proposed-etl-schedule.md` (undated runbook) cites about 475 MiB gzipped. The per-asset limit of GitHub releases is 2 GiB (D-078 consequences). The owner's direction (translated from French): "The data stays, so we can perfectly well have pieces in the assets (each piece self-sufficient) and just push the new data each time."
+- Decision (direction accepted; the details below are the working design for the implementation ticket):
+  1. **Derived tables leave the state.** Aggregate tables (`baseline`, `pair_ally`, `pair_enemy`, `lane_vs`, `lane_full`, `role_prob`, `rune_ctx`, `item_build`, `summoner_ctx`, `starter_ctx`, `item_state_scale`) are rebuilt by every `aggregate` run already: D-044 for the original tables, and the code for the later ones (`commands/aggregate.ts` for `summoner_ctx` and `starter_ctx`, `aggregate-items.ts` clears and rewrites `item_state_scale`). They are not uploaded.
+  2. **Raw match data is stored as chunks.** A chunk is one self-sufficient gzipped file holding complete matches: the `matches` rows and every raw row keyed by those match ids (participants, timeline-derived tables, snapshots, challenges). A chunk can be imported into an empty migrated database on its own.
+  3. **Each run uploads only its new chunk**, plus a small **core** asset with the mutable bookkeeping: players, ingest cursors (`ingest_state`), `match_rejects`, `patches`, profiles, extractor progress, and a chunk index (asset name, sha256, patch range, match count). The core is the trust root. A chunk the index does not list is ignored, so a failed run never corrupts state. D-078's 7 rolling copies apply to the core only.
+  4. **Granularity (working assumption):** one chunk per run while a patch is current. When a patch closes, its run chunks are compacted into one sealed per-patch chunk. Retention (`retentionPatches`) then deletes whole patch chunks, and `prune` becomes an asset deletion. The per-match `pruned` tombstones of D-044 would make the core grow with every pruned match; the working assumption is to replace them by a per-patch pruned marker plus the existing ingestion floor (`patch_index >= latest - retentionPatches + 1`), after checking that listings by `startTime` never return matches of pruned patches.
+  5. **Restore:** download the core plus every listed chunk, import them into a fresh database, then run the pipeline as today. Sealed chunks never change, so the workflow may cache them (for example `actions/cache` keyed by sha256) to save the download. The cache is an optimization, never the source of truth (D-057). Without the cache, each run still downloads the whole raw history; the saving is on uploads and on the 2 GiB per-asset ceiling.
+- Exceptions to "the data stays" (rows that change after ingestion), to settle in the implementation ticket:
+  - Late enrichment: participant rank, mastery and `champion_games` (B-133 recount), match `avg_rank_score` and `rank_known_count`.
+  - Late timeline and extractor output for matches already in a chunk (`timeline --limit` drains a backlog).
+  - `rekey` after an API key change rewrites every stored puuid (D-060).
+
+  Options: carry such updates as rows in the next run chunk, where a later chunk wins per primary key; or rewrite the affected open chunk; and rewrite every chunk only for `rekey`, which is rare.
+
+- Public side: the public archive follows the same idea for D-160 item 6. It is split into self-sufficient assets that the app downloads only when their sha256 in the manifest changed. Most aggregate files change on every run (new matches and recency decay), so the saving is mainly on static catalogs and rarely changing tables. Measure before building.
+- To verify: the GitHub limit on assets per release and the total release storage of the private state repo. Compacting per patch keeps the asset count to about `retentionPatches` sealed chunks plus the open patch's run chunks.
+- Status: ACCEPTED (owner, 2026-12-09) as direction. Not implemented yet. The implementation PR records the final chunk format and the update rule.
+
+### D-168 — Draft model v2, estimation core — ACCEPTED (owner, 2026-12-09)
+
+- Goal: for the main user, a ranking that is always present, correct on average, honest about its confidence, and that answers "is there a better pick than my usual, for me?".
+- Context (review on 2026-12-09, from code and docs, nothing measured in that session; the figures were re-derived by a second, independent review):
+  - The baseline prior is weak: `k0` = 20 toward 0.5 implies a spread of about 11 points between champion win rates, and `k` = 40 about 8 points per matchup. If the real spread is 2-3 points, `k0` should be of the order of 400. The real value has to be estimated from data.
+  - Pair-level matchup cells are almost empty (median `n_eff` about 2 in the 2026-11-12 review), and a pair-level joint model had no skill beyond team side at about 10,000 matches (D-092, D-092a). The matchup layers also double count the lane opponent (B-179) and sum correlated terms with hand-set influences.
+  - The draft review split the model work into this accepted core, the data plumbing it needs now (D-169) and experiments judged by the harness (D-170).
+- Scope: user roles SUPPORT, TOP and JUNGLE. ADC and Mid champions enter only as allies' and enemies' features; recommendations for an ADC or Mid user stay champion-level (D-097, GOALS non-goal).
+- Decision:
+  1. **Estimation.**
+     - Empirical Bayes for `k0` and `k` instead of hand-set values.
+     - Hierarchical priors: role mean, then champion across ranks, then champion at the user's rank.
+     - A rank trend per champion instead of eight independent rank rows.
+     - Patch drift as a prior carried from the previous patch with inflated variance, wider for champions changed by the patch (Data Dragon diff), instead of `0.85^k` weights.
+     - B-179 is fixed in the current engine first (roadmap step 0), so the harness measures the stacked layers without the double count.
+  2. **Team side is a calibration term only.** Blue or red side is known in champ select. It adjusts the displayed win probability and never the order, because it is the same for every candidate.
+  3. **The ranking never disappears.** When a layer is off or its data is thin, the score falls back to the validated level above it, and the reliability level says which one is in use. Each recommendation carries a reliability level calibrated on the rolling evaluation ("solid", "likely", "about equivalent", D-161 item 9). Only active layers appear as reasons.
+  4. **Structure of the personal score.** The main user's score lives in its own list ("my results", D-100, v2). "Best overall" stays the population score, and the pool never changes `score(c)` (D-024). What goes inside the personal score beyond D-162 is decided by the D-170 experiments.
+  5. **Evaluation** follows D-161 items 3 and 4: only champ-select information at prediction time, masked drafts, gain measured on candidate-varying terms, pooled-window tests.
+- Status: ACCEPTED (owner, 2026-12-09). Not implemented yet. Each change still reaches the app only through the D-161 activation rule.
+
+### D-169 — Data plumbing for the model work, started now — ACCEPTED (owner, 2026-12-09)
+
+- Context: some data cannot be recovered later, and some current columns cannot serve the planned model. Checked in code on 2026-12-09:
+  - `participants.champion_games` is the player's total count of stored games on that champion, future games included, written to every row (`enrichment.ts` `updateChampionGamesAll`, same definition in `prune.ts`). `mastery_points` is the value at enrichment time. Neither is the experience at the time of the match, so a model using them would leak future information.
+  - `timeline.ts` fetches timelines newest first (`ORDER BY m.created_at DESC`). At about 400 a day for about 3,700 new matches (about 11%), the backlog never drains and the timeline sample is not random.
+  - Pool-driven collection only reorders players (D-151); no column records which matches it brought, and that information cannot be rebuilt later.
+- Decision (implemented at the start of roadmap step 2, before cadence changes):
+  1. **Collection source per match**, recorded at ingestion: seed, or pool-driven. Matches already stored are marked unknown.
+  2. **Experience at match time**: the number of the player's earlier stored games on the champion, computed from stored matches at aggregation time. No API call. `champion_games` and `mastery_points` are never used as match-time features.
+  3. **Timeline sampling**: select pending timelines by a hash of the match id instead of newest first, and raise the share toward the D-160 cap of 25% of the call budget.
+  4. **Sealed holdout membership** (D-161 item 2): a deterministic hash rule on the match id, applied to matches created after the adoption date of this decision. Nothing is stored for it; the rule is fixed in code and tested.
+  5. **Calls per stored match** are measured and logged per run (D-160 item 2).
+- Status: ACCEPTED (owner, 2026-12-09). Not implemented yet.
+
+### D-170 — Draft model experiments judged by the harness — PROPOSED
+
+- Context: the parts of the model work that are research bets, not certainties (second review of 2026-12-09). Each item ships only if it passes the D-161 activation rule; a failed item is recorded as a negative result, like D-092.
+- Experiments:
+  1. **Player-skill and experience correction.** Fit champion strength with a player effect and the match-time experience of D-169 item 2. The experience curve is estimated within players (player-by-champion fixed effects), because players who keep a champion are those who win with it, which inflates a naive curve. Player effects are used during fitting only: predictions never use other players' skill (D-161 item 3).
+  2. **Personal residual.** The main user's effect on a champion relative to what the population model predicts in his games, with `kShrink` and `kTrust` estimated from all collected players (D-162 item 4). Combined with experiment 1, it gives P(win | draft, the user plays c) for the "my results" list.
+  3. **Team-level features instead of pair cells.** One regularized logistic model with a few dozen coefficients:
+     - counters as axes: damage type against enemy tanks, poke against engage, mobility against burst and CC;
+     - tempo: team early, mid and late scaling difference, and its interaction with peel and waveclear. Scaling comes from the manual tags and from a data-derived profile (win rate by game duration relative to the champion's mean). Duration is an outcome, so the data-derived profile is only a candidate feature;
+     - unknown enemies are replaced by their expected feature values from role probabilities and pick rates.
+  4. **Lane and jungle sub-model**, the riskiest item.
+     - Direct lane matchup: fit the lane advantage at 10-15 minutes (gold, XP, CS from `lane_snapshots`) on the two facing champions, antisymmetric (one parameter per pair), hierarchical (role, archetype against archetype, champion pair). Convert advantage to win probability with a link learned per role, discounted for late-scaling champions. For JUNGLE the facing champion is the enemy jungler. SUPPORT 2v2 uses duo features (engage, range, sustain, kill potential).
+     - Jungler impact: gank pressure (tags `hardEngage`, `ccCount`, `mobility`, plus a profile learned from early kill participation) against the vulnerability of the target lane's champion.
+     - A fast check predicts lane advantage at 15 minutes on unseen patches, for tuning and debugging only.
+     - Depends on the B-120 extractor reset, a timeline refetch for recent patches, the D-169 timeline sampling, and on whether `kill_events` stores time and position (not checked).
+  5. **Counter-pick risk and "safe"** (amends D-030 and D-104 on acceptance). The ranking is the expected win probability over likely opponents. When the lane opponent still picks after the user, the default ordering becomes "Safe first": the expectation minus a counter-pick risk term with a fixed weight (a preference, not a fitted parameter; match-v5 gives no pick order to learn it from). Otherwise the expectation alone, with a "safe" label on candidates that no likely counter drops below a threshold. The pick position already comes from the manual "Position" and "My team first" inputs and `pick/draft-order.ts`; D-156 detection makes it automatic later.
+  6. **Pool-driven matches in matchup estimates** (amends D-102 on acceptance). Population tables and priors use seed matches only (D-169 item 1). Pool-driven matches enter matchup estimates only if estimates with and without them differ by no more than their noise. Otherwise the main user's usual picks would be over-represented by mains and favoured.
+- Data hints: item profiles from `items_json` give a cheap tankiness and damage-mix proxy. Finer profiles (damage dealt, crowd control time, healing) would need new match-v5 fields stored for new matches; whether `participant_challenges` already carries them has not been checked.
+- Risks and limits:
+  - The expected gain is of the order of one point of win rate. Draft-only win prediction is inherently weak.
+  - Lane advantage mixes the matchup with player skill, runes, summoner spells and jungle help; a lead only partly converts to a win.
+  - Archetypes miss very specific mechanics; champion-pair estimates exist only once their data suffices.
+- Order: experiments 1 and 2, then 3, then 5, then 4 and 6.
+- Status: PROPOSED. Each experiment needs the owner's acceptance before it is built.

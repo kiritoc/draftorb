@@ -1602,9 +1602,10 @@ D-106 asks to check the effect of Top's role-quest Teleport upgrade (live since 
 - Alternatives: (a) reconstruct starter bundles from `itemsOrdered` first-N-items — rejected, the window is time-based and `itemsOrdered` has no timestamps, so any cut would invent data (golden rule 8); (b) export a spell catalog through ETL now — deferred, names are display-only and the map is ~40 entries; revisit if new spell ids appear regularly.
 - Consequences: "my data" starters are permanently thinner than runes/spells until the profile schema grows starter-window data; the UI states this explicitly rather than hiding the mode. If the owner wants profile starters, the ETL must first store per-game starter bundles in `profile_games`.
 
-### D-140 — Riot policy on local client reading and real-time advice: research recorded, verdict recorded but unsigned — VERDICT RECORDED, UNSIGNED (owner ruling, 2026-11-29) (BL-040a, #180)
+### D-140 — Riot policy on local client reading and real-time advice: GO for personal use, including the in-game advice feature — ACCEPTED (owner, 2026-12-10) (BL-040a, #180)
 
 - Context: D-105/D-007 gate all M3 live-data tickets (#97-#100) on a Riot policy check. Research completed 2026-11-27 against primary sources only; full verbatim citations (URL + anchor + fetch date + Wayback capture) live in `docs/reports/bl-040-riot-policy.md`.
+- **Record before sign-off (2026-11-27 to 2026-11-29, superseded by the 2026-12-10 sign-off below).** The bullets from here to the 2026-11-29 ruling are kept as history; they no longer gate anything.
 - **The owner must read the linked policy passages themselves; an AI summary alone is not sign-off** (ticket requirement).
 - Findings (neutral summary — see the report for exact quotes):
   - The League Client API is documented on the developer portal but labeled "not officially supported for use with third party applications"; developers using it must register/annotate the product in the Developer Portal and disclose which endpoints are used (report A2); General Policies add a product-registration requirement for LCU consumers (A4). Riot's 2024 Vanguard FAQ says apps built on the LCU/in-game APIs are "still expected to work" but unsupported and not owned by DevRel (A3).
@@ -1613,19 +1614,22 @@ D-106 asks to check the effect of Top's role-quest Teleport upgrade (live since 
   - Riot ToS §7.1 bars "unauthorized third party programs … that interact with the Riot Services" and accessing "areas of the Riot Services that are not made available to the public"; whether read-only local client reads count as unauthorized is the central unresolved ambiguity (A5).
 - If the verdict is GO (per source: LCU, Live Client Data API), the design consequences are: register/annotate the product in the Developer Portal with endpoint disclosure; a kill switch disabling LCU features without rewrite; re-verification of the verdict each major patch; and the empirical field check — the owner runs `scripts/live-client-probe.ts` during a real game and attaches the output to #180 before sign-off (the probe redacts player identifiers such as summonerName/gameName/tagLine/displayName in every written file).
 - If NO-GO or ambiguous: default is NO-GO per the ticket; M3 scope reduces to manual input + screenshot fallback evaluation (D-007/D-105 plan B).
-- Owner ruling 2026-11-29 — per-source verdicts:
+- Owner ruling 2026-11-29 (superseded by the 2026-12-10 sign-off below) — per-source verdicts:
   - **LCU: GO.**
   - **Live Client Data API: GO for read/measure only** — polling +
     GameState mapping on narrow endpoints, no `allgamedata`, behind a kill
     switch, disabled by default, and it stops when the game ends.
   - **In-game advice: NO-GO by default** — it reopens only on a written
     answer from Riot.
-- The verdict is **recorded but unsigned**: it becomes final only after the
-  owner reads the cited policy passages and runs
-  `scripts/live-client-probe.ts`. The owner's position is a recommendation,
-  not legal analysis. Issue #180 stays open until Riot answers in writing.
-- Status: **VERDICT RECORDED, UNSIGNED** — awaiting owner sign-off (policy
-  passages + probe output); the per-source verdict is recorded above.
+- The verdict was recorded unsigned pending the owner's passage review +
+  `scripts/live-client-probe.ts` run; the owner's position is a
+  recommendation, not legal analysis.
+- **Owner sign-off 2026-12-10: GO for personal, single-user use** of the LCU, the Live Client Data API (read-only) and the in-game advice feature. The passage-review and probe conditions are waived by the owner; `scripts/live-client-probe.ts` stays available. Scope: personal use only, no distribution, no other users (D-096, D-141).
+  - Before any public distribution, Riot's written answer is required. The draft question is stored in `docs/reports/bl-040-riot-policy.md` ("Draft question for Riot"), and a follow-up issue tracks the answer (to be created when this PR closes #180).
+  - Design constraints, not legal cover: advice always proposes **several options with one highlighted recommendation**, never a single prescription (D-143); narrow read-only endpoints only (no `allgamedata`); a kill switch in Settings; polling stops out of game; the verdict is re-checked each major patch.
+  - Defaults: for personal use, Live Client reading and in-game advice are **on by default**, like `lcuEnabled` (absent = on), with a Settings toggle as the off switch. "Disabled by default" is required only before any public distribution. This amends D-147 item 3; the code change (default value and Settings toggle) belongs to the first v3 ticket.
+  - This sign-off does not change Riot's policies. ToS §7.1 and the Game Policy apply to the account that uses the tool, even for personal use. Residual risk accepted by the owner: action on the player's account.
+- Status: **ACCEPTED (personal use only)** — owner, 2026-12-10.
 
 ### D-141 — Riot API terms already in use and the sharing boundary — ACCEPTED (owner, 2026-11-29) (BL-040b, #181)
 
@@ -1659,19 +1663,20 @@ D-106 asks to check the effect of Top's role-quest Teleport upgrade (live since 
   Revisit when those cells pass the gate.
 - Status: **ACCEPTED** (owner, 2026-11-29).
 
-### D-143 — Sell advice: minimal spec record — PROPOSED, gated by #180 (BL-063, #209)
+### D-143 — Sell advice: minimal spec record — PROPOSED, gate resolved by D-140 (BL-063, #209)
 
-- **Gate: this decision is gated by issue #180 / D-140.** While the in-game advice verdict is NO-GO or still pending, no implementation code is authorized; this entry records scope and guardrails only.
+- **Gate: resolved 2026-12-10.** D-140 is now ACCEPTED with the in-game advice feature GO for personal use, so the gate no longer blocks implementation; this entry itself stays PROPOSED until the owner accepts it.
 - Context: GOALS.md v3 lists "what I should sell?" on the game screen (BL-046 / #106). BL-063 writes the minimal spec record so the owner can review the guardrails before any implementation ticket is opened.
 - What sell advice is: for the current `GameState` (§8.2), suggest which of the player's **owned** items are candidates to sell — for example to free a slot for a better buy, to cut a completed item back to components, or to swap a weak early item for a later one.
 - Data basis: rule + data hybrid per D-103. Where match data on sells/ups exists and meets the evidence gates it may back a data-driven suggestion; thin data falls back to a labeled rule-based suggestion. Every suggestion carries a human-readable `reason` plus a sample size (`n`/`players`) or the explicit `"rule"` label — never a bare recommendation.
 - Owner guardrails (2026-11-29 decisions session, Q6):
   1. **Quest items are identified through the D-083 taxonomy** — classes `quest_line` / `quest_reward` (and `jungle_path`, `consumable` where relevant) — never a hardcoded item-id list. When implemented, a test must assert that quest/path/consumable items are never proposed as sell candidates.
   2. **Phrasing is options, never commands.** Suggestions read as candidates ("candidates if you are short a slot", "consider selling X for Y"), never "sell X" — the Riot game-policy risk is apps that dictate player decisions (D-140 report A2/A4; TFT-style real-time recommendation language is the closest analog).
-  3. **Suggestions reference only items the player owns** in the current `GameState`; the tool never invents an inventory.
+  3. **Multiple options, one highlighted pick (owner, 2026-12-10).** Every advice surface proposes several options and marks one as the recommendation to feature; it never returns a single prescription. Applies to sell advice and, per D-140, to all in-game item advice.
+  4. **Suggestions reference only items the player owns** in the current `GameState`; the tool never invents an inventory.
 - Open questions left for the implementation ticket: the gold-efficiency model (what counts as "gold spent" vs "value kept" when selling a completed item vs its components), whether selling a completed item refunds its components, when in the phase/time sell advice appears (pre-buy check vs standalone), and whether sell suggestions integrate with the §8.2 "what to skip" output or form their own section.
-- Alternatives: (a) full spec section in SPECS.md now — rejected, the verdict on #180 is pending and a full spec would imply implementation intent; SPECS §8.2 carries only a pointer to this entry; (b) hardcoded quest-item exclusion list — rejected by the owner guardrails, the D-083 taxonomy already encodes the classes and stays current with patches.
-- Status: **PROPOSED** — owner reviews before any implementation ticket; no code while the #180 verdict is NO-GO.
+- Alternatives: (a) full spec section in SPECS.md now — rejected, the verdict on #180 was pending when this entry was written (resolved by D-140 on 2026-12-10) and a full spec would imply implementation intent; SPECS §8.2 carries only a pointer to this entry; (b) hardcoded quest-item exclusion list — rejected by the owner guardrails, the D-083 taxonomy already encodes the classes and stays current with patches.
+- Status: **PROPOSED** — no code until the owner accepts this entry; v3 sequencing per D-166.
 
 ### D-144 — LCU champ-select reader: Rust transport, kill switch, mapping contract — ACCEPTED (owner, 2026-11-29) (BL-041a, #97)
 
@@ -1727,7 +1732,7 @@ Update (2026-11-30, B-117) — ACCEPTED (owner, 2026-11-30): items 1, 2 and 4 ar
 
 Open point (PROPOSED, gap no decision covers; assumption used): after "Confirm draft" nothing is flagged auto and `confirmed` stays true, so a new session clears nothing and auto-fill stays frozen until "Resume auto-fill" or New game. Changing that (for example resuming automatically at a new session) needs an owner decision.
 
-### D-147 — Live Client Data reader: narrow endpoints, default-off kill switch, GameState mapping contract — PROPOSED (BL-042a, #99)
+### D-147 — Live Client Data reader: narrow endpoints, default-off kill switch, GameState mapping contract — ACCEPTED (owner, 2026-11-29) (BL-042a, #99), item 3 amended by D-140
 
 - Context: BL-042a (#99) implements the Live Client Data leg of SPECS §9 (D-105). Owner ruling 2026-11-29 (D-140): LCD is GO for read/measure only on NARROW endpoints — `/liveclientdata/allgamedata` is explicitly excluded, the kill switch defaults to DISABLED, and polling must stop/back off out of game. The ticket's `allgamedata` scope text is overridden by this ruling where they conflict.
 - Decision (implementation, pending owner review):
@@ -1742,6 +1747,8 @@ Open point (PROPOSED, gap no decision covers; assumption used): after "Confirm d
 - Alternatives: (a) TS-side `fetch` — rejected, CSP `connect-src` lacks `127.0.0.1` and would need a scope/CSP change for no benefit; (b) `allgamedata` single call — rejected by the owner ruling; (c) `activeplayer` for the local-player marker and own gold — rejected, endpoint excluded; (d) identifying `me` as the only non-bot — rejected, real games have no bot markers and practice-tool assumptions would silently misidentify in normals; (e) fixed-interval polling without backoff — rejected, it busy-loops on the dead port out of game.
 - Consequences: `ui/src/live-client/` (`live-client-types`, `live-client-map`, `live-client-client`, `live-client-poller`) is the module BL-043+ consumes; nothing is wired into any screen and `apps/web`/`packages/engine`/`packages/shared` are untouched (GameState already existed). Real-game validation is pending — fixtures only; the first live run should confirm `championName`↔catalog matching, `gameTime` semantics and the local-player hint strategy (follow-ups belong on #99 or the game-screen ticket).
 - Status: **ACCEPTED** (owner, 2026-11-29) — narrow endpoints only, default-off kill switch, backoff out of game, honest GameState gaps, hint-based local-player identification. No UI surface ships in this ticket.
+
+Update (2026-12-10, D-140 sign-off): item 3 is amended for personal use. `liveClientEnabled` becomes on by default (absent = on, like `lcuEnabled`) and gets a Settings toggle as the off switch; "disabled by default" is required again only before any public distribution. Not implemented yet: the default and the toggle change in the first v3 ticket, together with the D-150 transport fix (see the D-166 update). The endpoint list and every other item are unchanged.
 
 ### D-148 — SUPPORT role-quest slot counts Control Ward (2055), not the Stealth Ward trinket (3340) — ACCEPTED (owner, 2026-11-30)
 
@@ -1765,6 +1772,8 @@ Open point (PROPOSED, gap no decision covers; assumption used): after "Confirm d
 - Candidate implementations once the result is known: (a) HTTPS confirmed: `DEFAULT_BASE_URL = https://127.0.0.1:2999` and `.danger_accept_invalid_certs(true)` on the Live Client client, with the loopback-only justification D-144 item 2 records for the LCU client (B-123 already enforces no proxy and no redirects); existing tests keep using `http://` stubs; add one test that an `https://` base URL pointing at a plain-HTTP stub yields `unavailable`/`request-failed`; update D-147 item 1, SPECS §9 and the `live_client.rs` comments. (b) If the answer differs between game versions: try HTTPS first and fall back to HTTP, as the probe does (one extra refused connection per poll out of game; the poller's backoff bounds it).
 - The endpoint list does not change (D-140 annotation list unaffected); the reader stays off by default (D-147 item 3) and no screen consumes it yet.
 - Status: PROPOSED (gap: needs a fact about a running game, not only an approval).
+
+Update (2026-12-10, owner, D-166 update): the first v3 ticket implements candidate (b), HTTPS first with HTTP fallback, so no probe run is needed before it. This entry stays PROPOSED until that ticket records which protocol real games answer.
 
 ### D-151 — `matches --refresh` visits the least recently refreshed players first — ACCEPTED (owner, 2026-11-30)
 
@@ -1915,13 +1924,19 @@ Open point (PROPOSED, gap no decision covers; assumption used): after "Confirm d
 - Implementation (branch `feat/about-legal-notice`): Riot's non-endorsement boilerplate (Developer Portal wording, `docs/reports/bl-040-riot-policy.md`) is shown at the bottom of every screen, because the policy asks for a readily visible location; Settings gains an "About" section with the data sources. The registration text is `docs/reports/riot-product-registration.md`.
 - Status: ACCEPTED (owner, 2026-12-09). App part implemented; the owner still submits the registration update on the Developer Portal.
 
-### D-166 — v2 and v3 scope; aggregate scope — ACCEPTED (owner, 2026-12-09)
+### D-166 — v2 and v3 scope; aggregate scope — ACCEPTED (owner, 2026-12-09), item 2 amended by the D-140 sign-off (2026-12-10)
 
 - Decision:
   1. Implement v2 (runes, summoners, starters, blended ranking) and then v3 (in-game items, "fed" option, sell advice).
   2. v3 ships behind a flag that is off by default, and is not released while Riot has not confirmed in writing (D-140 stays the gate; D-143 guardrails apply). v3 work does not start before the D-168 estimation core is active in the app: the owner runs CI, ETL, backtests, manual tests and merges, so the scope is sequenced.
   3. Aggregates stay limited to Summoner's Rift ranked solo/duo (queue 420, D-141 / BL-062). ADC and Mid stay minimal (D-097).
 - Status: ACCEPTED (owner, 2026-12-09).
+
+Update (2026-12-10, D-140 sign-off; owner answers to the BL-040a review): item 2 is amended.
+
+- "Released" means public distribution. For personal use, v3 runs in the owner's build with in-game advice on by default and a Settings toggle as the off switch (D-140, D-147 update). Off by default and Riot's written answer are required only before any public distribution.
+- The "no v3 work before the D-168 estimation core is active" sequencing is removed. D-168 is the draft model (champion priors, hierarchy, calibration); the item recommender has its own engine (`packages/engine/src/items/`) and data (`item_build`), so the core is not a prerequisite.
+- The real prerequisite is the Live Client transport (B-125, D-150): the first v3 ticket implements D-150 option (b), HTTPS first with HTTP fallback, so the reader works whichever protocol the game client answers, without a manual probe run. D-150 stays PROPOSED until that ticket.
 
 ### D-167 — ETL state as self-contained chunks; each run uploads only new data — ACCEPTED (owner, 2026-12-09) as direction, amends D-078
 

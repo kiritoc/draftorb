@@ -30,6 +30,7 @@ Needs the Rust toolchain (rustup; MSVC build tools on Windows) on top of Node + 
 
 - `pnpm --filter @draftorb/desktop tauri dev` runs the app with Vite hot reload.
 - `pnpm --filter @draftorb/desktop tauri build --no-bundle` builds the frontend and the release binary (`src-tauri/target/release/draftorb`); `tauri build` without `--no-bundle` also produces the NSIS installer (see "Installing the Windows app" below).
+- `cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml` runs the Rust unit tests of the shell (also run by the `windows` CI job, B-095; not part of `pnpm check`).
 - A plain `cargo build` produces a dev-mode binary that loads the Vite dev URL and shows a connection error without a dev server; use `tauri build` for a production binary.
 - Settings live in the program's config directory as `settings.json` (not in the webview storage).
 

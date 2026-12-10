@@ -69,7 +69,16 @@ Live handoff log for DraftOrb. Newest entries first. Historical session logs liv
   `cargo test` 45 passed locally. Not checked: a running Tauri window, any CI run.
   - Not done in step 0: B-157 needs an owner decision (proposed: an opt-in environment variable read by both `report_metrics` and `apps/desktop/scripts/bench.ts`).
 
-- Blockers / next step: step 0 is merged except B-157 (needs an owner decision: an opt-in environment variable read by both `report_metrics` and `apps/desktop/scripts/bench.ts`). Next: D-169 plumbing (step 2), then the evaluation harness with the persistence test (step 3) and per-role `k0` (D-168). Each D-170 experiment needs its own acceptance. Owner actions still open from earlier handoffs: real champ-select captures (D-158 item 4), the Live Client probe (D-140, D-150), the `cargo test` CI step (B-095).
+- D-169 data plumbing (2026-12-10), local stacked branches on top of `docs/measured-volume-and-spread`, not pushed. Each branch starts from the previous one and is one commit:
+  1. `feat/d169-collection-source`: migration 024 `matches.collection_source` ('seed', 'pool', NULL = unknown), written at ingestion.
+  2. `feat/d169-timeline-sampling`: pending timelines by current patch first, then a salted SHA-256 of the match id (`match-hash.ts`). The workflow `--limit 200` is unchanged.
+  3. `feat/d169-sealed-holdout-rule`: `isSealedHoldout` (10% of matches created from 2026-12-11T00:00:00Z). The adoption date is an assumption for the owner to confirm. Membership only; excluding sealed matches from aggregates belongs to the harness.
+  4. `feat/d169-run-measurements`: per-endpoint call counting and a `Run report:` line at the end of every `matches` run.
+  5. `feat/d169-match-time-experience`: `loadMatchTimeExperience`, no consumer yet.
+
+  `pnpm check` is green on the last branch (227 files, 2,409 tests). No CI run, no real ETL run.
+
+- Blockers / next step: step 0 is merged except B-157 (needs an owner decision: an opt-in environment variable read by both `report_metrics` and `apps/desktop/scripts/bench.ts`). Owner: merge the D-169 branches in order (the first one adds a migration that the next scheduled ETL run applies to the private state database; watch that run), then read the `Run report:` lines of the first runs to settle D-160 items 2 and 4 and the timeline limit. Next for me: the evaluation harness with the persistence test (step 3) and per-role `k0` (D-168). Each D-170 experiment needs its own acceptance. Owner actions still open from earlier handoffs: real champ-select captures (D-158 item 4), the Live Client probe (D-140, D-150).
 - Pitfalls: the owner forbade `gh` for this session. One read-only `gh run list` / `gh pr list` ran before that instruction; nothing here relies on its output. Issue status, CI and ETL run results were not checked.
 
 ### Previous handoff (BL-066 pick layout)

@@ -34,7 +34,7 @@ No other LCU endpoint is called. No summoner names, Riot IDs or chat are read.
 
 ## Live Client Data API, local, read-only
 
-Off by default (`liveClientEnabled`), GET only, on `127.0.0.1:2999`. Not used by any screen yet; in-game advice stays off until Riot confirms in writing (D-140).
+GET only, on `127.0.0.1:2999`. Not used by any screen yet and currently off by default (`liveClientEnabled`). In-game item suggestions (several options, one highlighted, never a single prescription) are planned for the owner's personal use: reading will then be on by default, with a Settings toggle to turn it off (D-140, D-166).
 
 | Endpoint                         | Use                                                                                                           |
 | -------------------------------- | ------------------------------------------------------------------------------------------------------------- |

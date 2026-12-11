@@ -401,6 +401,16 @@ Mapping the quoted text to the project's planned uses. **This is not a GO/NO-GO;
 
 ---
 
+## Draft question for Riot (pending written answer — required before public distribution)
+
+Recorded 2026-12-10 at owner sign-off (D-140, BL-040a, issue #180): the LCU, the Live Client Data API and the in-game advice feature are **GO for personal, single-user use**. Riot's written answer is still required before any public distribution. Keep this text verbatim; send it via the Developer Portal / DevRel Discord when the owner wants to go public. A follow-up issue tracks the pending written answer (#180 closes with the BL-040a PR).
+
+> DraftOrb is a personal, single-user, local-only Windows companion registered as a personal product on the Developer Portal. It reads the League Client API (champ select session) and the Live Client Data API (`/liveclientdata/*`, read-only polling, narrow endpoints) to _display_ champion suggestions before the game and, potentially, item suggestions during the game. It does not read memory, inject input, overlay inside the game client, or use third-party data. Question: does Riot consider read-only use of the LCU and Live Client Data APIs for a personal companion app permissible under the Game Integrity / Third-Party Software policies, and specifically — are dynamic in-game item recommendations that present options (not prescriptions) within the "highlight decisions that give multiple choices" allowance, or do they fall under unapproved "game-session-specific information" / "apps that dictate player decisions"?
+
+If the answer allows the advice feature for wider distribution, the recorded guardrails apply: several options with one highlighted recommendation, never a single prescription (D-143); narrow endpoints only (no `allgamedata`); kill switch; reading and advice disabled by default; polling stops out of game; per-major-patch re-verification of the verdict.
+
+---
+
 ## Could NOT verify from a primary source
 
 1. **Whether LCU and/or Live Client Data endpoints are "Riot Games API" under the API Terms definition** ("currently accessible through the Riot Developer Site"). The local endpoints are documented on the developer site but are not keyed API calls; the terms' scope clause does not explicitly address localhost APIs.

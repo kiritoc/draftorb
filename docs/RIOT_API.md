@@ -109,5 +109,5 @@ Not implemented in `RiotClient` yet: `getMatchTimeline` exists but is not used y
 ## Third-party/in-game tools (E6/E7)
 
 - Live Client Data API is official and local. LCU API is unofficial but widely used.
-- Read Riot's current policy on in-game assistance tools BEFORE shipping E6/E7. Record conclusion in DECISIONS.md. Never read game memory, never automate inputs.
-- Add the required legal notice ("not endorsed by Riot Games") to the site.
+- Read Riot's current policy on in-game assistance tools BEFORE shipping E6/E7. Record conclusion in DECISIONS.md. Never read game memory, never automate inputs. Done: D-140 (GO for personal use, in-game advice included, 2026-12-10; Riot's written answer required before any public distribution).
+- Add the required legal notice ("not endorsed by Riot Games") to the site. Done in the desktop app (D-165).

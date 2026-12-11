@@ -16,6 +16,20 @@ Live handoff log for DraftOrb. Newest entries first. Historical session logs liv
 ## Current handoff
 
 - Date: 2026-12-11
+- Branch/PR: `feat/bl-078-auto-publish` (BL-078), cut from `main` at `a28e07a`.
+- State: REVIEW
+- Done: the scheduled `etl.yml` now keeps the app's data fresh (D-160 item 7, update in DECISIONS):
+  - after the state snapshot of a successful run, `backtest draft --roles=SUPPORT,TOP,JUNGLE` refreshes `data/public/backtest-draft.json`, bounded by `BACKTEST_TIME_LIMIT` (30 min) and non-fatal (`::warning::`, report written to a temp path and moved into place only on success);
+  - `publish-public --dry-run --out=…` builds and scans the archive as the last step of `refresh`, then a new `publish-public` job (only job with `contents: write`, no repository code) replaces `aggregates.tar.gz` on `data-latest`;
+  - `docs/SETUP.md` describes the automatic refresh.
+- Files touched: `.github/workflows/etl.yml`, `docs/SETUP.md`, `docs/DECISIONS.md` (D-160 update), `docs/PROGRESS.md`.
+- Tests: workflow parsed with PyYAML (jobs, `needs`, permissions, step order checked); the backtest step's shell block was run against stub `timeout`/`pnpm` commands for success, failure, timeout and no-report cases (each case ends with exit 0, a warning when expected, no partial or stale report left). Prettier on the touched files. Not run: the workflow itself, `publish-public --dry-run` on real exports, the backtest on the real database (no local data, B-090).
+- Blockers / next step: owner runs `etl.yml` by `workflow_dispatch` once the PR is merged and reads: the backtest step duration (logged as "Backtest report refreshed in Ns"), the "Packed … MiB" line of the archive build, and the `data-latest` asset timestamp. If the backtest needs more than 30 min, either raise `BACKTEST_TIME_LIMIT` within the job budget or move it to its own cadence. If one export file passes the 8 MiB scan cap of `publish-public`, the build fails visibly; raising that cap is out of BL-078's scope.
+- Pitfalls: `feat/bl-042b-game-screen` also edits this file; expect a conflict in this section.
+
+### Previous handoff (BL-042b game screen, first v3 ticket)
+
+- Date: 2026-12-11
 - Branch/PR: split into two PRs on 2026-12-11 (owner decision, D-120 deviation accepted): `fix/b-125-lcd-https-transport` (transport only, `Fixes B-125`) and `feat/bl-042b-game-screen` (stacked on the fix, `Closes #100` — BL-042b is the closest ticket; the first v3 ticket has no issue of its own). The original combined branch `feat/v3-live-client-game-screen` (commit `744b827`) is kept for reference; its content equals the union of the two PR branches.
 - State: REVIEW
 - Done (first v3 ticket, owner scope in chat):
@@ -28,7 +42,7 @@ Live handoff log for DraftOrb. Newest entries first. Historical session logs liv
 - Blockers / next step: owner plays one game with the app open: the Game screen status line shows which scheme answered; record it in D-150 (then ACCEPTED or amended). Check that champion names match in the client's language, that the drafted champion identifies you, and the item options. Next v3 tickets: the "fed" option, manual entry of missing fields, win/lose/even display, B-181; sell advice waits for D-143.
 - Pitfalls: the session did not use `gh` (owner instruction): the issue text, its acceptance criteria and the board were not read or updated. The Game screen polls from launch, also while another tab is open; out of game that is two refused loopback connections per poll on the 2 s to 15 s backoff.
 
-### Previous handoff (2026-12-10 BL-040a sign-off)
+### Previous handoff (BL-040a Riot GO)
 
 - Date: 2026-12-10
 - Branch/PR: `docs/bl-040a-riot-go`, docs only, pushed; PR to open (title with `BL-040a`, body `Closes #180`).

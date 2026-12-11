@@ -7,9 +7,12 @@ name: ETL refresh
 # matches and configured profiles, re-aggregates and re-exports data/public,
 # then publishes a new `state-*` release with `DraftOrb.sqlite.gz` (always,
 # partial progress included) and `public-exports.tar.gz` (only on success).
+# On success it also refreshes the draft backtest report and republishes the
+# public `data-latest` asset the desktop app downloads at launch (BL-078,
+# D-160 item 7).
 #
-# The app is local-only: nothing is committed to main and no deploy workflow
-# exists. Exports reach the app via `pnpm etl pull`.
+# Nothing is committed to main and no deploy workflow exists. The app reads
+# the public `data-latest` release; `pnpm etl pull` still serves local runs.
 #
 # Secrets: RIOT_API_KEY (Riot key) and STATE_REPO_TOKEN (fine-grained PAT with
 # Contents read/write on the state repo only — GITHUB_TOKEN cannot reach it).
@@ -26,7 +29,9 @@ name: ETL refresh
 # Ingestion still runs against the SQLite state restored from / published to
 # the PRIVATE state repo — the database never enters this repository and
 # workflow artifacts are never used for it (public-repo artifacts are
-# publicly downloadable). Manual `workflow_dispatch` runs remain available.
+# publicly downloadable). The only artifact is the public aggregates archive
+# handed to the `publish-public` job, which is public data by design.
+# Manual `workflow_dispatch` runs remain available.
 on:
   schedule:
     - cron: '37 */12 * * *' # every 12h, off-peak minute
@@ -47,6 +52,11 @@ env:
   DB_FILE: DraftOrb.sqlite.gz
   DRAFTORB_DB_PATH: ${{ github.workspace }}/data/DraftOrb.sqlite
   EXPORTS_FILE: public-exports.tar.gz
+  # BL-078: wall-clock bound of the draft backtest step (GNU `timeout`
+  # duration). Ingest budgets (240 + 60 min) plus the other steps already
+  # take up to ~5h10 of the 360-minute job, so the backtest gets 30 min.
+  BACKTEST_TIME_LIMIT: 30m
+  PUBLIC_ASSET: aggregates.tar.gz
 
 jobs:
   refresh:
@@ -298,6 +308,39 @@ jobs:
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "uploaded=true" >> "$GITHUB_OUTPUT"
 
+      # BL-078 (D-160 item 7, D-133): refresh the frozen-holdout draft backtest
+      # so the archives carry a report for the patch they ship. It runs only
+      # after a successful pipeline (implicit success(), so after
+      # `validate-export`) and after the state snapshot: it only reads the
+      # database, so a slow or failed backtest can never delay or block it.
+      # Bounded and non-fatal like `profile-sync`/`timeline`: data freshness
+      # wins. The report is written to a temp path and moved into data/public
+      # only on success, so a failed or killed run never ships a partial or
+      # stale report; without one the app keeps matchup layers off (D-133
+      # fail-safe). The duration is logged for the cadence review.
+      - name: Refresh draft backtest report (bounded, non-fatal)
+        run: |
+          start=$(date +%s)
+          report="$RUNNER_TEMP/backtest-draft.json"
+          rm -f "$report" data/public/backtest-draft.json
+          if timeout --kill-after=30s "$BACKTEST_TIME_LIMIT" \
+            pnpm etl backtest draft --roles=SUPPORT,TOP,JUNGLE --out="$report"; then
+            if [ -f "$report" ]; then
+              mv "$report" data/public/backtest-draft.json
+              echo "Backtest report refreshed in $(( $(date +%s) - start ))s"
+            else
+              echo "::warning::backtest wrote no report (no database?); publishing without backtest-draft.json"
+            fi
+          else
+            status=$?
+            rm -f "$report"
+            if [ "$status" -eq 124 ] || [ "$status" -eq 137 ]; then
+              echo "::warning::backtest exceeded $BACKTEST_TIME_LIMIT after $(( $(date +%s) - start ))s; publishing without backtest-draft.json (matchup layers stay off)"
+            else
+              echo "::warning::backtest failed (exit $status) after $(( $(date +%s) - start ))s; publishing without backtest-draft.json (matchup layers stay off)"
+            fi
+          fi
+
       # Exports are packed and uploaded only when the whole pipeline succeeded
       # (implicit success()): a failed run keeps the previous exports.
       - name: Scan exports for leaked secrets
@@ -342,3 +385,59 @@ jobs:
             echo "Deleting old state release $tag"
             gh release delete "$tag" --repo "$STATE_REPO" --cleanup-tag --yes
           done
+
+      # BL-078 (D-160 item 7, D-123): build the public archive with the same
+      # command and safety scans as a manual publish (`publish-public` packs
+      # latest.json, the patch tree, champion-tags.json and the optional
+      # backtest-draft.json, scans for PUUIDs/keys and runs
+      # check-public-paths). `--dry-run` stops before the upload: the upload
+      # runs in the `publish-public` job below, the only job with write access
+      # to this repository, so no third-party package ever runs next to a
+      # write token. Last in the job, so a failure here fails the workflow
+      # visibly without blocking the state release above. No warning guard:
+      # a failed publish must be seen.
+      - name: Build public aggregates archive
+        run: pnpm etl publish-public --dry-run --out="$RUNNER_TEMP/public/$PUBLIC_ASSET"
+
+      - name: Hand the public archive to the publish job
+        uses: actions/upload-artifact@v7
+        with:
+          name: public-aggregates
+          path: ${{ runner.temp }}/public/${{ env.PUBLIC_ASSET }}
+          if-no-files-found: error
+          retention-days: 1
+
+  # BL-078: replaces the `data-latest` asset the desktop app downloads at
+  # launch (D-123 rolling tag). Runs only when `refresh` fully succeeded
+  # (needs + implicit success()), so a failed `validate-export` or safety
+  # scan never reaches the app. This job holds the only write-scoped token
+  # and runs no repository code: it downloads the archive built and scanned
+  # above and calls the preinstalled gh CLI.
+  publish-public:
+    needs: refresh
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write # release asset upload on this repository only
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: public-aggregates
+          path: ${{ runner.temp }}/public
+
+      - name: Publish public aggregates to data-latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PUBLIC_TAG: data-latest
+        run: |
+          set -euo pipefail
+          asset="$RUNNER_TEMP/public/$PUBLIC_ASSET"
+          if gh release view "$PUBLIC_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$PUBLIC_TAG" "$asset" --repo "$GITHUB_REPOSITORY" --clobber
+            echo "Updated $PUBLIC_ASSET on release $PUBLIC_TAG"
+          else
+            gh release create "$PUBLIC_TAG" "$asset" --repo "$GITHUB_REPOSITORY" \
+              --title "Public aggregates" \
+              --notes "Public shared aggregates for DraftOrb (D-111): latest.json + the patch export tree. No profiles/, no SQLite, no credentials. Regenerate with \`pnpm etl publish-public\`."
+            echo "Created release $PUBLIC_TAG with $PUBLIC_ASSET"
+          fi

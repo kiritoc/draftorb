@@ -1775,6 +1775,14 @@ Update (2026-12-10, D-140 sign-off): item 3 is amended for personal use. `liveCl
 
 Update (2026-12-10, owner, D-166 update): the first v3 ticket implements candidate (b), HTTPS first with HTTP fallback, so no probe run is needed before it. This entry stays PROPOSED until that ticket records which protocol real games answer.
 
+Update (2026-12-11, first v3 ticket, branch `fix/b-125-lcd-https-transport`): candidate (b) is implemented in `live_client.rs`.
+
+- Every poll tries `https://127.0.0.1:2999` first, then `http://127.0.0.1:2999`. The client accepts the self-signed certificate (`danger_accept_invalid_certs(true)`, justified as in D-144 item 2: loopback only, no proxy, no redirects, B-123).
+- Fallback rule: the next scheme is tried only when the current one got no HTTP answer at all (connection refused, TLS failure, timeout). Once a server answered, even with an error status, its error is reported and the other scheme is not tried; playerlist uses the scheme that answered gamestats. Out of game both attempts are refused at once, and the poller's backoff bounds the extra attempt. Worst case per poll: three 2 s request timeouts, under the 8 s poll cap.
+- The `ok` payload carries `transport: "https" | "http"`, so the owner can record the protocol from the first real game without the probe once the Game screen displays it (follow-up PR). `DRAFTORB_LCD_BASE_URL` stays a single base URL with no fallback.
+- Tests: an `https://` base on a plain-HTTP stub is `request-failed`; HTTPS then HTTP on the same stub answers over HTTP; an answered HTTP 404 does not fall back; refused on both schemes names both in the message. Not tested: a real TLS server (no self-signed test server in the dev dependencies) and a real game.
+- Still PROPOSED: which protocol real games answer is not recorded yet.
+
 ### D-151 — `matches --refresh` visits the least recently refreshed players first — ACCEPTED (owner, 2026-11-30)
 
 - Context: `selectPlayers` orders completed players by pool match, then `rank_score` descending, then puuid (BL-023, D-102). With `etl.yml` running `matches --refresh --time-budget 240` and a refresh pass longer than the budget (B-071 logged player 1408 of 1650 after six hours), the same lowest-ranked players were skipped on every run; their cursors aged and their older games became unreachable under the per-player listing cap. Review finding TS-26, bug B-130.

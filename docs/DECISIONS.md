@@ -2076,10 +2076,10 @@ Update (2026-12-10, D-140 sign-off; owner answers to the BL-040a review): item 2
   - The matchup ranking stays "not validated" (D-161): this does not activate it or change the default view. `tune-priors` keeps its old narrow grid.
 - Status: ACCEPTED (owner, 2026-12-10). Implemented on branch `feat/matchup-priors`. Report: `data/public/backtest-matchup-persistence.json` (local artifact, gitignored like the other `backtest-*.json`).
 
-### D-173 — Game screen, first v3 ticket: scope and interpretations — PROPOSED
+### D-173 — Game screen, first v3 ticket: scope and interpretations — ACCEPTED (owner, 2026-12-11)
 
 - Context: the first v3 ticket (owner, 2026-12-11, in chat, translated from French: "the first v3 ticket: the D-150 transport, HTTPS first with HTTP fallback, then `liveClientEnabled` on by default with a Settings toggle, then the Game screen") enables the Game tab. GOALS "Game screen" lists item advice for win/lose/even, a "fed" option, sell advice, and "only your own champion is mandatory". The issue text was not read (the owner asked for no `gh` in this session), so the choices below are assumptions recorded per golden rule 9.
-- Decision (implemented on branches `fix/b-125-lcd-https-transport` + `feat/bl-042b-game-screen`, pending owner review):
+- Decision (implemented on branches `fix/b-125-lcd-https-transport` + `feat/bl-042b-game-screen`, accepted by the owner 2026-12-11):
   1. **One switch for reading and advice.** The Settings toggle "In-game reading and item advice" writes `liveClientEnabled` (D-147 update) and is the off switch D-140 asks for: no reading means no advice, so a second advice flag would add nothing.
   2. **Mounted from launch, hidden like Pick.** The Game screen polls in the background through the existing poller (2 s, backoff to 15 s while no game answers), so the game is on screen as soon as the tab opens. "New game" remounts it. No automatic tab switch (D-164 owns window behavior).
   3. **Local player.** The pick-screen handoff (drafted champion, drafted role as tiebreak) is the hint (D-147 item 6). When it does not identify the player, the screen asks "Which champion are you?" over the matched players, with a warning border; the answer wins over the handoff and is dropped when no game is running, so it never leaks into the next game. Champion names that do not match the catalog are listed and left out of the advice, never guessed; the lookup adds the Data Dragon icon base name (`MonkeyKing`) as an alias that never overrides a display name.
@@ -2087,4 +2087,4 @@ Update (2026-12-10, D-140 sign-off; owner answers to the BL-040a review): item 2
   5. **Role.** The game client's position for the local player, else the drafted role, else the role selected on the pick screen.
   6. **Out of this ticket.** The "fed" enemy/ally option, manual entry of other missing fields, an explicit win/lose/even display (the engine's state bucket shows only through its reasons, and gold is not exposed, D-105), sell advice (D-143 stays PROPOSED) and the distinct-player count on item picks (`ItemPick` does not carry it; build rows are already gated at export, B-180).
 - Alternatives: (a) mount the Game screen only while its tab is open — rejected, the first snapshot would wait for the tab and per-game answers would be lost on tab switches; (b) a separate advice toggle — rejected per item 1; (c) highlight even a lone option — rejected, it would be a single prescription.
-- Status: PROPOSED (owner review of items 1-6).
+- Status: ACCEPTED (owner, 2026-12-11).

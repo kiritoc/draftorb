@@ -16,6 +16,21 @@ Live handoff log for DraftOrb. Newest entries first. Historical session logs liv
 ## Current handoff
 
 - Date: 2026-12-11
+- Branch/PR: `feat/d161-rolling-harness` (BL-079, issue #267), stacked on `feat/bl-042b-game-screen` (owner instruction: the game screen is in Windows testing and merges later). PR base is `feat/bl-042b-game-screen`; retarget to `main` after it merges.
+- State: REVIEW
+- Done:
+  - `pnpm etl backtest rolling` (D-161 items 1-4 and 6-8; choices in D-174, PROPOSED). Pure core `packages/etl/src/backtest/rolling.ts`: masked drafts, seven variants (baseline, full, one ablation per layer), candidate-centered predictions, rank-kernel weights, weighted log-loss/Brier/calibration slope, pooled match-unit bootstrap with the item 4 status, size rule, agreement and difference consistency. Command `packages/etl/src/commands/backtest-rolling.ts`: window of closed patches, training in memory on earlier patches only, hash-capped sample, `--sealed` mode. Report `data/public/backtest-rolling.json` (or `backtest-sealed.json`); nothing in the app reads it yet.
+  - `buildEngineDataForPatches` moved to `packages/etl/src/backtest/engine-data.ts` and now excludes sealed matches; the frozen `backtest draft` also drops sealed rows (B-182, FIXED).
+  - `HASH_SALT` gains `rollingSample` and `rollingMask`.
+  - First real-data run (2026-12-11, `pnpm etl pull --db` then `pnpm etl backtest rolling --resamples=1000`): window 16.21-16.23, 8,000 of 12,884 / 34,905 / 106,392 matches evaluated per patch, 144,000 picks, size rule met (24,000 matches per role). Wall 1,843 s (~31 min), peak RSS ~2.9 GiB; per-patch 100 s / 536 s / 1,205 s (grows with the training window). Sample cap kept at 8,000. Full numbers in `docs/reports/d161-rolling-first-run.md`: centered model Δlog-loss -0.000095 [-0.000245, +0.000054] `negative`; all five layers `negative` at |Δ| ≤ 0.00004; constant reference 0.69315, side-only 0.69231, baseline 0.69309.
+- Files touched: `packages/etl/src/backtest/{rolling.ts,rolling.test.ts,engine-data.ts,draft.ts}`, `packages/etl/src/commands/{backtest.ts,backtest-rolling.ts,backtest-rolling.test.ts}`, `packages/etl/src/match-hash.ts`, `docs/{DECISIONS,BUGS,TESTING,SETUP,PROGRESS}.md`, `docs/reports/d161-rolling-first-run.md`.
+- Tests: 31 harness tests (21 core, 10 command on a seeded database); sealed exclusion and centering mutation-checked. `pnpm check` green. Real run done on the owner's database; `--sealed` not run (once per model version, none here).
+- Blockers / next step: owner reviews D-174 (PROPOSED, 12 implementation choices) and the 8,000 sample cap, then merges; retarget the PR to `main` once `feat/bl-042b-game-screen` merges. Watch per-patch runtime growth: it scales with the training window, so a future window may need a lower cap or a faster training path.
+- Pitfalls: the branch carries the whole game screen diff until `feat/bl-042b-game-screen` merges; its PR is based on that branch, not `main`. `data/public/backtest-rolling.json` is gitignored — do not commit it.
+
+### Previous handoff (BL-078 auto-publish)
+
+- Date: 2026-12-11
 - Branch/PR: `feat/bl-078-auto-publish` (BL-078), cut from `main` at `a28e07a`.
 - State: REVIEW
 - Done: the scheduled `etl.yml` now keeps the app's data fresh (D-160 item 7, update in DECISIONS):

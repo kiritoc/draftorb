@@ -8,6 +8,7 @@
 4. **Web**: smoke tests (render, select champions, see recommendations).
    **Desktop shell (Rust)**: `cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml` (file allowlists, cache paths, kill switches, LCU and Live Client readers). Runs in the `windows` CI job (B-095), not in `pnpm check`.
 5. **Vision (E7)**: evaluation harness on a screenshot dataset (accuracy per resolution/UI scale/language).
+6. **Offline model evaluation** (real data, owner-run, not part of `pnpm check`): `pnpm etl backtest draft` (frozen latest-patch holdout, scheduled by BL-078), `pnpm etl backtest persistence` and `matchup-persistence` (prior strengths, D-161 item 10, D-172), and `pnpm etl backtest rolling` (D-161 items 1-4 and 6-8: rolling window of closed patches, masked drafts, candidate-centered layer ablation, pooled paired bootstrap, 5,000 games per role, Diamond rank kernel; choices in D-174). `pnpm etl backtest rolling --sealed` evaluates the sealed holdout once per model version and must never run from a workflow. Their unit tests use seeded databases only.
 
 ## Golden scenario ideas (engine)
 

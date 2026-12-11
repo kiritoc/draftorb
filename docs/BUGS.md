@@ -6,6 +6,7 @@ Severity: S1 blocker, S2 major, S3 minor, S4 cosmetic. Status: OPEN, INVESTIGATI
 
 | ID    | Sev | Area           | Title                                                                                                                                                                                                                                                                  | Status | Found by/date              | Ticket                      |
 | ----- | --- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | -------------------------- | --------------------------- |
+| B-183 | S2  | etl            | `publish-public` refused any publishable file above its 8 MiB scan cap, so the scheduled "Build public aggregates archive" step failed on `16.24/roles/TOP/enemy-pairs.json` and the `data-latest` asset was never updated                                             | FIXED  | ETL run/2026-12-11         | fix/b-183-publish-scan-cap  |
 | B-182 | S3  | etl            | The frozen `backtest draft` report (run by every scheduled ETL since BL-078) trained on and evaluated sealed holdout matches, which D-161 item 2 keeps out of every training step and every scheduled evaluation                                                       | FIXED  | code review/2026-12-11     | feat/d161-rolling-harness   |
 | B-181 | S4  | engine+desktop | Item picks (`ItemPick`) carry `nEff` and pick share but not the distinct-player count, so the Game screen cannot show it (D-102); rows are already gated at export                                                                                                     | OPEN   | v3 game screen/2026-12-11  | —                           |
 | B-180 | S2  | desktop        | LCU lockfile process probe picked `LeagueClient` (emitted first, unreadable `Path`), so `find_lockfile()` reported `lockfile-missing` on non-default installs                                                                                                          | FIXED  | owner/2026-12-05           | #264                        |
@@ -168,6 +169,15 @@ Review notes that predate the bug log live in [Review history](#review-history) 
 - Fix (commit/ticket): none yet.
 
 ## Fixed
+
+### B-183 — `publish-public` scan cap blocked the public aggregates publish — FIXED
+
+- Severity / Area: S2 / etl (`packages/etl/src/commands/publish-public.ts` `scanPublishSet`, `MAX_SCAN_BYTES`; surfaced by the BL-078 scheduled `etl.yml` run)
+- Steps to reproduce: run `pnpm etl publish-public --dry-run` (or the scheduled `ETL refresh` workflow) once a manifest-covered export file passes 8 MiB — `data/public/16.24/roles/TOP/enemy-pairs.json` did on 2026-12-11.
+- Expected / Actual: expected the publishable set to be scanned and packed; actual `Publishable set failed the safety scan; refusing to publish: 16.24/roles/TOP/enemy-pairs.json: exceeds 8388608 scan cap`, exit 1, so the archive was never built, the `publish-public` job was skipped and `data-latest` stayed stale. The private `state-*` release was unaffected (uploaded earlier in the job).
+- Environment: GitHub `ubuntu-latest`, Node 22; the same file is ~8.3 MB locally, so the margin was already razor-thin and grows with match volume.
+- Suspected cause: `MAX_SCAN_BYTES` was a fixed 8 MiB refusal so a stray huge file could not stall the whole-file `readFileSync` scan; generated exports legitimately outgrow any fixed cap (same failure mode as B-177 in `check-secrets`).
+- Fix (commit/ticket): the content scan now streams each file in 8 MiB pieces cut right after a char outside the secret alphabet `[A-Za-z0-9_+/=-]` — no token can be split and the regex lookarounds see the same neighbours as a whole-file scan (the B-177 `check-secrets` pattern). The fixed cap became a 1 GiB sanity ceiling reported as `exceeds scan cap`, never a silent skip. Regression tests: a clean >8 MiB file scans clean, a PUUID planted beyond the first chunk is caught, tiny `chunkBytes` pieces still catch every needle type across multi-byte text, and a fabricated >1 GiB size is reported without being read.
 
 ### B-182 — Frozen draft backtest used sealed holdout matches — FIXED
 

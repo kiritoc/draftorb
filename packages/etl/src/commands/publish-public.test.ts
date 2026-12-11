@@ -19,6 +19,7 @@ import {
   findSecretViolations,
   isForbiddenPublishPath,
   parsePublishPublicArgs,
+  scanFileForViolations,
   scanPublishSet,
   toTarEntries,
   type PublishFile,
@@ -341,5 +342,65 @@ describe('scanPublishSet', () => {
     touch(dir, '16.22/leak.json', `{"id":"${puuid}"}`);
     const violations = scanPublishSet(collectPublishFiles(dir));
     expect(violations.some((v) => v.includes('PUUID-like identifier'))).toBe(true);
+  });
+
+  it('scans a clean file above the old 8 MiB cap instead of refusing it (B-183)', () => {
+    const dir = tempDir();
+    // JSON-ish filler keeps delimiter characters throughout so pieces cut cleanly.
+    const chunk = `{"k":"${'y'.repeat(1024)}"},\n`;
+    const body = chunk.repeat(Math.ceil((9 * 1024 * 1024) / chunk.length));
+    const abs = join(dir, 'big.json');
+    writeFileSync(abs, body);
+    const file: PublishFile = { rel: 'big.json', abs, size: Buffer.byteLength(body) };
+    expect(file.size).toBeGreaterThan(8 * 1024 * 1024);
+    expect(scanPublishSet([file])).toEqual([]);
+  });
+
+  it('still catches a secret planted beyond the first scan chunk (B-183)', () => {
+    const dir = tempDir();
+    const filler = `{"k":"${'y'.repeat(1024)}"},\n`.repeat(8300);
+    const puuid = 'Qw1_'.repeat(19) + 'Qw';
+    const abs = join(dir, 'big-leak.json');
+    writeFileSync(abs, `${filler}{"id":"${puuid}"}}`);
+    const file: PublishFile = { rel: 'big-leak.json', abs, size: Buffer.byteLength(filler) + 200 };
+    const violations = scanPublishSet([file]);
+    expect(violations.some((v) => v.includes('PUUID-like identifier'))).toBe(true);
+  });
+
+  it('reports a file above the 1 GiB sanity ceiling without reading it (B-183)', () => {
+    const dir = tempDir();
+    const abs = join(dir, 'huge.json');
+    writeFileSync(abs, '{}');
+    const file: PublishFile = { rel: 'huge.json', abs, size: 2 * 1024 * 1024 * 1024 };
+    const violations = scanPublishSet([file]);
+    expect(violations).toEqual([`huge.json: exceeds ${1024 * 1024 * 1024} scan cap`]);
+  });
+});
+
+describe('scanFileForViolations', () => {
+  it('detects every needle type across tiny streamed pieces (B-183)', () => {
+    const dir = tempDir();
+    const abs = join(dir, 'mixed.json');
+    const puuid = 'Qw1_'.repeat(19) + 'Qw';
+    const body = [
+      `{"a":"${puuid}"}`,
+      `{"b":"${'c'.repeat(78)}"}`, // 78 letters, no digit: not a PUUID
+      '{"c":"0123abcd-4567-89ab-cdef-0123456789ab"}',
+      `{"d":"RGAPI-${'a1'.repeat(12)}"}`,
+      '{"e":"héllo wörld — ünïcode ✓"}',
+      '{"f":"clean"}',
+    ].join('\n');
+    writeFileSync(abs, body);
+    expect(scanFileForViolations(abs, 32).sort()).toEqual([
+      'PUUID-like identifier',
+      'RGAPI- key pattern',
+    ]);
+  });
+
+  it('returns no violation for clean multi-byte text', () => {
+    const dir = tempDir();
+    const abs = join(dir, 'unicode.json');
+    writeFileSync(abs, '{"note":"héllo — wörld ✓ naïve"}\n'.repeat(50));
+    expect(scanFileForViolations(abs, 16)).toEqual([]);
   });
 });

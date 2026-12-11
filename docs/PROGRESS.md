@@ -15,6 +15,20 @@ Live handoff log for DraftOrb. Newest entries first. Historical session logs liv
 
 ## Current handoff
 
+- Date: 2026-12-11
+- Branch/PR: `feat/bl-078-auto-publish` (BL-078), cut from `main` at `a28e07a`.
+- State: REVIEW
+- Done: the scheduled `etl.yml` now keeps the app's data fresh (D-160 item 7, update in DECISIONS):
+  - after the state snapshot of a successful run, `backtest draft --roles=SUPPORT,TOP,JUNGLE` refreshes `data/public/backtest-draft.json`, bounded by `BACKTEST_TIME_LIMIT` (30 min) and non-fatal (`::warning::`, report written to a temp path and moved into place only on success);
+  - `publish-public --dry-run --out=…` builds and scans the archive as the last step of `refresh`, then a new `publish-public` job (only job with `contents: write`, no repository code) replaces `aggregates.tar.gz` on `data-latest`;
+  - `docs/SETUP.md` describes the automatic refresh.
+- Files touched: `.github/workflows/etl.yml`, `docs/SETUP.md`, `docs/DECISIONS.md` (D-160 update), `docs/PROGRESS.md`.
+- Tests: workflow parsed with PyYAML (jobs, `needs`, permissions, step order checked); the backtest step's shell block was run against stub `timeout`/`pnpm` commands for success, failure, timeout and no-report cases (each case ends with exit 0, a warning when expected, no partial or stale report left). Prettier on the touched files. Not run: the workflow itself, `publish-public --dry-run` on real exports, the backtest on the real database (no local data, B-090).
+- Blockers / next step: owner runs `etl.yml` by `workflow_dispatch` once the PR is merged and reads: the backtest step duration (logged as "Backtest report refreshed in Ns"), the "Packed … MiB" line of the archive build, and the `data-latest` asset timestamp. If the backtest needs more than 30 min, either raise `BACKTEST_TIME_LIMIT` within the job budget or move it to its own cadence. If one export file passes the 8 MiB scan cap of `publish-public`, the build fails visibly; raising that cap is out of BL-078's scope.
+- Pitfalls: `feat/bl-042b-game-screen` also edits this file; expect a conflict in this section.
+
+### Previous handoff (BL-040a Riot GO)
+
 - Date: 2026-12-10
 - Branch/PR: `docs/bl-040a-riot-go`, docs only, pushed; PR to open (title with `BL-040a`, body `Closes #180`).
 - State: REVIEW

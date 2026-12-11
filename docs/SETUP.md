@@ -96,11 +96,12 @@ The cron schedule is ENABLED again (owner decision 2026-11-13): the repo is publ
 1. Downloads the newest `state-*` release from the state repo and restores `data/DraftOrb.sqlite` (fails early if there is no release or the token is rejected).
 2. `migrate` → `check-key` → `static` → `matches euw1 --refresh --time-budget 240` → `matches euw1 --limit 100 --time-budget 60` (bounded pending-player ingest; the time budgets keep both steps under the 360-minute job timeout, B-071) → `profile-sync --publish` (configured profiles only, non-fatal) → `prune` → `aggregate` → `derive-roles` → `export` → `status`.
 3. `wal_checkpoint(TRUNCATE)` → `PRAGMA integrity_check` must return `ok` (otherwise nothing is uploaded) → `VACUUM` → gzip → uploads `DraftOrb.sqlite.gz` with `if: always()` so partial progress (cursors, stored matches) is saved even when a step fails; `public-exports.tar.gz` is uploaded only on success. After a successful upload the workflow prunes to the newest 7 `state-*` releases.
-4. It no longer commits `data/public` to `main` and no longer dispatches a deploy workflow — the app is local-only (D-079).
+4. On a successful run (BL-078, D-160 item 7): `backtest draft --roles=SUPPORT,TOP,JUNGLE` refreshes `data/public/backtest-draft.json` (bounded by `BACKTEST_TIME_LIMIT`, 30 min; a failure or timeout only adds a warning annotation and the archive ships without a report, so the app keeps matchup layers off); then `publish-public --dry-run --out=…` builds and scans the public archive, and a separate `publish-public` job, the only one with write access to this repository, replaces the `aggregates.tar.gz` asset of the `data-latest` release. The app therefore gets fresh data at its next launch without a manual `pnpm etl publish-public`. A publish failure fails the workflow.
+5. It no longer commits `data/public` to `main` and no longer dispatches a deploy workflow — the app is local-only (D-079).
 
 `pnpm etl pull` downloads the newest state release and extracts `public-exports.tar.gz` into `data/public` (uses the `gh` CLI, no new dependency). Re-run it whenever you want fresh data locally.
 
-Backtest re-check (D-133): after every data refresh, re-run `pnpm etl backtest draft --roles=SUPPORT,TOP,JUNGLE` so `data/public/backtest-draft.json` reflects the new data; the app's matchup layers stay disabled unless the report validates them. Revisit the gate when match volume reaches ~×3 and ~×10 of the 24k-match baseline.
+Backtest re-check (D-133): the scheduled run refreshes `data/public/backtest-draft.json` after every successful export (BL-078). Re-run `pnpm etl backtest draft --roles=SUPPORT,TOP,JUNGLE` by hand only after a local refresh (`pnpm etl pull` or a local ETL run); the app's matchup layers stay disabled unless the report validates them. Revisit the gate when match volume reaches ~×3 and ~×10 of the 24k-match baseline.
 
 ## Migrating off `etl-db` (D-078 point 8)
 

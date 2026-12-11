@@ -233,8 +233,9 @@ fn lockfile_from_process() -> Option<PathBuf> {
 }
 
 /// Lockfile path next to the executable printed by the probe; `None` for
-/// empty output (the client is not running). The probe can print one path
-/// per candidate process, so only the first non-empty line is used.
+/// empty output (the client is not running). The probe ends in
+/// `Select-Object -First 1`, so stdout holds at most one path line; the
+/// first-non-empty-line scan is defensive only (B-180).
 #[cfg(any(windows, test))]
 fn lockfile_next_to_exe(stdout: &[u8]) -> Option<PathBuf> {
     let text = String::from_utf8_lossy(stdout);

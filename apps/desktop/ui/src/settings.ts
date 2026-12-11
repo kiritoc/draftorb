@@ -18,11 +18,12 @@ export const settingsSchema = z.object({
    */
   lcuEnabled: z.boolean().optional(),
   /**
-   * Live Client Data kill switch (BL-042a, D-147): only an explicit `true`
-   * enables in-game reading — absent means DISABLED, the inverse of
-   * `lcuEnabled`. No UI writes it yet; flip `settings.json` by hand until
-   * the game screen lands. The Rust command re-checks the same file before
-   * any network I/O.
+   * Live Client Data kill switch (BL-042a, D-147 update, D-140): `false`
+   * disables in-game reading. Absent means enabled for personal use, like
+   * `lcuEnabled`; off by default is required again only before any public
+   * distribution. The Settings screen toggle writes it through
+   * `setLiveClientEnabled`, and the Rust command re-checks the same file
+   * before any network I/O.
    */
   liveClientEnabled: z.boolean().optional(),
 });
@@ -157,11 +158,11 @@ export async function setLcuEnabled(current: Settings, enabled: boolean): Promis
 }
 
 /**
- * Live Client kill-switch read (D-147): absent or malformed settings mean
- * DISABLED — in-game reading is strictly opt-in.
+ * Live Client kill-switch read (D-147 update): absent or malformed settings
+ * mean ENABLED, the same default as `isLcuEnabled` and the Rust command.
  */
 export function isLiveClientEnabled(settings: Settings): boolean {
-  return settings.liveClientEnabled === true;
+  return settings.liveClientEnabled !== false;
 }
 
 /** Persists the Live Client kill switch and returns the stored settings. */

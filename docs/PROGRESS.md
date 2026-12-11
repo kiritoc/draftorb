@@ -27,6 +27,21 @@ Live handoff log for DraftOrb. Newest entries first. Historical session logs liv
 - Blockers / next step: owner runs `etl.yml` by `workflow_dispatch` once the PR is merged and reads: the backtest step duration (logged as "Backtest report refreshed in Ns"), the "Packed … MiB" line of the archive build, and the `data-latest` asset timestamp. If the backtest needs more than 30 min, either raise `BACKTEST_TIME_LIMIT` within the job budget or move it to its own cadence. If one export file passes the 8 MiB scan cap of `publish-public`, the build fails visibly; raising that cap is out of BL-078's scope.
 - Pitfalls: `feat/bl-042b-game-screen` also edits this file; expect a conflict in this section.
 
+### Previous handoff (BL-042b game screen, first v3 ticket)
+
+- Date: 2026-12-11
+- Branch/PR: split into two PRs on 2026-12-11 (owner decision, D-120 deviation accepted): `fix/b-125-lcd-https-transport` (transport only, `Fixes B-125`) and `feat/bl-042b-game-screen` (stacked on the fix, `Closes #100` — BL-042b is the closest ticket; the first v3 ticket has no issue of its own). The original combined branch `feat/v3-live-client-game-screen` (commit `744b827`) is kept for reference; its content equals the union of the two PR branches.
+- State: REVIEW
+- Done (first v3 ticket, owner scope in chat):
+  - D-150 option (b) in `live_client.rs`: HTTPS first with the self-signed certificate accepted, HTTP fallback only when HTTPS got no HTTP answer, scheme reported as `transport`. B-125 FIXED (not verified in a real game).
+  - `liveClientEnabled` on by default in Rust and TS (only `false` disables); Settings toggle "In-game reading and item advice" (D-147 update).
+  - Game tab enabled. `screens/GameScreen.tsx` runs the Live Client poller from launch (mounted hidden like Pick) and renders `components/GameBoard.tsx`: status with the scheme, clock, both teams, "Which champion are you?" when the draft does not identify you, next-item options from `recommendItems` with one highlighted among several. Pure logic in `ui/src/game/` (`game-status`, `game-teams`, `item-advice`), item data loader `data/game-items.ts`. Scope and interpretations recorded as D-173 (ACCEPTED 2026-12-11).
+  - `ItemIcon` extracted from `SetupStarters` for reuse (no behavior change).
+- Files touched: `apps/desktop/src-tauri/src/live_client.rs`; `apps/desktop/ui/src/{App.tsx,settings.ts,settings.test.ts,strings.ts}`; `ui/src/components/{AppShell.tsx,AppShell.test.ts,Nav.tsx,SettingsScreen.tsx,SetupStarters.tsx,ItemIcon.tsx,GameBoard.tsx,GameStatusLine.tsx,GameTeams.tsx,ItemAdvice.tsx,LocalChampionChoice.tsx,game-board.test.ts}`; `ui/src/game/*`; `ui/src/data/{game-items.ts,game-items.test.ts}`; `ui/src/live-client/{live-client-types.ts,live-client-client.ts,live-client-client.test.ts}`; `ui/src/screens/GameScreen.tsx`; `docs/{DECISIONS,SPECS,BUGS,PROGRESS}.md`, `docs/reports/riot-product-registration.md`.
+- Tests: `pnpm check` green (241 files, 2,504 tests); `cargo test` 51/51 (macOS arm64); `pnpm --filter @draftorb/desktop build:ui` ok. Not run: a Tauri window, a real game, a real TLS server, the Windows CI job.
+- Blockers / next step: owner plays one game with the app open: the Game screen status line shows which scheme answered; record it in D-150 (then ACCEPTED or amended). Check that champion names match in the client's language, that the drafted champion identifies you, and the item options. Next v3 tickets: the "fed" option, manual entry of missing fields, win/lose/even display, B-181; sell advice waits for D-143.
+- Pitfalls: the session did not use `gh` (owner instruction): the issue text, its acceptance criteria and the board were not read or updated. The Game screen polls from launch, also while another tab is open; out of game that is two refused loopback connections per poll on the 2 s to 15 s backoff.
+
 ### Previous handoff (BL-040a Riot GO)
 
 - Date: 2026-12-10

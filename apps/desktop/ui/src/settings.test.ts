@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_SETTINGS,
   isLiveClientEnabled,
+  loadSettings,
   parseSettings,
   serializeSettings,
+  setLiveClientEnabled,
 } from './settings';
 
 describe('parseSettings', () => {
@@ -47,16 +49,23 @@ describe('repoFolder setting', () => {
   });
 });
 
-describe('liveClientEnabled setting (BL-042a, default disabled)', () => {
+describe('liveClientEnabled setting (D-147 update, default enabled)', () => {
   it('parses the flag when present', () => {
-    const parsed = parseSettings('{"version":1,"theme":"dark","liveClientEnabled":true}');
+    const parsed = parseSettings('{"version":1,"theme":"dark","liveClientEnabled":false}');
     expect(parsed.notice).toBeUndefined();
-    expect(parsed.settings.liveClientEnabled).toBe(true);
+    expect(parsed.settings.liveClientEnabled).toBe(false);
   });
 
-  it('is disabled unless explicitly true', () => {
-    expect(isLiveClientEnabled(DEFAULT_SETTINGS)).toBe(false);
-    expect(isLiveClientEnabled({ ...DEFAULT_SETTINGS, liveClientEnabled: false })).toBe(false);
+  it('is enabled unless explicitly false, like lcuEnabled', () => {
+    expect(isLiveClientEnabled(DEFAULT_SETTINGS)).toBe(true);
+    expect(isLiveClientEnabled(parseSettings('{').settings)).toBe(true);
     expect(isLiveClientEnabled({ ...DEFAULT_SETTINGS, liveClientEnabled: true })).toBe(true);
+    expect(isLiveClientEnabled({ ...DEFAULT_SETTINGS, liveClientEnabled: false })).toBe(false);
+  });
+
+  it('persists the toggle value', async () => {
+    const next = await setLiveClientEnabled(DEFAULT_SETTINGS, false);
+    expect(next.liveClientEnabled).toBe(false);
+    expect((await loadSettings()).settings.liveClientEnabled).toBe(false);
   });
 });

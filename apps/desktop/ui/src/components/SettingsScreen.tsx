@@ -8,6 +8,9 @@ export interface SettingsScreenProps {
   /** BL-041b: LCU kill switch (absent setting means enabled, D-144). */
   lcuEnabled?: boolean;
   onLcuEnabledChange?: (enabled: boolean) => void;
+  /** v3: Live Client kill switch, the off switch for in-game reading and advice (D-140, D-147 update). */
+  liveClientEnabled?: boolean;
+  onLiveClientEnabledChange?: (enabled: boolean) => void;
   repoFolder?: string;
   /** Resolves to an error message, or undefined when saved. */
   onSaveRepoFolder?: (value: string) => Promise<string | undefined>;
@@ -20,6 +23,8 @@ export function SettingsScreen({
   onThemeChange,
   lcuEnabled,
   onLcuEnabledChange,
+  liveClientEnabled,
+  onLiveClientEnabledChange,
   repoFolder,
   onSaveRepoFolder,
   repoFolderAvailable = true,
@@ -68,6 +73,22 @@ export function SettingsScreen({
             {strings.lcuSettingLabel}
           </label>
           <p className="text-base text-slate-600 dark:text-slate-300">{strings.lcuSettingHelp}</p>
+        </div>
+      )}
+      {liveClientEnabled !== undefined && onLiveClientEnabledChange !== undefined && (
+        <div className="space-y-1">
+          <label className="flex items-center gap-3 text-lg">
+            <input
+              type="checkbox"
+              className="h-5 w-5"
+              checked={liveClientEnabled}
+              onChange={(event) => onLiveClientEnabledChange(event.target.checked)}
+            />
+            {strings.liveClientSettingLabel}
+          </label>
+          <p className="text-base text-slate-600 dark:text-slate-300">
+            {strings.liveClientSettingHelp}
+          </p>
         </div>
       )}
       <div className="space-y-2">

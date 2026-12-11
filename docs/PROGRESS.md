@@ -16,6 +16,20 @@ Live handoff log for DraftOrb. Newest entries first. Historical session logs liv
 ## Current handoff
 
 - Date: 2026-12-11
+- Branch/PR: `feat/d161-rolling-harness`, stacked on `feat/bl-042b-game-screen` (owner instruction: the game screen is in Windows testing and merges later). No ticket id yet: the follow-up creates the issue and opens the PR.
+- State: DOING (code and tests done; first real-data run pending)
+- Done:
+  - `pnpm etl backtest rolling` (D-161 items 1-4 and 6-8; choices in D-174, PROPOSED). Pure core `packages/etl/src/backtest/rolling.ts`: masked drafts, seven variants (baseline, full, one ablation per layer), candidate-centered predictions, rank-kernel weights, weighted log-loss/Brier/calibration slope, pooled match-unit bootstrap with the item 4 status, size rule, agreement and difference consistency. Command `packages/etl/src/commands/backtest-rolling.ts`: window of closed patches, training in memory on earlier patches only, hash-capped sample, `--sealed` mode. Report `data/public/backtest-rolling.json` (or `backtest-sealed.json`); nothing in the app reads it yet.
+  - `buildEngineDataForPatches` moved to `packages/etl/src/backtest/engine-data.ts` and now excludes sealed matches; the frozen `backtest draft` also drops sealed rows (B-182).
+  - `HASH_SALT` gains `rollingSample` and `rollingMask`.
+- Files touched: `packages/etl/src/backtest/{rolling.ts,rolling.test.ts,engine-data.ts,draft.ts}`, `packages/etl/src/commands/{backtest.ts,backtest-rolling.ts,backtest-rolling.test.ts}`, `packages/etl/src/match-hash.ts`, `docs/{DECISIONS,BUGS,TESTING,SETUP,PROGRESS}.md`.
+- Tests: 31 new tests (21 core, 10 command on a seeded database); the sealed exclusion and the centering were mutation-checked (each breaks the tests). `pnpm check` green before the push. Not run: the command on the real database (no local data, B-090), so runtime, the sample cap and the first results are unknown.
+- Blockers / next step: run on the real database, measure runtime, set the default `--max-matches-per-patch`, commit the findings, open the PR (prompt for swe-2 given to the owner in chat).
+- Pitfalls: the branch carries the whole game screen diff until `feat/bl-042b-game-screen` merges; its PR must be based on that branch, not `main`.
+
+### Previous handoff (BL-078 auto-publish)
+
+- Date: 2026-12-11
 - Branch/PR: `feat/bl-078-auto-publish` (BL-078), cut from `main` at `a28e07a`.
 - State: REVIEW
 - Done: the scheduled `etl.yml` now keeps the app's data fresh (D-160 item 7, update in DECISIONS):

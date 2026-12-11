@@ -6,6 +6,7 @@ Severity: S1 blocker, S2 major, S3 minor, S4 cosmetic. Status: OPEN, INVESTIGATI
 
 | ID    | Sev | Area           | Title                                                                                                                                                                                                                                                                  | Status | Found by/date              | Ticket                      |
 | ----- | --- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | -------------------------- | --------------------------- |
+| B-182 | S3  | etl            | The frozen `backtest draft` report (run by every scheduled ETL since BL-078) trained on and evaluated sealed holdout matches, which D-161 item 2 keeps out of every training step and every scheduled evaluation                                                       | FIXED  | code review/2026-12-11     | feat/d161-rolling-harness   |
 | B-181 | S4  | engine+desktop | Item picks (`ItemPick`) carry `nEff` and pick share but not the distinct-player count, so the Game screen cannot show it (D-102); rows are already gated at export                                                                                                     | OPEN   | v3 game screen/2026-12-11  | —                           |
 | B-180 | S2  | desktop        | LCU lockfile process probe picked `LeagueClient` (emitted first, unreadable `Path`), so `find_lockfile()` reported `lockfile-missing` on non-default installs                                                                                                          | FIXED  | owner/2026-12-05           | #264                        |
 | B-179 | S3  | etl+engine     | For 1v1 lanes `lane_vs(c, opp)` and `pair_enemy(c, opp, same role)` come from the same games and `recommend` applies both, so the lane opponent counts twice in the experimental Matchup ranking shown by default (D-157)                                              | FIXED  | code review/2026-12-09     | fix/b-179-lane-double-count |
@@ -167,6 +168,15 @@ Review notes that predate the bug log live in [Review history](#review-history) 
 - Fix (commit/ticket): none yet.
 
 ## Fixed
+
+### B-182 — Frozen draft backtest used sealed holdout matches — FIXED
+
+- Severity / Area: S3 / etl (`packages/etl/src/commands/backtest.ts` rows query and `buildEngineData`)
+- Steps to reproduce: seed matches created after `SEALED_HOLDOUT_FROM_MS` and run `pnpm etl backtest draft`.
+- Expected / Actual: expected sealed matches (D-161 item 2) in no training window and in no scheduled evaluation; actual the in-memory training copy took every match of the training patches and the holdout evaluated every match of the latest patch, sealed ones included. Since BL-078 the scheduled ETL runs this report.
+- Environment: code reading, 2026-12-11; reproduced with a seeded database in `backtest-rolling.test.ts`.
+- Suspected cause: the sealed rule (D-169 item 4) was applied to the persistence tests only.
+- Fix (commit/ticket): `feat/d161-rolling-harness`. `buildEngineDataForPatches` (`backtest/engine-data.ts`) copies only non-sealed matches through a SQLite function, and the draft report drops sealed rows. Regression tests: "never trains on sealed matches (B-182)" and "keeps sealed matches out of the frozen draft backtest too (B-182)".
 
 ### B-180 — LCU lockfile probe picked the process with an unreadable path — FIXED
 

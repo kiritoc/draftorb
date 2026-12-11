@@ -16,9 +16,6 @@ import { dirname, join, resolve } from 'node:path';
 
 import { DEFAULT_CONFIG, DEFAULT_RECOMMEND_CONFIG } from '@draftorb/engine';
 
-import { aggregateRoleProb } from '../aggregate';
-import { aggregateBaseline } from '../aggregate-baseline';
-import { aggregatePairTables } from '../aggregate-pairs';
 import {
   draftPatchSplit,
   evaluatePatch,
@@ -29,14 +26,15 @@ import {
   type MatchupExperiment,
   type MatchupShrinkageK,
 } from '../backtest/draft';
-import { buildRoleRecommendData, loadChampionTagsMap } from '../backtest/recommend-data';
+import { buildEngineDataForPatches } from '../backtest/engine-data';
 import { ETL_CONFIG } from '../config/etl-config';
 import type { Role } from '@draftorb/shared';
 
 import { UsageError } from '../cli-args';
-import { defaultManualDataDir, resolveRepoRoot, defaultPublicDataDir } from '../config/paths';
-import { migrate } from '../db';
+import { resolveRepoRoot, defaultPublicDataDir } from '../config/paths';
+import { isSealedHoldout } from '../sealed-holdout';
 import { runPersistenceCommand, PERSISTENCE_USAGE } from './backtest-persistence';
+import { runRollingCommand, ROLLING_USAGE } from './backtest-rolling';
 import {
   runMatchupPersistenceCommand,
   MATCHUP_PERSISTENCE_USAGE,
@@ -69,72 +67,14 @@ export function buildEngineData(
     [holdoutPatch, ...extraExcludePatches].filter((p): p is string => p !== null),
   );
   const includedPatches = trainingPatches.filter((p) => !excluded.has(p));
-  const snapshotPatch = includedPatches[includedPatches.length - 1];
-  if (holdoutPatch === null || snapshotPatch === undefined) {
+  if (holdoutPatch === null) {
     return { dataByRole: {} };
   }
-
-  const memory = new Database(':memory:');
-  try {
-    migrate(memory);
-    memory.exec(`ATTACH DATABASE '${dbPath.replaceAll("'", "''")}' AS src`);
-    try {
-      const excludeList = [...excluded];
-      const placeholders = excludeList.map(() => '?').join(', ');
-      memory
-        .prepare(
-          `INSERT INTO matches SELECT * FROM src.matches WHERE patch NOT IN (${placeholders})`,
-        )
-        .run(...excludeList);
-      memory
-        .prepare(
-          `INSERT INTO participants SELECT * FROM src.participants
-           WHERE match_id IN (SELECT match_id FROM matches)`,
-        )
-        .run();
-      // The training-window aggregates resolve labels through `patches`
-      // (D-043); copy the catalog into the in-memory database so the live
-      // table is never touched (D-055).
-      const hasPatches = memory
-        .prepare(`SELECT 1 FROM src.sqlite_master WHERE type = 'table' AND name = 'patches'`)
-        .get();
-      if (hasPatches !== undefined) {
-        memory
-          .prepare(
-            `INSERT INTO patches (patch_index, version_label)
-             SELECT patch_index, version_label FROM src.patches`,
-          )
-          .run();
-      }
-    } finally {
-      memory.exec('DETACH DATABASE src');
-    }
-
-    aggregateRoleProb(memory, { patch: snapshotPatch });
-    aggregateBaseline(memory, { patch: snapshotPatch });
-    aggregatePairTables(memory, { patch: snapshotPatch });
-
-    const championIds = [
-      ...new Set<number>([
-        ...(
-          memory.prepare('SELECT DISTINCT champion_id AS id FROM participants').all() as Array<{
-            id: number;
-          }>
-        ).map((r) => r.id),
-        ...rows.map((r) => r.championId),
-      ]),
-    ].sort((a, b) => a - b);
-
-    const tags = loadChampionTagsMap(join(defaultManualDataDir(), 'champion-tags.json'));
-    const dataByRole = buildRoleRecommendData(memory, {
-      exportMinGames: DEFAULT_CONFIG.exportMinGames,
-      tags,
-      championIds,
-    });
-    return { dataByRole };
-  } finally {
-    memory.close();
-  }
+  return buildEngineDataForPatches(
+    dbPath,
+    includedPatches,
+    rows.map((r) => r.championId),
+  );
 }
 
 /**
@@ -228,6 +168,12 @@ async function runBacktest(args: string[]): Promise<void> {
     await runMatchupPersistenceCommand(args.slice(1), resolveDbPathReadOnly());
     return;
   }
+  // `backtest rolling` is the D-161 evaluation (rolling window, masked
+  // drafts, ablation, sealed holdout with --sealed).
+  if (args[0] === 'rolling') {
+    await runRollingCommand(args.slice(1), resolveDbPathReadOnly());
+    return;
+  }
   // `--out=<path>` and `--pair-adjust` are handled here, not by
   // parsePositionals: the shared helper uses strict parseArgs with no
   // options, which would reject the flags.
@@ -294,16 +240,24 @@ async function runBacktest(args: string[]): Promise<void> {
 
   const db: Database.Database = new Database(dbPath, { readonly: true, fileMustExist: true });
   try {
-    const rows = db
-      .prepare(
-        `SELECT
-           m.match_id AS matchId, m.patch AS patch, p.team_id AS teamId,
-           p.champion_id AS championId, p.role AS role, p.win AS win,
-           m.avg_rank_score AS matchRankScore, p.puuid AS playerId
-         FROM participants p
-         JOIN matches m ON m.match_id = p.match_id`,
-      )
-      .all() as DraftRow[];
+    // Sealed holdout matches (D-161 item 2) are never evaluated by this
+    // report, which scheduled runs produce (BL-078), nor used to train it
+    // (`buildEngineDataForPatches`, B-182).
+    const rows = (
+      db
+        .prepare(
+          `SELECT
+             m.match_id AS matchId, m.patch AS patch, p.team_id AS teamId,
+             p.champion_id AS championId, p.role AS role, p.win AS win,
+             m.avg_rank_score AS matchRankScore, p.puuid AS playerId,
+             m.created_at AS createdAt
+           FROM participants p
+           JOIN matches m ON m.match_id = p.match_id`,
+        )
+        .all() as Array<DraftRow & { createdAt: number }>
+    )
+      .filter((row) => !isSealedHoldout(row.matchId, row.createdAt))
+      .map(({ createdAt: _createdAt, ...row }) => row);
 
     const engine = buildEngineData(dbPath, rows);
     // D-088 A/B gate: `--pair-adjust` evaluates the pair main-effect
@@ -381,8 +335,8 @@ async function runBacktest(args: string[]): Promise<void> {
 
 export const backtestCommand: Command = {
   name: 'backtest',
-  usage: `backtest draft [--out=<path>] [--pair-adjust] [--roles=<TOP,JUNGLE,MID,ADC,SUPPORT>] | ${PERSISTENCE_USAGE} | ${MATCHUP_PERSISTENCE_USAGE}`,
+  usage: `backtest draft [--out=<path>] [--pair-adjust] [--roles=<TOP,JUNGLE,MID,ADC,SUPPORT>] | ${ROLLING_USAGE} | ${PERSISTENCE_USAGE} | ${MATCHUP_PERSISTENCE_USAGE}`,
   description:
-    'Backtest the draft recommendation model on a frozen temporal holdout, or test how well champion/matchup estimates persist across patches',
+    'Backtest the draft recommendation model on a frozen temporal holdout or a rolling window (D-161), or test how well champion/matchup estimates persist across patches',
   run: runBacktest,
 };

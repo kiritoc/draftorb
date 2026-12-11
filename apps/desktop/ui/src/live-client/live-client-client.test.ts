@@ -65,6 +65,25 @@ describe('pollLiveClientGame', () => {
     }
   });
 
+  it('carries the scheme that answered (D-150) and omits it for older shells', async () => {
+    const restore = fakeTauri();
+    try {
+      const https = await pollLiveClientGame(
+        commandReturning({ ...OK_PAYLOAD, transport: 'https' }),
+      );
+      expect(https.kind === 'snapshot' ? https.transport : null).toBe('https');
+      const legacy = await pollLiveClientGame(commandReturning(OK_PAYLOAD));
+      expect(legacy.kind).toBe('snapshot');
+      expect('transport' in legacy).toBe(false);
+      const unknown = await pollLiveClientGame(
+        commandReturning({ ...OK_PAYLOAD, transport: 'ftp' }),
+      );
+      expect(unknown).toEqual({ kind: 'error', message: 'lcd-bad-response' });
+    } finally {
+      restore();
+    }
+  });
+
   it('reports unavailable when the LCD server is not running', async () => {
     const restore = fakeTauri();
     try {

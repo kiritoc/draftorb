@@ -43,7 +43,6 @@ export const strings = {
   navSetup: 'Setup',
   navGame: 'Game',
   navSettings: 'Settings',
-  navGameDisabled: 'Coming in v3',
   newGame: 'New game',
   newGameDialogLabel: 'Start a new game',
   newGameConfirmText:
@@ -93,7 +92,6 @@ export const strings = {
   roleNeedsData: 'Not enough champion data for this role',
   noEligibleRole: 'No role has enough champion data in the current export',
   pickMinimalNote: 'Champion-level stats only for this role — no synergy or matchup data yet.',
-  pickPlaceholder: 'Setup and game screens coming in v2/v3',
   pickNoData: 'No aggregate data cached yet — the header shows why; restart DraftOrb to retry.',
   loading: 'Loading…',
   dataDownloading: 'Downloading champion data…',
@@ -269,6 +267,57 @@ export const strings = {
   lcuStatusPaused: 'Auto-fill paused — draft confirmed',
   lcuConfirmDraft: 'Confirm draft',
   lcuResumeAutoFill: 'Resume auto-fill',
+  // --- Live Client reading and game screen (v3, D-140, D-147, D-150) ---
+  liveClientSettingLabel: 'In-game reading and item advice',
+  liveClientSettingHelp:
+    'During a game, reads scores, items and champions from the game client on this computer to suggest your next item. Turning this off stops all in-game reading.',
+  gameTitle: 'Game',
+  gameStatusOff: 'In-game reading: off',
+  gameStatusOffHint: 'turn on "In-game reading and item advice" in Settings; desktop app only',
+  gameStatusWaiting: 'Waiting for a game to start…',
+  gameStatusConnected: (transport?: string) =>
+    transport === undefined
+      ? 'Reading the game client'
+      : `Reading the game client (${transport.toUpperCase()})`,
+  gameStatusUnidentified: 'Reading the game client — choose your champion below',
+  gameStatusUnreadable: 'Game client data could not be read',
+  gameStatusError: 'In-game reading error',
+  gameClock: (clock: string) => `Game time ${clock}`,
+  gameClockUnknown: 'Game time unknown',
+  gameYourTeam: 'Your team',
+  gameEnemyTeam: 'Enemy team',
+  gameBlueTeam: 'Blue team',
+  gameRedTeam: 'Red team',
+  gameOtherTeam: 'Unknown team',
+  gameYou: 'You',
+  gameKda: (kills: number, deaths: number, assists: number) => `${kills}/${deaths}/${assists}`,
+  gameCs: (cs: number) => `${cs} CS`,
+  gameLevel: (level: number) => `Lv ${level}`,
+  gameNoItems: 'No items',
+  gameChampionUnknown: (name: string) => `${name} (unknown champion)`,
+  gameUnmappedChampions: (names: string) =>
+    `Not matched to the champion list, left out of the advice: ${names}`,
+  gameWhoAreYou: 'Which champion are you?',
+  gameWhoAreYouHelp:
+    'Your champion could not be matched from the draft. Choose it to get item suggestions.',
+  gameWhoAreYouPlaceholder: 'Choose your champion',
+  gameNoPlayers: 'The game client sent no players yet.',
+  gameAdviceTitle: 'Options for your next item',
+  gameAdviceRole: (role: string) => `Role: ${role}`,
+  gameAdviceSuggested: 'Suggested',
+  gameAdviceDisclaimer:
+    'Options, not orders: observed results of other players and labelled rules. You decide.',
+  gameAdviceDataStats: (winRate: string, nEff: number) =>
+    `Players who bought it here won ${winRate} (n≈${Math.round(nEff)})`,
+  gameAdvicePickShare: (share: string) => `Bought in ${share} of these games`,
+  gameAdviceLowData: (nEff: number) => `Not enough data (n≈${Math.round(nEff)})`,
+  gameAdviceRule: 'Rule-based suggestion: not enough match data for this context',
+  gameAdviceSkipTitle: 'Did less well here',
+  gameAdviceNone: 'No item suggestion for this inventory.',
+  gameAdviceFull: 'Your inventory is full.',
+  gameAdviceWaitingForYou: 'Item suggestions appear once your champion is known.',
+  gameAdviceNoData: 'No item data is cached yet — the header shows why; restart DraftOrb to retry.',
+  gameAdviceLoadFailed: (detail: string) => `Item data could not be loaded: ${detail}`,
   lcuDetectedRole: (role: string) => `Detected role: ${role}`,
   lcuUseRole: (role: string) => `Use ${role}`,
   roleAutoClient: (role?: string) =>

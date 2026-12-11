@@ -15,12 +15,9 @@
  * or games synced before BL-059).
  */
 
-import { useState } from 'react';
-
 import type { SetupStarterPick, SetupStartersResult } from '@draftorb/shared';
 
 import type { ItemIconInfo } from '../data/items';
-import { itemIconUrl } from '../data/items';
 import {
   dataSourceLabel,
   pickStatsText,
@@ -28,6 +25,7 @@ import {
   starterSourceLabel,
 } from '../setup/format';
 import { strings } from '../strings';
+import { ItemIcon } from './ItemIcon';
 import { BroaderStatisticBlock, setupEvidenceText } from './SetupEvidence';
 
 export interface SetupStartersProps {
@@ -41,31 +39,6 @@ export interface SetupStartersProps {
   items: ReadonlyMap<number, ItemIconInfo>;
   /** Resolved Data Dragon version for CDN icons; null falls back to initials. */
   iconVersion: string | null;
-}
-
-function ItemIcon({ info, iconVersion }: { info: ItemIconInfo; iconVersion: string | null }) {
-  const [failed, setFailed] = useState(false);
-  const url = itemIconUrl(iconVersion, info.icon);
-  if (url === null || failed) {
-    return (
-      <span
-        className="flex h-7 w-7 items-center justify-center rounded bg-slate-200 text-[10px] font-bold text-slate-600 dark:bg-slate-700 dark:text-slate-300"
-        title={info.name}
-      >
-        {info.name.charAt(0)}
-      </span>
-    );
-  }
-  return (
-    <img
-      src={url}
-      alt={info.name}
-      title={info.name}
-      loading="lazy"
-      onError={() => setFailed(true)}
-      className="h-7 w-7 rounded object-cover"
-    />
-  );
 }
 
 function StarterPickCard({

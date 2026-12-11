@@ -11,7 +11,7 @@ interface NavEntry {
 const ENTRIES: readonly NavEntry[] = [
   { id: 'pick', label: strings.navPick },
   { id: 'setup', label: strings.navSetup },
-  { id: 'game', label: strings.navGame, disabledReason: strings.navGameDisabled },
+  { id: 'game', label: strings.navGame },
   { id: 'settings', label: strings.navSettings },
 ];
 

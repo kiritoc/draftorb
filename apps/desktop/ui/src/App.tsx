@@ -16,10 +16,12 @@ import {
   createSettingsStore,
   DEFAULT_SETTINGS,
   isLcuEnabled,
+  isLiveClientEnabled,
   loadSettings,
   persistThemeChoice,
   saveRepoFolder,
   setLcuEnabled,
+  setLiveClientEnabled,
   settingsSaveError,
   type Settings,
   type SettingsStore,
@@ -162,6 +164,18 @@ export function App() {
     [reportSettingsWriteFailure],
   );
 
+  // v3: Live Client kill switch (D-147 update) — on by default, this is the
+  // off switch; the game screen's poller re-reads it on every tick.
+  const changeLiveClientEnabled = useCallback(
+    (enabled: boolean) => {
+      void settingsStore.current
+        .update((current) => setLiveClientEnabled(current, enabled))
+        .then(setSettings)
+        .catch(reportSettingsWriteFailure);
+    },
+    [reportSettingsWriteFailure],
+  );
+
   const changeTheme = useCallback(
     (theme: ThemeSetting) => {
       // Optimistic: the theme applies at once; a failed write restores the stored value.
@@ -209,6 +223,8 @@ export function App() {
       repoFolder={settings.repoFolder}
       lcuEnabled={isLcuEnabled(settings)}
       onLcuEnabledChange={changeLcuEnabled}
+      liveClientEnabled={isLiveClientEnabled(settings)}
+      onLiveClientEnabledChange={changeLiveClientEnabled}
       onSaveRepoFolder={saveFolder}
       onPoolChanged={() => void refreshPoolSync()}
       repoFolderAvailable={isTauri()}

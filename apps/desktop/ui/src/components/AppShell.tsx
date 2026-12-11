@@ -1,7 +1,6 @@
 import type { Role } from '@draftorb/shared';
 import type { DataStatus } from '../data-status';
 import type { DraftHandoff } from '../draft-handoff';
-import { strings } from '../strings';
 import type { ResolvedTheme, ThemeSetting } from '../theme';
 import { Header } from './Header';
 import { LegalNotice } from './LegalNotice';
@@ -12,6 +11,7 @@ import type { PoolSyncStatus } from '../pool/pool-sync';
 import type { ProfileLoad } from '../profile/profile-export';
 import { RoleSelector } from './RoleSelector';
 import { SettingsScreen } from './SettingsScreen';
+import { GameScreen } from '../screens/GameScreen';
 import { PickScreen } from '../screens/PickScreen';
 import { SetupScreen } from '../screens/SetupScreen';
 
@@ -59,6 +59,9 @@ export interface AppShellProps {
   /** BL-041b: LCU kill switch state and setter (settings `lcuEnabled`). */
   lcuEnabled?: boolean;
   onLcuEnabledChange?: (enabled: boolean) => void;
+  /** v3: Live Client kill switch state and setter (settings `liveClientEnabled`, D-147 update). */
+  liveClientEnabled?: boolean;
+  onLiveClientEnabledChange?: (enabled: boolean) => void;
 }
 
 export function AppShell(props: AppShellProps) {
@@ -113,6 +116,8 @@ export function AppShell(props: AppShellProps) {
             onThemeChange={props.onThemeChange}
             lcuEnabled={props.lcuEnabled}
             onLcuEnabledChange={props.onLcuEnabledChange}
+            liveClientEnabled={props.liveClientEnabled}
+            onLiveClientEnabledChange={props.onLiveClientEnabledChange}
             repoFolder={props.repoFolder}
             onSaveRepoFolder={props.onSaveRepoFolder}
             repoFolderAvailable={props.repoFolderAvailable}
@@ -129,16 +134,18 @@ export function AppShell(props: AppShellProps) {
             profileStatus={props.profileStatus}
           />
         )}
-        {props.screen === 'game' && (
-          <section className="space-y-6">
-            <RoleSelector
-              selected={props.role}
-              enabledRoles={props.enabledRoles}
-              onSelect={props.onRoleChange}
-            />
-            <p className="text-slate-600 dark:text-slate-300">{strings.pickPlaceholder}</p>
-          </section>
-        )}
+        {/* Game stays mounted (hidden) like Pick: the Live Client poller keeps
+            reading while another tab is open, and the game is on screen at
+            once when the tab opens. The reset nonce clears per-game answers. */}
+        <section hidden={props.screen !== 'game'} className="space-y-6">
+          <GameScreen
+            key={`game-${props.gameResetNonce}`}
+            fallbackRole={props.role ?? 'SUPPORT'}
+            draftHandoff={props.draftHandoff}
+            liveClientEnabled={props.liveClientEnabled}
+            dataReadyNonce={props.dataReadyNonce}
+          />
+        </section>
       </main>
       <LegalNotice />
       <NewGameDialog

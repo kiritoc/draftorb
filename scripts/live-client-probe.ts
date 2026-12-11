@@ -134,9 +134,13 @@ export function findLcuLockfile(explicit?: string): string | null {
   if (fromArg) candidates.push(fromArg);
 
   try {
+    // Get-Process emits LeagueClient before LeagueClientUx and the backend
+    // process's Path can be unreadable, so a blind -First 1 can yield an
+    // empty path; keep the first non-empty one (same fix as lcu.rs, B-180).
     const script =
-      '(Get-Process LeagueClientUx,LeagueClient -ErrorAction SilentlyContinue | ' +
-      'Select-Object -First 1 -ExpandProperty Path)';
+      'Get-Process LeagueClientUx,LeagueClient -ErrorAction SilentlyContinue | ' +
+      'ForEach-Object { try { $_.Path } catch { $null } } | ' +
+      'Where-Object { $_ } | Select-Object -First 1';
     for (const shell of ['powershell', 'pwsh']) {
       try {
         const exePath = execFileSync(shell, ['-NoProfile', '-Command', script], {

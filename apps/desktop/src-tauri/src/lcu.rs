@@ -202,14 +202,21 @@ fn read_lockfile() -> Result<Lockfile, &'static str> {
 /// Locate the lockfile next to the running client executable. Windows-only
 /// and best-effort: any failure yields `None` and the caller reports the
 /// client as unavailable.
+///
+/// `Get-Process` emits `LeagueClient` before `LeagueClientUx`, and the
+/// backend process's `Path` can be unreadable (elevated/protected), so a
+/// blind `-First 1` grabs an empty path and the probe reports the client
+/// missing even though the UX process resolves fine (B-180). Enumerate all
+/// candidate paths and keep the first non-empty one instead.
 #[cfg(windows)]
 fn lockfile_from_process() -> Option<PathBuf> {
     use std::os::windows::process::CommandExt;
     // Win32 CREATE_NO_WINDOW: a console child of a GUI-subsystem parent
     // otherwise gets a new visible console window.
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    let script = "(Get-Process LeagueClientUx,LeagueClient -ErrorAction SilentlyContinue | \
-                   Select-Object -First 1 -ExpandProperty Path)";
+    let script = "Get-Process LeagueClientUx,LeagueClient -ErrorAction SilentlyContinue | \
+                   ForEach-Object { try { $_.Path } catch { $null } } | \
+                   Where-Object { $_ } | Select-Object -First 1";
     for shell in ["powershell", "pwsh"] {
         let output = std::process::Command::new(shell)
             .args(["-NoProfile", "-Command", script])
@@ -226,14 +233,17 @@ fn lockfile_from_process() -> Option<PathBuf> {
 }
 
 /// Lockfile path next to the executable printed by the probe; `None` for
-/// empty output (the client is not running).
+/// empty output (the client is not running). The probe ends in
+/// `Select-Object -First 1`, so stdout holds at most one path line; the
+/// first-non-empty-line scan is defensive only (B-180).
 #[cfg(any(windows, test))]
 fn lockfile_next_to_exe(stdout: &[u8]) -> Option<PathBuf> {
-    let exe = String::from_utf8_lossy(stdout).trim().to_string();
-    if exe.is_empty() {
-        return None;
-    }
-    Path::new(&exe).parent().map(|dir| dir.join("lockfile"))
+    let text = String::from_utf8_lossy(stdout);
+    let exe = text
+        .lines()
+        .map(str::trim)
+        .find(|line| !line.is_empty())?;
+    Path::new(exe).parent().map(|dir| dir.join("lockfile"))
 }
 
 #[cfg(not(windows))]
@@ -405,6 +415,12 @@ mod tests {
         assert_eq!(lockfile_next_to_exe(b" \r\n"), None);
         let exe = std::env::temp_dir().join("LeagueClientUx.exe");
         let stdout = format!("{}\r\n", exe.display());
+        assert_eq!(
+            lockfile_next_to_exe(stdout.as_bytes()),
+            Some(std::env::temp_dir().join("lockfile"))
+        );
+        // Empty lines (unreadable process paths) are skipped.
+        let stdout = format!("\r\n{}\r\n", exe.display());
         assert_eq!(
             lockfile_next_to_exe(stdout.as_bytes()),
             Some(std::env::temp_dir().join("lockfile"))

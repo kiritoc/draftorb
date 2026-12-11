@@ -25,11 +25,11 @@ Live handoff log for DraftOrb. Newest entries first. Historical session logs liv
   - Defaults for personal use: Live Client reading and in-game advice on by default, with a Settings toggle as the off switch (D-140, D-147 update). Off by default is required only before public distribution. Code change deferred to the first v3 ticket.
   - D-166 update: "released" means public distribution; the "no v3 before the D-168 core" sequencing is removed (the item engine does not depend on the draft model); the first v3 ticket implements the D-150 transport, HTTPS first with HTTP fallback (D-150 update, still PROPOSED). Roadmap step 9 of the previous handoff is superseded by this.
   - D-143 stays PROPOSED; its #180 gate is resolved. D-147 header fixed (ACCEPTED, as its status line already said).
-  - Riot's written answer is still required before any public distribution. The draft question is stored verbatim in `docs/reports/bl-040-riot-policy.md` ("Draft question for Riot"). #180 closes with this PR; a follow-up issue tracks the answer.
+  - Riot's written answer is still required before any public distribution. The draft question is stored verbatim in `docs/reports/bl-040-riot-policy.md` ("Draft question for Riot"). #180 is closed (PR #260); #259 tracks the answer.
   - `docs/SPECS.md` §8.2 and §9 (endpoint list, no `allgamedata`), `docs/GOALS.md` open items, `docs/RIOT_API.md` and the registration text `docs/reports/riot-product-registration.md` (planned in-game suggestions disclosed) updated to match.
 - Files touched: `docs/DECISIONS.md`, `docs/reports/bl-040-riot-policy.md`, `docs/reports/riot-product-registration.md`, `docs/SPECS.md`, `docs/GOALS.md`, `docs/RIOT_API.md`, `docs/PROGRESS.md`.
 - Tests: docs only; Prettier run on the touched files. No code changed.
-- Blockers / next step: owner opens the PR and creates the follow-up issue for Riot's written answer. The first v3 ticket can start: D-150 option (b) transport, `liveClientEnabled` on by default with a Settings toggle, then the game screen. D-143 needs owner acceptance before sell advice. Owner: paste the updated registration text on the Developer Portal; send the stored question when going public.
+- Blockers / next step: #259 tracks Riot's written answer (send the stored question when going public). The first v3 ticket can start: D-150 option (b) transport, `liveClientEnabled` on by default with a Settings toggle, then the game screen. D-143 needs owner acceptance before sell advice. Owner: paste the updated registration text on the Developer Portal; send the stored question when going public.
 - Pitfalls: this session did not use `gh` (owner instruction); issue and PR status were not checked.
 
 ### Previous handoff (2026-12-09 roadmap decisions)

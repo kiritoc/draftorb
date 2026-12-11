@@ -30,7 +30,7 @@ Live handoff log for DraftOrb. Newest entries first. Historical session logs liv
 - Files touched: `docs/DECISIONS.md`, `docs/reports/bl-040-riot-policy.md`, `docs/reports/riot-product-registration.md`, `docs/SPECS.md`, `docs/GOALS.md`, `docs/RIOT_API.md`, `docs/PROGRESS.md`.
 - Tests: docs only; Prettier run on the touched files. No code changed.
 - Blockers / next step: #259 tracks Riot's written answer (send the stored question when going public). The first v3 ticket can start: D-150 option (b) transport, `liveClientEnabled` on by default with a Settings toggle, then the game screen. D-143 needs owner acceptance before sell advice. Owner: paste the updated registration text on the Developer Portal; send the stored question when going public.
-- Pitfalls: this session did not use `gh` (owner instruction); issue and PR status were not checked.
+- Pitfalls: this session did not use `gh` (owner instruction); issue and PR status were not checked. #259 and #260 were added by a later session with `gh`.
 
 ### Previous handoff (2026-12-09 roadmap decisions)
 

@@ -16,6 +16,17 @@ Live handoff log for DraftOrb. Newest entries first. Historical session logs liv
 ## Current handoff
 
 - Date: 2026-12-11
+- Branch/PR: `fix/b-183-publish-scan-cap` (B-183), cut from `main` at `423a828`.
+- State: REVIEW
+- Done: `publish-public` no longer refuses publishable files above a fixed size cap. The content scan streams each file in 8 MiB pieces cut after a non-secret-alphabet char (the B-177 `check-secrets` pattern), so files of any realistic size are fully scanned; a 1 GiB sanity ceiling is still reported as `exceeds scan cap`. Found by the first real BL-078 `workflow_dispatch` run: `16.24/roles/TOP/enemy-pairs.json` passed 8 MiB and the archive build failed, so `data-latest` was not updated (the private `state-*` release was fine).
+- Files touched: `packages/etl/src/commands/publish-public.ts`, `packages/etl/src/commands/publish-public.test.ts`, `docs/BUGS.md` (B-183), `docs/PROGRESS.md`.
+- Tests: `pnpm check` green (236 files, 2,465 tests); new cases cover a clean >8 MiB file, a PUUID planted past the first chunk, tiny streamed pieces over multi-byte text, and the >1 GiB ceiling; `pnpm etl publish-public --dry-run` on the local `data/public` packs 755 files / 17.3 MiB with the 7.94 MiB TOP enemy-pairs file scanned clean.
+- Blockers / next step: owner merges, then re-runs `etl.yml` (`workflow_dispatch`) — expect "Build public aggregates archive" to succeed and the `publish-public` job to update `data-latest`. Still open from BL-078: the backtest timed out at the 30 min bound on the real database (run 48825845191, `::warning::` at 1801 s) — owner must pick a larger `BACKTEST_TIME_LIMIT`, a separate cadence, or a faster backtest before `backtest-draft.json` ships again. Bug id note: B-181/B-182 live on the unmerged `feat/d161-rolling-harness` (PR #268), so this fix took B-183.
+- Pitfalls: `feat/d161-rolling-harness` and `feat/bl-042b-game-screen` also edit `docs/PROGRESS.md`; expect a handoff-section conflict.
+
+### Previous handoff (BL-078 auto-publish)
+
+- Date: 2026-12-11
 - Branch/PR: `feat/bl-078-auto-publish` (BL-078), cut from `main` at `a28e07a`.
 - State: REVIEW
 - Done: the scheduled `etl.yml` now keeps the app's data fresh (D-160 item 7, update in DECISIONS):

@@ -18,17 +18,21 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
+  closeSync,
   copyFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
+  openSync,
   readFileSync,
+  readSync,
   rmSync,
   statSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, sep } from 'node:path';
+import { StringDecoder } from 'node:string_decoder';
 import { parseArgs } from 'node:util';
 
 import { latestSchema, manifestSchema } from '@draftorb/shared';
@@ -53,8 +57,15 @@ const PUUID_PATTERN = /(?<![A-Za-z0-9_+/-])[A-Za-z0-9_-]{78}(?![A-Za-z0-9_+/=-])
 const PUUID_DASHED_PATTERN = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/i;
 const RIOT_KEY_PATTERN = /RGAPI-[A-Za-z0-9]{16,}/;
 const SQLITE_FILE = /\.(sqlite3?|db)(\.gz)?$|\.sqlite-(wal|shm)$/;
-/** Aggregate JSON is text; cap the scan so a stray huge file cannot stall it. */
-const MAX_SCAN_BYTES = 8 * 1024 * 1024;
+/** Publishable files are scanned in streamed pieces so generated exports can
+ * outgrow any fixed cap (B-183 — the role pair tables already passed 8 MiB,
+ * the same failure B-177 fixed in check-secrets): a piece is cut right after
+ * a char outside the secret alphabet, so no token is split and the pattern
+ * lookarounds see the same neighbours as a whole-file scan. The 1 GiB figure
+ * is a sanity ceiling only — above it the file is reported, never skipped. */
+const SCAN_CHUNK_BYTES = 8 * 1024 * 1024;
+const MAX_SCAN_FILE_BYTES = 1024 * 1024 * 1024;
+const TOKEN_CHAR = /[A-Za-z0-9_+/=-]/;
 
 interface PublishPublicOptions {
   repo?: string;
@@ -113,6 +124,51 @@ export function findSecretViolations(text: string): string[] {
     }
   }
   return violations;
+}
+
+/** Index just after the last char that cannot belong to a secret token, or 0
+ * when the whole pending text is one unbroken token-alphabet run. */
+function scanCutPoint(text: string): number {
+  for (let i = text.length - 1; i >= 0; i -= 1) {
+    if (!TOKEN_CHAR.test(text[i] ?? '')) return i + 1;
+  }
+  return 0;
+}
+
+/**
+ * Streams a publishable file through {@link findSecretViolations} in
+ * delimiter-cut pieces (the B-177 check-secrets pattern). Returns each
+ * violation kind once; an empty array means clean. `chunkBytes` is a test
+ * hook — production callers use the default.
+ */
+export function scanFileForViolations(path: string, chunkBytes = SCAN_CHUNK_BYTES): string[] {
+  const found = new Set<string>();
+  const fd = openSync(path, 'r');
+  try {
+    const decoder = new StringDecoder('utf8');
+    const buffer = Buffer.allocUnsafe(chunkBytes);
+    let pending = '';
+    const scanPiece = (piece: string): void => {
+      for (const violation of findSecretViolations(piece)) found.add(violation);
+    };
+    for (;;) {
+      const read = readSync(fd, buffer, 0, chunkBytes, null);
+      const eof = read === 0;
+      pending += eof ? decoder.end() : decoder.write(buffer.subarray(0, read));
+      // Not at the end: scan up to the last delimiter and keep the rest for
+      // the next read. With no delimiter yet keep reading (bounded by the
+      // caller's size ceiling).
+      const end = eof ? pending.length : scanCutPoint(pending);
+      if (end > 0) {
+        scanPiece(pending.slice(0, end));
+        pending = pending.slice(end);
+      }
+      if (eof) break;
+    }
+  } finally {
+    closeSync(fd);
+  }
+  return [...found];
 }
 
 export interface PublishFile {
@@ -224,12 +280,11 @@ export function scanPublishSet(files: readonly PublishFile[]): string[] {
       violations.push(`${file.rel}: forbidden path`);
       continue;
     }
-    if (file.size > MAX_SCAN_BYTES) {
-      violations.push(`${file.rel}: exceeds ${MAX_SCAN_BYTES} scan cap`);
+    if (file.size > MAX_SCAN_FILE_BYTES) {
+      violations.push(`${file.rel}: exceeds ${MAX_SCAN_FILE_BYTES} scan cap`);
       continue;
     }
-    const text = readFileSync(file.abs, 'utf8');
-    for (const needle of findSecretViolations(text)) {
+    for (const needle of scanFileForViolations(file.abs)) {
       violations.push(`${file.rel}: ${needle}`);
     }
   }

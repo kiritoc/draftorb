@@ -24,9 +24,10 @@
 //! back to manual input without hanging; out-of-game (connection refused)
 //! is the normal idle case, not an error.
 //!
-//! Kill switch: `<config dir>/settings.json` `"liveClientEnabled": true`
-//! enables all LCD reading — the flag defaults to DISABLED (unlike
-//! `lcuEnabled`), and the check runs here before any network access.
+//! Kill switch: `<config dir>/settings.json` `"liveClientEnabled": false`
+//! disables all LCD reading. Absent means enabled for personal use, like
+//! `lcuEnabled` (D-140, D-147 update); the check runs here before any
+//! network access.
 
 use std::path::Path;
 use std::time::Duration;
@@ -58,17 +59,19 @@ fn http_client() -> &'static reqwest::Client {
     })
 }
 
-/// Kill switch (D-147): `liveClientEnabled: true` in the app settings file
-/// enables all LCD reading. Missing, unreadable, malformed or absent-field
-/// settings keep the feature DISABLED — the inverse of `lcu_enabled`.
+/// Kill switch (D-147 update, D-140): `liveClientEnabled: false` in the app
+/// settings file disables all LCD reading. Missing, unreadable, malformed
+/// or absent-field settings keep the reader ENABLED, the same default as
+/// `lcu_enabled` (personal use; off by default is required again only
+/// before any public distribution).
 pub fn live_client_enabled(config_dir: &Path) -> bool {
     let Ok(raw) = std::fs::read_to_string(config_dir.join("settings.json")) else {
-        return false;
+        return true;
     };
     let Ok(value) = serde_json::from_str::<Value>(&raw) else {
-        return false;
+        return true;
     };
-    value.get("liveClientEnabled").and_then(Value::as_bool) == Some(true)
+    value.get("liveClientEnabled").and_then(Value::as_bool) != Some(false)
 }
 
 /// Why one GET failed. Only `NoAnswer` lets the caller try the next scheme:
@@ -172,7 +175,7 @@ pub async fn fetch_game_snapshot(base_urls: &[&str]) -> Value {
 /// Tauri command polled by the frontend while a game may be running.
 ///
 /// Returns one of:
-/// - `{"state":"disabled"}` — kill switch off (the default), nothing was read;
+/// - `{"state":"disabled"}` — kill switch off, nothing was read;
 /// - `{"state":"unavailable","reason":...}` — LCD server not running
 ///   (the normal out-of-game state), HTTP error, timeout or bad JSON;
 /// - `{"state":"ok","transport":"https"|"http","gameStats":<raw>,"players":<raw>}`
@@ -206,23 +209,23 @@ mod tests {
     use std::net::TcpListener;
 
     #[test]
-    fn live_client_enabled_defaults_to_disabled() {
+    fn live_client_enabled_defaults_to_enabled() {
         let dir = std::env::temp_dir().join(format!("draftorb-lcd-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        // Missing file -> disabled (inverse of lcu_enabled).
-        assert!(!live_client_enabled(&dir));
-        // Malformed JSON -> disabled.
+        // Missing file -> enabled (same default as lcu_enabled, D-147 update).
+        assert!(live_client_enabled(&dir));
+        // Malformed JSON -> enabled.
         std::fs::write(dir.join("settings.json"), "{").unwrap();
-        assert!(!live_client_enabled(&dir));
-        // Absent field -> disabled.
+        assert!(live_client_enabled(&dir));
+        // Absent field -> enabled.
         std::fs::write(dir.join("settings.json"), r#"{"theme":"dark"}"#).unwrap();
-        assert!(!live_client_enabled(&dir));
-        // Explicit false -> disabled.
-        std::fs::write(dir.join("settings.json"), r#"{"liveClientEnabled":false}"#).unwrap();
-        assert!(!live_client_enabled(&dir));
+        assert!(live_client_enabled(&dir));
         // Explicit true -> enabled.
         std::fs::write(dir.join("settings.json"), r#"{"liveClientEnabled":true}"#).unwrap();
         assert!(live_client_enabled(&dir));
+        // Explicit false -> disabled: the Settings toggle is the off switch.
+        std::fs::write(dir.join("settings.json"), r#"{"liveClientEnabled":false}"#).unwrap();
+        assert!(!live_client_enabled(&dir));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -204,7 +204,7 @@ function clamp(p: number): number {
   return Math.min(Math.max(p, 1e-6), 1 - 1e-6);
 }
 
-function logLossBinary(pred: number, actual: number): number {
+export function logLossBinary(pred: number, actual: number): number {
   const p = clamp(pred);
   return -(actual * Math.log(p) + (1 - actual) * Math.log(1 - p));
 }
@@ -301,7 +301,7 @@ export function draftPatchSplit(rows: readonly DraftRow[]): {
  * prior the engine starts from before matchup layers. Missing rows predict
  * 0.5, matching `baselinePrior` on empty evidence.
  */
-function championBaseline(
+export function championBaseline(
   data: RecommendData,
   championId: number,
   bucket: RankBucket,

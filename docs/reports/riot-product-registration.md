@@ -2,11 +2,11 @@
 
 Prepared 2026-12-09 for the owner to paste into the DraftOrb product page on the Riot Developer Portal. DraftOrb is already registered as a personal product (RIOT_API.md, verified 2026-11-12). This update adds the local client endpoints that D-140 and D-144 require to be disclosed. Nothing here is submitted automatically.
 
-Check before submitting: the endpoint lists below were read from the code on 2026-12-09 (`apps/desktop/src-tauri/src/lcu.rs`, `live_client.rs`, `packages/etl/src/riot/client.ts`). Re-check them if those files changed.
+Check before submitting: the endpoint lists below were read from the code on 2026-12-09 (`apps/desktop/src-tauri/src/lcu.rs`, `live_client.rs`, `packages/etl/src/riot/client.ts`); the Live Client list was re-checked on 2026-12-11 after the HTTPS change (same two endpoints). Re-check them if those files changed.
 
 ## Product description
 
-DraftOrb is a free, personal League of Legends companion for one player, run locally on Windows 11. During champion select it ranks champions for the player's role from aggregated ranked solo/duo statistics. It suggests runes, summoner spells and starting items after lock-in. It never changes game files, reads game memory, injects input or draws an overlay. It is not distributed to the public (personal key, D-141).
+DraftOrb is a free, personal League of Legends companion for one player, run locally on Windows 11. During champion select it ranks champions for the player's role from aggregated ranked solo/duo statistics. It suggests runes, summoner spells and starting items after lock-in. During a game it proposes several options for the next item, with one highlighted, from the local Live Client Data API. It never changes game files, reads game memory, injects input or draws an overlay. It is not distributed to the public (personal key, D-141).
 
 ## Riot Games API (server-side, scheduled data pipeline)
 
@@ -34,7 +34,7 @@ No other LCU endpoint is called. No summoner names, Riot IDs or chat are read.
 
 ## Live Client Data API, local, read-only
 
-GET only, on `127.0.0.1:2999`. Not used by any screen yet and currently off by default (`liveClientEnabled`). In-game item suggestions (several options, one highlighted, never a single prescription) are planned for the owner's personal use: reading will then be on by default, with a Settings toggle to turn it off (D-140, D-166).
+GET only, on `127.0.0.1:2999` (HTTPS first, HTTP fallback). Used by the Game screen for in-game item suggestions for the owner's personal use: several options, one highlighted, never a single prescription. Reading is on by default, with a Settings toggle to turn it off (D-140, D-166, D-173).
 
 | Endpoint                         | Use                                                                                                           |
 | -------------------------------- | ------------------------------------------------------------------------------------------------------------- |

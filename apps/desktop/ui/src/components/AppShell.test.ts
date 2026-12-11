@@ -46,11 +46,17 @@ describe('AppShell', () => {
     expect(html).toContain(`aria-label="${strings.navLabel}"`);
   });
 
-  it('renders the nav with only Game disabled (BL-030b enables Setup)', () => {
-    expect(buttonTag(html, 'Pick')).not.toMatch(DISABLED);
-    expect(buttonTag(html, 'Setup')).not.toMatch(DISABLED);
-    expect(buttonTag(html, 'Game')).toMatch(DISABLED);
-    expect(buttonTag(html, 'Settings')).not.toMatch(DISABLED);
+  it('renders the nav with every screen enabled (v3 enables Game)', () => {
+    for (const label of ['Pick', 'Setup', 'Game', 'Settings']) {
+      expect(buttonTag(html, label)).not.toMatch(DISABLED);
+    }
+  });
+
+  it('keeps the game screen mounted but hidden on other screens', () => {
+    const section = /<section hidden=""[^>]*><section aria-label="Game"/;
+    expect(html).toMatch(section);
+    expect(render({ screen: 'game' })).not.toMatch(section);
+    expect(render({ screen: 'game' })).toContain('aria-label="Game"');
   });
 
   it('enables only SUPPORT in the role selector', () => {
@@ -87,7 +93,7 @@ describe('AppShell', () => {
 
   it('shows the Riot non-endorsement notice on every screen (D-165)', () => {
     expect(strings.legalNotice).toContain('DraftOrb is not endorsed by Riot Games');
-    for (const screen of ['pick', 'setup', 'settings'] as const) {
+    for (const screen of ['pick', 'setup', 'game', 'settings'] as const) {
       expect(render({ screen })).toContain(strings.legalNotice);
     }
   });
@@ -107,5 +113,22 @@ describe('AppShell', () => {
     });
     expect(settings).toContain(strings.lcuSettingLabel);
     expect(settings).toContain('type="checkbox"');
+  });
+
+  it('renders the in-game reading toggle on the settings screen, checked by default (D-147 update)', () => {
+    const on = render({
+      screen: 'settings',
+      liveClientEnabled: true,
+      onLiveClientEnabledChange: () => {},
+    });
+    expect(on).toContain(strings.liveClientSettingLabel);
+    expect(on).toContain(strings.liveClientSettingHelp);
+    expect(on).toMatch(/<input type="checkbox"[^>]*checked=""[^>]*\/>In-game reading/);
+    const off = render({
+      screen: 'settings',
+      liveClientEnabled: false,
+      onLiveClientEnabledChange: () => {},
+    });
+    expect(off).not.toMatch(/<input type="checkbox"[^>]*checked=""[^>]*\/>In-game reading/);
   });
 });

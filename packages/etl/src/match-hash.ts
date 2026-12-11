@@ -15,6 +15,10 @@ import { createHash } from 'node:crypto';
 export const HASH_SALT = {
   timeline: 'draftorb:timeline-sample:v1',
   holdout: 'draftorb:sealed-holdout:v1',
+  /** Which matches of a patch the rolling evaluation keeps when it is capped (D-161). */
+  rollingSample: 'draftorb:rolling-sample:v1',
+  /** Seed of the masked drafts of the rolling evaluation (D-161 item 3). */
+  rollingMask: 'draftorb:rolling-mask:v1',
 } as const;
 
 /** Unsigned 32-bit hash of `salt` and the match id (first 4 bytes of SHA-256). */

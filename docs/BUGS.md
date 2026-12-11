@@ -7,6 +7,8 @@ Severity: S1 blocker, S2 major, S3 minor, S4 cosmetic. Status: OPEN, INVESTIGATI
 | ID    | Sev | Area           | Title                                                                                                                                                                                                                                                                  | Status | Found by/date              | Ticket                      |
 | ----- | --- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | -------------------------- | --------------------------- |
 | B-183 | S2  | etl            | `publish-public` refused any publishable file above its 8 MiB scan cap, so the scheduled "Build public aggregates archive" step failed on `16.24/roles/TOP/enemy-pairs.json` and the `data-latest` asset was never updated                                             | FIXED  | ETL run/2026-12-11         | fix/b-183-publish-scan-cap  |
+| B-182 | S3  | etl            | The frozen `backtest draft` report (run by every scheduled ETL since BL-078) trained on and evaluated sealed holdout matches, which D-161 item 2 keeps out of every training step and every scheduled evaluation                                                       | FIXED  | code review/2026-12-11     | feat/d161-rolling-harness   |
+| B-181 | S4  | engine+desktop | Item picks (`ItemPick`) carry `nEff` and pick share but not the distinct-player count, so the Game screen cannot show it (D-102); rows are already gated at export                                                                                                     | OPEN   | v3 game screen/2026-12-11  | —                           |
 | B-180 | S2  | desktop        | LCU lockfile process probe picked `LeagueClient` (emitted first, unreadable `Path`), so `find_lockfile()` reported `lockfile-missing` on non-default installs                                                                                                          | FIXED  | owner/2026-12-05           | #264                        |
 | B-179 | S3  | etl+engine     | For 1v1 lanes `lane_vs(c, opp)` and `pair_enemy(c, opp, same role)` come from the same games and `recommend` applies both, so the lane opponent counts twice in the experimental Matchup ranking shown by default (D-157)                                              | FIXED  | code review/2026-12-09     | fix/b-179-lane-double-count |
 | B-178 | S3  | desktop        | Reasons and warnings are hidden by a `max-height: 800px` rule while the default window is 760 px tall, so the "why" never shows at the default size (SPECS §7)                                                                                                         | FIXED  | code review/2026-12-09     | fix/b-178-reasons-hidden    |
@@ -123,13 +125,12 @@ Severity: S1 blocker, S2 major, S3 minor, S4 cosmetic. Status: OPEN, INVESTIGATI
 
 ## Duplicate bug IDs (not renumbered)
 
-Five IDs each label two distinct bugs (per owner instruction, IDs are never renumbered; the duplicates are documented here):
+Four IDs each label two distinct bugs (per owner instruction, IDs are never renumbered; the duplicates are documented here):
 
 - **B-081**: FIXED in the Fixed section — "Pool editor repo-file actions gave no visible feedback" (desktop) — and also FIXED in the Fixed section — "Profile setup functions ignored non-SUPPORT games" (engine, BL-030a).
 - **B-026**: two FIXED entries in the Fixed section — "`blindSafety` approximates `pickShare(e)` with roleProb (no pick-rate export)" and "Engine `shrink()` returns NaN for empty contexts with zero prior strength".
 - **B-027**: FIXED in the Fixed section — "Recommendation constants injectable via `RecommendConfig`" — and also FIXED in the Fixed section — "Transient enrichment failures become permanent gaps (no retry on duplicates)".
 - **B-035**: FIXED in the Fixed section — "Export removes static catalogs and role-derivation snapshots" — and also FIXED in the Fixed section — "Export review findings (role-prob rounding, empty builds, publish cleanup, static catalogs)".
-- **B-180**: FIXED in the Fixed section — "LCU lockfile probe picked the process with an unreadable path" (desktop, PR #264) — and a second OPEN entry logged by PR #263 (`feat/bl-042b-game-screen`, engine+desktop): "Item picks (`ItemPick`) carry `nEff` and pick share but not the distinct-player count, so the Game screen cannot show it (D-102)".
 
 Review notes that predate the bug log live in [Review history](#review-history) at the end of this file.
 
@@ -147,6 +148,15 @@ Review notes that predate the bug log live in [Review history](#review-history) 
 ```
 
 ## Open (details)
+
+### B-181 — Item picks do not carry the distinct-player count — OPEN
+
+- Severity / Area: S4 / engine + desktop (`packages/engine/src/items/types.ts` `ItemPick`, `recommend.ts` data layer; Game screen item options)
+- Steps to reproduce: read `ItemPick`: it has `winRate`, `nEff` and `pickShare` but no `players`, although `itemBuildEntrySchema` carries `players`.
+- Expected / Actual: SPECS §8.2 step 7 and D-102 ask for win rate and pick share with the distinct-player count; the Game screen can only show `n≈` and the pick share.
+- Environment: code reading while building the Game screen (2026-12-11).
+- Impact: no unsupported number is shown, because `export/builds.ts` already drops rows below `evidenceMinDistinctPlayers`; only the count itself is missing from the display. Merged contexts would need the players of each level, which the export does not sum across contexts.
+- Fix (commit/ticket): none yet. Candidate: carry `players` (the maximum over the merged contexts, a lower bound on distinct players) on data picks and show it; engine change, tests first.
 
 ### B-098 — Lockfile process probe may mis-decode a non-ASCII install path — OPEN
 
@@ -169,6 +179,15 @@ Review notes that predate the bug log live in [Review history](#review-history) 
 - Suspected cause: `MAX_SCAN_BYTES` was a fixed 8 MiB refusal so a stray huge file could not stall the whole-file `readFileSync` scan; generated exports legitimately outgrow any fixed cap (same failure mode as B-177 in `check-secrets`).
 - Fix (commit/ticket): the content scan now streams each file in 8 MiB pieces cut right after a char outside the secret alphabet `[A-Za-z0-9_+/=-]` — no token can be split and the regex lookarounds see the same neighbours as a whole-file scan (the B-177 `check-secrets` pattern). The fixed cap became a 1 GiB sanity ceiling reported as `exceeds scan cap`, never a silent skip. Regression tests: a clean >8 MiB file scans clean, a PUUID planted beyond the first chunk is caught, tiny `chunkBytes` pieces still catch every needle type across multi-byte text, and a fabricated >1 GiB size is reported without being read.
 
+### B-182 — Frozen draft backtest used sealed holdout matches — FIXED
+
+- Severity / Area: S3 / etl (`packages/etl/src/commands/backtest.ts` rows query and `buildEngineData`)
+- Steps to reproduce: seed matches created after `SEALED_HOLDOUT_FROM_MS` and run `pnpm etl backtest draft`.
+- Expected / Actual: expected sealed matches (D-161 item 2) in no training window and in no scheduled evaluation; actual the in-memory training copy took every match of the training patches and the holdout evaluated every match of the latest patch, sealed ones included. Since BL-078 the scheduled ETL runs this report.
+- Environment: code reading, 2026-12-11; reproduced with a seeded database in `backtest-rolling.test.ts`.
+- Suspected cause: the sealed rule (D-169 item 4) was applied to the persistence tests only.
+- Fix (commit/ticket): `feat/d161-rolling-harness`. `buildEngineDataForPatches` (`backtest/engine-data.ts`) copies only non-sealed matches through a SQLite function, and the draft report drops sealed rows. Regression tests: "never trains on sealed matches (B-182)" and "keeps sealed matches out of the frozen draft backtest too (B-182)".
+
 ### B-180 — LCU lockfile probe picked the process with an unreadable path — FIXED
 
 - Severity / Area: S2 / desktop (`apps/desktop/src-tauri/src/lcu.rs` `lockfile_from_process` / `lockfile_next_to_exe`, same one-liner in `scripts/live-client-probe.ts`; BL-041a/D-144). Found as uncommitted WIP on `feat/bl-066-pick-layout`, renumbered from a colliding local B-092 when ported to `main`.
@@ -185,7 +204,7 @@ Review notes that predate the bug log live in [Review history](#review-history) 
 - Expected / Actual: expected in-game payloads; suspected actual: if the game client answers only over TLS, every request fails with `unavailable`/`request-failed` for the whole game.
 - Environment: not reproduced; needs Windows and a running game. The four `live_client` unit tests used a plain-HTTP stub and could not detect it.
 - Evidence: `live_client.rs` (plain HTTP by design, D-147 item 1, "real-game validation pending"); Riot's developer documentation lists `https://127.0.0.1:2999/liveclientdata/...` with a self-signed certificate; SPECS §9 item 2 says `https://`; `scripts/live-client-probe.ts` tries HTTPS then HTTP and records which answered, but no result is in the repository.
-- Fix (commit/ticket): branch `fix/b-125-lcd-https-transport`, D-150 option (b) as the owner decided (D-166 update): HTTPS first with the self-signed certificate accepted, HTTP fallback only when HTTPS got no HTTP answer, the scheme reported as `transport` in the `ok` payload. Four new `cargo test` cases (HTTPS on a plain-HTTP stub, fallback, no fallback after an answered error, both schemes refused); `cargo test` green locally (macOS arm64). Not verified: a real TLS server and a real game; the Game screen that displays the scheme lands in the follow-up PR.
+- Fix (commit/ticket): branches `fix/b-125-lcd-https-transport` + `feat/bl-042b-game-screen` (split of `feat/v3-live-client-game-screen`), D-150 option (b) as the owner decided (D-166 update): HTTPS first with the self-signed certificate accepted, HTTP fallback only when HTTPS got no HTTP answer, the scheme reported as `transport` and shown on the Game screen. Four new `cargo test` cases (HTTPS on a plain-HTTP stub, fallback, no fallback after an answered error, both schemes refused); `cargo test` 51/51 locally (macOS arm64). Not verified: a real TLS server and a real game. The first real game shows the scheme on the Game screen; record it in D-150.
 
 ### B-157 — report_metrics spike command ships in production builds — FIXED
 

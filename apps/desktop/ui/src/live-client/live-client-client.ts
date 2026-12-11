@@ -16,18 +16,25 @@
 
 import { invokeCommand, isTauri } from '../tauri';
 import { mapLcdGame, type LcdGameSnapshot, type LcdMapOptions } from './live-client-map';
-import { lcdSnapshotResultSchema } from './live-client-types';
+import { lcdSnapshotResultSchema, type LcdTransport } from './live-client-types';
 
 /** Everything the game screen needs to know after one poll. */
 export type LcdPollState =
-  /** Kill switch off (the default) or running outside the desktop shell. */
+  /** Kill switch off or running outside the desktop shell. */
   | { readonly kind: 'disabled' }
   /** LCD unreachable / HTTP error / timeout / bad payload — usually "not in game". */
   | { readonly kind: 'unavailable'; readonly reason: string; readonly message?: string }
   /** Transport/parse failure on this side. */
   | { readonly kind: 'error'; readonly message: string }
-  /** In-game payload mapped to players + optional `GameState`. */
-  | { readonly kind: 'snapshot'; readonly snapshot: LcdGameSnapshot };
+  /**
+   * In-game payload mapped to players + optional `GameState`, with the
+   * scheme that answered (D-150) when the shell reports it.
+   */
+  | {
+      readonly kind: 'snapshot';
+      readonly snapshot: LcdGameSnapshot;
+      readonly transport?: LcdTransport;
+    };
 
 export const LCD_COMMAND = 'lcd_game_state_snapshot';
 /** Hard cap for one poll; the Rust HTTP timeout is 2 s per request. */
@@ -92,7 +99,9 @@ export async function pollLiveClientGame(
       if (snapshot === null) {
         return { kind: 'error', message: 'lcd-payload-invalid' };
       }
-      return { kind: 'snapshot', snapshot };
+      return result.transport === undefined
+        ? { kind: 'snapshot', snapshot }
+        : { kind: 'snapshot', snapshot, transport: result.transport };
     }
   }
 }

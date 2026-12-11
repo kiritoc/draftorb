@@ -23,11 +23,14 @@ export const lcdSnapshotResultSchema = z.discriminatedUnion('state', [
   }),
   z.object({
     state: z.literal('ok'),
+    /** Scheme that answered (D-150: HTTPS first, HTTP fallback); absent from older shells. */
+    transport: z.enum(['https', 'http']).optional(),
     gameStats: z.unknown(),
     players: z.unknown(),
   }),
 ]);
 export type LcdSnapshotResult = z.infer<typeof lcdSnapshotResultSchema>;
+export type LcdTransport = 'https' | 'http';
 
 /** `scores` block of one playerlist entry (KDA + creep score). */
 export const lcdScoresSchema = z.object({

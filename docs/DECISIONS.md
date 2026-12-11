@@ -1767,13 +1767,13 @@ Update (2026-12-11, first v3 ticket): implemented. `live_client_enabled` (Rust) 
 - Consequences: no migration; `pnpm etl aggregate` and `pnpm etl export` must be re-run.
 - Owner answer to "yes or no on ... the re-buy half of TS-12 ..." (translated from French): "EVERYTHING."
 
-### D-150 — Live Client Data transport: HTTPS or HTTP (amends D-147 item 1) — PROPOSED
+### D-150 — Live Client Data transport: HTTPS or HTTP (amends D-147 item 1) — ACCEPTED (owner, 2026-12-11)
 
 - Context: D-147 item 1 and `apps/desktop/src-tauri/src/live_client.rs` use plain `GET http://127.0.0.1:2999` (no TLS). Riot's developer documentation (https://developer.riotgames.com/docs/lol, "Game Client API") states that the Game Client APIs are served over HTTPS with a self-signed certificate and lists every Live Client Data endpoint as `https://127.0.0.1:2999/liveclientdata/...`; SPECS §9 item 2 also says `https://`. D-147's own consequences say real-game validation is pending, and `scripts/live-client-probe.ts` tries HTTPS first and records which protocol answered, but no probe result is recorded. Review finding F-12, bug B-125.
 - Assumption to confirm (not implemented): the game client answers the two Live Client Data endpoints over HTTPS only. Nothing is changed until the owner runs `pnpm exec tsx scripts/live-client-probe.ts` during a real game and reports which protocol answered (the dump must not be committed or pasted publicly; B-108 redacts it).
 - Candidate implementations once the result is known: (a) HTTPS confirmed: `DEFAULT_BASE_URL = https://127.0.0.1:2999` and `.danger_accept_invalid_certs(true)` on the Live Client client, with the loopback-only justification D-144 item 2 records for the LCU client (B-123 already enforces no proxy and no redirects); existing tests keep using `http://` stubs; add one test that an `https://` base URL pointing at a plain-HTTP stub yields `unavailable`/`request-failed`; update D-147 item 1, SPECS §9 and the `live_client.rs` comments. (b) If the answer differs between game versions: try HTTPS first and fall back to HTTP, as the probe does (one extra refused connection per poll out of game; the poller's backoff bounds it).
 - The endpoint list does not change (D-140 annotation list unaffected); the reader stays off by default (D-147 item 3) and no screen consumes it yet.
-- Status: PROPOSED (gap: needs a fact about a running game, not only an approval).
+- Status: PROPOSED (gap: needs a fact about a running game, not only an approval). Superseded by the 2026-12-11 update: ACCEPTED.
 
 Update (2026-12-10, owner, D-166 update): the first v3 ticket implements candidate (b), HTTPS first with HTTP fallback, so no probe run is needed before it. This entry stays PROPOSED until that ticket records which protocol real games answer.
 
@@ -1784,6 +1784,8 @@ Update (2026-12-11, first v3 ticket, branches `fix/b-125-lcd-https-transport` + 
 - The `ok` payload carries `transport: "https" | "http"`, and the Game screen shows it on the connected line ("Reading the game client (HTTPS)"), so the owner can record the protocol from the first real game without the probe. `DRAFTORB_LCD_BASE_URL` stays a single base URL with no fallback.
 - Tests: an `https://` base on a plain-HTTP stub is `request-failed`; HTTPS then HTTP on the same stub answers over HTTP; an answered HTTP 404 does not fall back; refused on both schemes names both in the message. Not tested: a real TLS server (no self-signed test server in the dev dependencies) and a real game.
 - Still PROPOSED: which protocol real games answer is not recorded yet.
+
+Update (2026-12-11, first real game — practice tool, solo): the Game screen status line read "Reading the game client (HTTPS)" at 0:16 game time, so the game client answered over HTTPS and the HTTP fallback was not needed. The local player's own fields populated and the role came from the client position; other players were absent (solo practice tool), so their fields and local-player identification in a full lobby remain unverified. Status: ACCEPTED — the transport question is answered (HTTPS); the implemented HTTPS-first/HTTP-fallback stays as protection for game versions that might differ.
 
 ### D-151 — `matches --refresh` visits the least recently refreshed players first — ACCEPTED (owner, 2026-11-30)
 

@@ -43,12 +43,10 @@ import {
 import { computeCompNeed, teamMissingNeeds } from './comp.js';
 import type { BlindOpponent, PairScoreInfo } from './recommend-terms.js';
 import {
-  indexBaselines,
-  indexLaneFull,
-  indexLaneVs,
-  indexPairs,
+  buildBucketIndexes,
   makeLaneFullKey,
   makeLaneVsKey,
+  type RecommendIndexes,
 } from './recommend-indexes.js';
 import { computeLaneGroup, resolveKnownSlots } from './recommend-slots.js';
 import {
@@ -89,6 +87,11 @@ function applyLane(
  * @param config Optional rank-weighting config (defaults to DEFAULT_CONFIG).
  * @param rc     Optional recommendation-layer config (weights, thresholds,
  *               lane groups, comp); defaults to DEFAULT_RECOMMEND_CONFIG.
+ * @param indexes Optional shared per-bucket table indexes (B-184): bulk
+ *               callers that evaluate many drafts against the same
+ *               `RecommendData` pass `createRecommendIndexes(data)` once so
+ *               the tables are indexed once per bucket instead of once per
+ *               call. Indexes depend on the data only, never on config.
  * @returns A fully ranked DraftResult.
  */
 export function recommend(
@@ -96,6 +99,7 @@ export function recommend(
   data: RecommendData,
   config: RankWeightingConfig = DEFAULT_CONFIG,
   rc: RecommendConfig = DEFAULT_RECOMMEND_CONFIG,
+  indexes?: RecommendIndexes,
 ): DraftResult {
   const userBucket = rankToBucket(input.userRank);
   const myRole = input.userRole;
@@ -110,12 +114,9 @@ export function recommend(
   // not minimal; either off-state yields the champion baseline prior.
   const layersOn = matchupOn && !minimal;
 
-  // --- Build indexes over the data tables ---
-  const baselineIdx = indexBaselines(data.baselines, userBucket);
-  const allyPairIdx = indexPairs(data.allyPairs, userBucket);
-  const enemyPairIdx = indexPairs(data.enemyPairs, userBucket);
-  const laneVsIdx = indexLaneVs(data.laneVs, userBucket);
-  const laneFullIdx = indexLaneFull(data.laneFull, userBucket);
+  // --- Build indexes over the data tables (shared per bucket when provided) ---
+  const { baselineIdx, allyPairIdx, enemyPairIdx, laneVsIdx, laneFullIdx } =
+    indexes?.forBucket(userBucket) ?? buildBucketIndexes(data, userBucket);
 
   // --- Infer roles for ally and enemy teams ---
   // The user's own role is reserved on the ally team (D-050). Slot

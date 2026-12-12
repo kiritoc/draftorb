@@ -54,8 +54,9 @@ env:
   EXPORTS_FILE: public-exports.tar.gz
   # BL-078: wall-clock bound of the draft backtest step (GNU `timeout`
   # duration). Ingest budgets (240 + 60 min) plus the other steps already
-  # take up to ~5h10 of the 360-minute job, so the backtest gets 30 min.
-  BACKTEST_TIME_LIMIT: 30m
+  # take up to ~5h10 of the 360-minute job; the indexed backtest (B-184)
+  # measures ~30 min on the current database, so the bound is 45 min.
+  BACKTEST_TIME_LIMIT: 45m
   PUBLIC_ASSET: aggregates.tar.gz
 
 jobs:

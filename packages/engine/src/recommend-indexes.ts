@@ -10,6 +10,7 @@ import type {
   LaneFullTable,
   LaneVsTable,
   RankBucket,
+  RecommendData,
   Role,
 } from '@draftorb/shared';
 import type { DataRow } from './recommend-types.js';
@@ -89,4 +90,51 @@ export function indexLaneFull(laneFull: LaneFullTable, bucket: RankBucket): Map<
     );
   }
   return map;
+}
+
+/** The five table indexes `recommend` needs for one rank bucket. */
+export interface BucketIndexes {
+  baselineIdx: Map<ChampionId, DataRow>;
+  allyPairIdx: Map<string, DataRow>;
+  enemyPairIdx: Map<string, DataRow>;
+  laneVsIdx: Map<string, DataRow>;
+  laneFullIdx: Map<string, DataRow>;
+}
+
+/** Builds the five indexes for one bucket — what `recommend` does per call
+ * when no shared indexes are provided. */
+export function buildBucketIndexes(data: RecommendData, bucket: RankBucket): BucketIndexes {
+  return {
+    baselineIdx: indexBaselines(data.baselines, bucket),
+    allyPairIdx: indexPairs(data.allyPairs, bucket),
+    enemyPairIdx: indexPairs(data.enemyPairs, bucket),
+    laneVsIdx: indexLaneVs(data.laneVs, bucket),
+    laneFullIdx: indexLaneFull(data.laneFull, bucket),
+  };
+}
+
+/**
+ * Per-bucket index cache over one `RecommendData`. Bulk callers (the draft
+ * backtest evaluates hundreds of thousands of drafts against the same data)
+ * build the indexes once per bucket instead of once per call — the tables
+ * are identical for every call, only the bucket differs (B-184). Indexes
+ * depend on the data tables only, never on config, so one instance serves
+ * every `recommend` variant sharing the same `RecommendData`.
+ */
+export interface RecommendIndexes {
+  forBucket(bucket: RankBucket): BucketIndexes;
+}
+
+export function createRecommendIndexes(data: RecommendData): RecommendIndexes {
+  const cache = new Map<RankBucket, BucketIndexes>();
+  return {
+    forBucket(bucket: RankBucket): BucketIndexes {
+      let idx = cache.get(bucket);
+      if (idx === undefined) {
+        idx = buildBucketIndexes(data, bucket);
+        cache.set(bucket, idx);
+      }
+      return idx;
+    },
+  };
 }

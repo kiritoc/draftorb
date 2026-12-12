@@ -15,6 +15,17 @@ Live handoff log for DraftOrb. Newest entries first. Historical session logs liv
 
 ## Current handoff
 
+- Date: 2026-12-12
+- Branch/PR: `fix/b-184-backtest-indexes` (B-184), cut from `main` at `cbf6da2`.
+- State: REVIEW
+- Done: `backtest draft` no longer rebuilds the five lookup-table indexes inside every `recommend()` call. `createRecommendIndexes(data)` in `packages/engine/src/recommend-indexes.ts` builds and caches them per `RecommendData` per rank bucket; `recommend()` takes an optional shared cache (existing call sites unchanged, output identical — regression test). `runBacktestDraft`/`evaluatePlayer`/`runMatchupExperiment` reuse one cache per data variant, and `championBaseline` resolves through the baseline index instead of a linear scan. `BACKTEST_TIME_LIMIT` raised 30m -> 45m (measured ~30 min on the current database). Found by the two real BL-078 runs that logged `backtest exceeded 30m` (48887869498, 48939817803); profile script `packages/etl/profile-backtest.ts` (uncommitted).
+- Files touched: `packages/engine/src/{recommend.ts,recommend-indexes.ts,index.ts}`, `packages/engine/test/recommend-indexes.test.ts`, `packages/etl/src/backtest/draft.ts`, `.github/workflows/etl.yml`, `docs/{BUGS,PROGRESS}.md`.
+- Tests: `pnpm check` green; new cases assert `createRecommendIndexes` buckets match the individual builders and `recommend` output is identical with the shared cache. Measured on the local ~10 GB DB: holdout eval 66 -> 3.2 ms/match, validation eval 39 -> 2.0 ms/match, matchup experiment ~493 min -> ~25 min estimated.
+- Blockers / next step: owner merges, then re-runs `etl.yml` (`workflow_dispatch`) — expect "Backtest report refreshed in Ns" (target < 45m), `backtest-draft.json` inside `aggregates.tar.gz`, and `data-latest` updated. Then BL-078 AC1/AC5 can be ticked. Another AI works on `engine/src/items/*` concurrently — no file overlap, but `docs/PROGRESS.md` handoffs collide.
+- Pitfalls: `packages/etl/profile-backtest.ts` is a profiling script left uncommitted on purpose (needs the local DB); delete or keep locally.
+
+### Previous handoff (B-183 publish scan cap)
+
 - Date: 2026-12-11
 - Branch/PR: `fix/b-183-publish-scan-cap` (B-183), cut from `main` at `423a828`.
 - State: REVIEW

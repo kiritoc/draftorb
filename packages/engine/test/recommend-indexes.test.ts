@@ -6,6 +6,7 @@ import { describe, it, expect } from 'vitest';
 import type { BaselineTable, EnemyPairTable, LaneFullTable, LaneVsTable } from '@draftorb/shared';
 import { MISSING_LANE_ID } from '../src/config.js';
 import {
+  createRecommendIndexes,
   indexBaselines,
   indexLaneFull,
   indexLaneVs,
@@ -14,6 +15,8 @@ import {
   makeLaneVsKey,
   makePairKey,
 } from '../src/recommend-indexes.js';
+import { makeData, makeInput } from '../src/recommend-test-utils.js';
+import { recommend } from '../src/recommend.js';
 
 describe('lookup keys', () => {
   it('encodes every component in order', () => {
@@ -80,5 +83,29 @@ describe('lane indexes', () => {
     expect(idx.size).toBe(2);
     expect(idx.has(makeLaneFullKey(1, MISSING_LANE_ID, 300, MISSING_LANE_ID))).toBe(true);
     expect(idx.has(makeLaneFullKey(1, 10, 200, 201))).toBe(true);
+  });
+});
+
+describe('createRecommendIndexes', () => {
+  it('returns the same per-bucket maps as the individual builders', () => {
+    const data = makeData({ champions: [1, 2, 3, 10, 11] });
+    const shared = createRecommendIndexes(data);
+    const bucket = shared.forBucket('DIAMOND');
+    expect(bucket.baselineIdx).toEqual(indexBaselines(data.baselines, 'DIAMOND'));
+    expect(bucket.allyPairIdx).toEqual(indexPairs(data.allyPairs, 'DIAMOND'));
+    expect(bucket.enemyPairIdx).toEqual(indexPairs(data.enemyPairs, 'DIAMOND'));
+    expect(bucket.laneVsIdx).toEqual(indexLaneVs(data.laneVs, 'DIAMOND'));
+    expect(bucket.laneFullIdx).toEqual(indexLaneFull(data.laneFull, 'DIAMOND'));
+    // Same instance per bucket, different instance across buckets.
+    expect(shared.forBucket('DIAMOND')).toBe(bucket);
+    expect(shared.forBucket('GOLD')).not.toBe(bucket);
+  });
+
+  it('recommend with shared indexes returns an identical result (B-184)', () => {
+    const data = makeData({ champions: [1, 2, 3, 4, 5] });
+    const input = makeInput();
+    const plain = recommend(input, data);
+    const shared = recommend(input, data, undefined, undefined, createRecommendIndexes(data));
+    expect(shared).toEqual(plain);
   });
 });

@@ -6,6 +6,7 @@ Severity: S1 blocker, S2 major, S3 minor, S4 cosmetic. Status: OPEN, INVESTIGATI
 
 | ID    | Sev | Area           | Title                                                                                                                                                                                                                                                                  | Status | Found by/date              | Ticket                      |
 | ----- | --- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | -------------------------- | --------------------------- |
+| B-184 | S3  | engine+etl     | `backtest draft` rebuilt every lookup table index inside each `recommend()` call, so the scheduled run exceeded its 30-minute bound on every ETL workflow run (holdout eval ~66 ms/match, validation eval ~39 ms/match)                                                | FIXED  | profiling/2026-12-12       | fix/b-184-backtest-indexes  |
 | B-183 | S2  | etl            | `publish-public` refused any publishable file above its 8 MiB scan cap, so the scheduled "Build public aggregates archive" step failed on `16.24/roles/TOP/enemy-pairs.json` and the `data-latest` asset was never updated                                             | FIXED  | ETL run/2026-12-11         | fix/b-183-publish-scan-cap  |
 | B-182 | S3  | etl            | The frozen `backtest draft` report (run by every scheduled ETL since BL-078) trained on and evaluated sealed holdout matches, which D-161 item 2 keeps out of every training step and every scheduled evaluation                                                       | FIXED  | code review/2026-12-11     | feat/d161-rolling-harness   |
 | B-181 | S4  | engine+desktop | Item picks (`ItemPick`) carry `nEff` and pick share but not the distinct-player count, so the Game screen cannot show it (D-102); rows are already gated at export                                                                                                     | OPEN   | v3 game screen/2026-12-11  | —                           |
@@ -169,6 +170,15 @@ Review notes that predate the bug log live in [Review history](#review-history) 
 - Fix (commit/ticket): none yet.
 
 ## Fixed
+
+### B-184 — `backtest draft` rebuilt lookup indexes on every `recommend()` call — FIXED
+
+- Severity / Area: S3 / engine + etl (`packages/engine/src/recommend.ts`, `packages/engine/src/recommend-indexes.ts`, `packages/etl/src/backtest/draft.ts`)
+- Steps to reproduce: run `pnpm etl backtest draft` (or the scheduled `ETL refresh` workflow) on the current database — the first BL-078 runs logged `backtest exceeded 30m after 1801s` twice.
+- Expected / Actual: expected the report inside the workflow bound; actual every `recommend()` rebuilt all five per-bucket table indexes (`indexBaselines`, `indexPairs`, `indexLaneVs`, `indexLaneFull`) over multi-MB tables, so the matchup experiment (~7 candidates x ~106k validation matches) was estimated at ~8 h and the whole command always timed out.
+- Environment: local ~10 GB `DraftOrb.sqlite` (1,690,240 participant rows; holdout patch 16.24 = 10,566 matches; validation patch 16.23 = 106,392 matches). Profiled with `packages/etl/profile-backtest.ts` (uncommitted): holdout eval 66 ms/match, validation eval 39 ms/match before the fix.
+- Suspected cause: `recommend()` took no index cache; the ETL called it once per (match, participant, candidate) without sharing anything.
+- Fix (commit/ticket): `createRecommendIndexes(data)` builds the five indexes once per `RecommendData` and caches them per rank bucket; `recommend()` accepts an optional shared cache (signature extended, old call sites unchanged). `runBacktestDraft`/`evaluatePlayer`/`runMatchupExperiment` build one cache per data variant (full train, sub-train) and reuse it; `championBaseline` now resolves through the baseline index instead of a linear scan. After the fix: holdout eval 3.2 ms/match, validation eval 2.0 ms/match; matchup experiment estimated ~25 min (was ~493 min). Regression test: `recommend` with shared indexes returns an identical result. `BACKTEST_TIME_LIMIT` raised 30m -> 45m for margin (job budget still fits).
 
 ### B-183 — `publish-public` scan cap blocked the public aggregates publish — FIXED
 

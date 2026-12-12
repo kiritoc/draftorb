@@ -6,8 +6,9 @@ Severity: S1 blocker, S2 major, S3 minor, S4 cosmetic. Status: OPEN, INVESTIGATI
 
 | ID    | Sev | Area           | Title                                                                                                                                                                                                                                                                  | Status | Found by/date              | Ticket                      |
 | ----- | --- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | -------------------------- | --------------------------- |
+| B-186 | S3  | etl            | `classifyItem` recognizes quest rewards by a fixed id list: a new support reward would be classed `completed`                                                                                                                                                          | OPEN   | BL-046/2026-12-12          | —                           |
 | B-185 | S4  | desktop        | The game-screen test fixtures class item 3850 as a `starter` named "World Atlas"; in 16.22 World Atlas is 3865 (`quest_line`) and 3850 is `excluded`                                                                                                                   | OPEN   | BL-046/2026-12-12          | —                           |
-| B-184 | S3  | etl            | `classifyItem` recognizes quest rewards by a fixed id list: a new support reward would be classed `completed`                                                                                                                                                          | OPEN   | BL-046/2026-12-12          | —                           |
+| B-184 | S3  | engine+etl     | `backtest draft` rebuilt every lookup table index inside each `recommend()` call, so the scheduled run exceeded its 30-minute bound on every ETL workflow run (holdout eval ~66 ms/match, validation eval ~39 ms/match)                                                | FIXED  | profiling/2026-12-12       | fix/b-184-backtest-indexes  |
 | B-183 | S2  | etl            | `publish-public` refused any publishable file above its 8 MiB scan cap, so the scheduled "Build public aggregates archive" step failed on `16.24/roles/TOP/enemy-pairs.json` and the `data-latest` asset was never updated                                             | FIXED  | ETL run/2026-12-11         | fix/b-183-publish-scan-cap  |
 | B-182 | S3  | etl            | The frozen `backtest draft` report (run by every scheduled ETL since BL-078) trained on and evaluated sealed holdout matches, which D-161 item 2 keeps out of every training step and every scheduled evaluation                                                       | FIXED  | code review/2026-12-11     | feat/d161-rolling-harness   |
 | B-181 | S4  | engine+desktop | Item picks (`ItemPick`) carry `nEff` and pick share but not the distinct-player count, so the Game screen cannot show it (D-102); rows are already gated at export                                                                                                     | OPEN   | v3 game screen/2026-12-11  | —                           |
@@ -151,6 +152,22 @@ Review notes that predate the bug log live in [Review history](#review-history) 
 
 ## Open (details)
 
+### B-185 — Game-screen fixtures mislabel World Atlas — OPEN
+
+- Severity / Area: S4 / desktop tests (`apps/desktop/ui/src/game/test-fixtures.ts`)
+- Steps to reproduce: compare `ITEMS['3850']` and `CLASSES` there with `data/item-classes.generated.json`.
+- Expected / Actual: World Atlas is 3865, class `quest_line`; the fixture uses 3850, class `starter`.
+- Impact: no product behavior. A test reusing these fixtures for quest-item cases would check the wrong class; the BL-046 tests use the real ids.
+- Fix (commit/ticket): none yet (outside BL-046).
+
+### B-186 — New quest rewards would be classed `completed` — OPEN
+
+- Severity / Area: S3 / etl (`packages/etl/src/item-classes.ts`)
+- Steps to reproduce (code reading): a `Quest` + `Lane` tagged item outside `SUPPORT_QUEST_REWARD_IDS` with an empty `into` passes every check and falls to `completed`.
+- Expected / Actual: class `quest_reward`; actual `completed`, so it would advance the completed-item index in aggregation and advice.
+- Impact: none with the 16.22 catalog. Sell advice is also protected by the `from` chain and tag checks (D-175). Related, unverified: id 3172 is classed `completed` among the tier-3 boots ids and should be checked against the catalog.
+- Fix (commit/ticket): none yet (outside BL-046). Logged as B-184 in the original PR draft; renumbered to B-186 on merge because B-184 was taken by the backtest-indexes fix.
+
 ### B-181 — Item picks do not carry the distinct-player count — OPEN
 
 - Severity / Area: S4 / engine + desktop (`packages/engine/src/items/types.ts` `ItemPick`, `recommend.ts` data layer; Game screen item options)
@@ -172,21 +189,14 @@ Review notes that predate the bug log live in [Review history](#review-history) 
 
 ## Fixed
 
-### B-185 — Game-screen fixtures mislabel World Atlas — OPEN
+### B-184 — `backtest draft` rebuilt lookup indexes on every `recommend()` call — FIXED
 
-- Severity / Area: S4 / desktop tests (`apps/desktop/ui/src/game/test-fixtures.ts`)
-- Steps to reproduce: compare `ITEMS['3850']` and `CLASSES` there with `data/item-classes.generated.json`.
-- Expected / Actual: World Atlas is 3865, class `quest_line`; the fixture uses 3850, class `starter`.
-- Impact: no product behavior. A test reusing these fixtures for quest-item cases would check the wrong class; the BL-046 tests use the real ids.
-- Fix (commit/ticket): none yet (outside BL-046).
-
-### B-184 — New quest rewards would be classed `completed` — OPEN
-
-- Severity / Area: S3 / etl (`packages/etl/src/item-classes.ts`)
-- Steps to reproduce (code reading): a `Quest` + `Lane` tagged item outside `SUPPORT_QUEST_REWARD_IDS` with an empty `into` passes every check and falls to `completed`.
-- Expected / Actual: class `quest_reward`; actual `completed`, so it would advance the completed-item index in aggregation and advice.
-- Impact: none with the 16.22 catalog. Sell advice is also protected by the `from` chain and tag checks (D-175). Related, unverified: id 3172 is classed `completed` among the tier-3 boots ids and should be checked against the catalog.
-- Fix (commit/ticket): none yet (outside BL-046).
+- Severity / Area: S3 / engine + etl (`packages/engine/src/recommend.ts`, `packages/engine/src/recommend-indexes.ts`, `packages/etl/src/backtest/draft.ts`)
+- Steps to reproduce: run `pnpm etl backtest draft` (or the scheduled `ETL refresh` workflow) on the current database — the first BL-078 runs logged `backtest exceeded 30m after 1801s` twice.
+- Expected / Actual: expected the report inside the workflow bound; actual every `recommend()` rebuilt all five per-bucket table indexes (`indexBaselines`, `indexPairs`, `indexLaneVs`, `indexLaneFull`) over multi-MB tables, so the matchup experiment (~7 candidates x ~106k validation matches) was estimated at ~8 h and the whole command always timed out.
+- Environment: local ~10 GB `DraftOrb.sqlite` (1,690,240 participant rows; holdout patch 16.24 = 10,566 matches; validation patch 16.23 = 106,392 matches). Profiled with `packages/etl/profile-backtest.ts` (uncommitted): holdout eval 66 ms/match, validation eval 39 ms/match before the fix.
+- Suspected cause: `recommend()` took no index cache; the ETL called it once per (match, participant, candidate) without sharing anything.
+- Fix (commit/ticket): `createRecommendIndexes(data)` builds the five indexes once per `RecommendData` and caches them per rank bucket; `recommend()` accepts an optional shared cache (signature extended, old call sites unchanged). `runBacktestDraft`/`evaluatePlayer`/`runMatchupExperiment` build one cache per data variant (full train, sub-train) and reuse it; `championBaseline` now resolves through the baseline index instead of a linear scan. After the fix: holdout eval 3.2 ms/match, validation eval 2.0 ms/match; matchup experiment estimated ~25 min (was ~493 min). Regression test: `recommend` with shared indexes returns an identical result. `BACKTEST_TIME_LIMIT` raised 30m -> 45m for margin (job budget still fits).
 
 ### B-183 — `publish-public` scan cap blocked the public aggregates publish — FIXED
 

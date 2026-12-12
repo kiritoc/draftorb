@@ -24,10 +24,12 @@ import {
   DEFAULT_RECOMMEND_CONFIG,
   RANK_BUCKET_ORDER,
   baselinePrior,
+  createRecommendIndexes,
   recommend,
   toEquivalentCounts,
   type RankWeightingConfig,
   type RecommendConfig,
+  type RecommendIndexes,
 } from '@draftorb/engine';
 import type { DraftInput, Rank, RankBucket, RecommendData, Role, Slot } from '@draftorb/shared';
 import { comparePatches } from '../matches-store';
@@ -340,6 +342,24 @@ function enemySlots(rows: readonly DraftRow[], self: DraftRow, teamId: number): 
     .map((r) => ({ championId: r.championId, role: r.role }));
 }
 
+/**
+ * Shared per-bucket table indexes per `RecommendData` (B-184): the backtest
+ * evaluates hundreds of thousands of drafts against a handful of data
+ * objects, and `recommend` otherwise re-indexes every table on every call.
+ * Keyed by object identity — engine variants that share a `RecommendData`
+ * (e.g. matchup shrinkage candidates) reuse the same indexes.
+ */
+const recommendIndexCache = new WeakMap<RecommendData, RecommendIndexes>();
+
+function indexesFor(data: RecommendData): RecommendIndexes {
+  let idx = recommendIndexCache.get(data);
+  if (idx === undefined) {
+    idx = createRecommendIndexes(data);
+    recommendIndexCache.set(data, idx);
+  }
+  return idx;
+}
+
 function evaluatePlayer(
   row: DraftRow,
   matchRows: readonly DraftRow[],
@@ -358,10 +378,18 @@ function evaluatePlayer(
   };
   const config = engine.config ?? DEFAULT_CONFIG;
   const rc = engine.recommendConfig ?? DEFAULT_RECOMMEND_CONFIG;
-  const result = recommend(input, data, config, rc);
+  const recIdx = indexesFor(data);
+  const result = recommend(input, data, config, rc, recIdx);
   const picked = result.recommendations.find((r) => r.championId === row.championId);
 
-  const baseline = championBaseline(data, row.championId, bucket, roleBaselineK0(config, row.role));
+  // Same value as `championBaseline` but through the shared bucket index:
+  // `baselineIdx` rows already carry the equivalent counts baselinePrior
+  // needs, and a missing row predicts the same 0-evidence prior.
+  const k0 = roleBaselineK0(config, row.role);
+  const baselineRow = recIdx.forBucket(bucket).baselineIdx.get(row.championId);
+  const baseline = baselineRow
+    ? baselinePrior(baselineRow.winsE, baselineRow.gamesE, k0)
+    : baselinePrior(0, 0, k0);
   return {
     matchId: row.matchId,
     playerId: row.playerId,

@@ -23,7 +23,9 @@ import type {
 import {
   ITEM_QUEST_SLOT_IDX,
   recommendItems,
+  recommendItemScenarios,
   type ItemLaneContext,
+  type ItemEvidence,
   type ItemPick,
 } from '@draftorb/engine';
 
@@ -54,6 +56,8 @@ export interface ItemOptionView {
   /** Pick share, shown separately from the win rate (D-102); data picks only. */
   readonly shareLine?: string;
   readonly reasons: readonly string[];
+  readonly evidence: ItemEvidence;
+  readonly fallbackLabel?: string;
 }
 
 export interface ItemRefView {
@@ -62,12 +66,20 @@ export interface ItemRefView {
   readonly icon: string;
 }
 
+export interface ItemScenarioView {
+  readonly scenario: 'win' | 'lose' | 'even';
+  readonly stateBucket: 'ahead' | 'even' | 'behind';
+  readonly topItemNames: readonly string[];
+  readonly fallback: boolean;
+}
+
 export type ItemAdviceView =
   | {
       readonly kind: 'options';
       readonly role: Role;
       readonly options: readonly ItemOptionView[];
       readonly skip: readonly ItemRefView[];
+      readonly scenarios: readonly ItemScenarioView[];
     }
   /** The next completed-item slot would be past the inventory. */
   | { readonly kind: 'full'; readonly role: Role }
@@ -117,8 +129,17 @@ function percent(fraction: number): string {
 
 function optionView(pick: ItemPick, items: ItemsMap, highlighted: boolean): ItemOptionView {
   const ref = itemRef(pick.itemId, items);
-  const base = { ...ref, highlighted, source: pick.source, reasons: pick.reasons };
-  if (pick.source === 'analytic') return { ...base, statsLine: strings.gameAdviceRule };
+  const base = {
+    ...ref,
+    highlighted,
+    source: pick.source,
+    reasons: pick.reasons,
+    evidence: pick.evidence,
+    ...(pick.fallbackLabel !== undefined ? { fallbackLabel: pick.fallbackLabel } : {}),
+  };
+  if (pick.source === 'analytic') {
+    return { ...base, statsLine: strings.gameAdviceRule };
+  }
   const nEff = pick.nEff ?? 0;
   if (pick.lowData || pick.winRate === undefined) {
     return { ...base, statsLine: strings.gameAdviceLowData(nEff) };
@@ -157,10 +178,28 @@ export function adviseItems(
   if (result.slotIdx >= ITEM_QUEST_SLOT_IDX) return { kind: 'full', role };
   if (result.picks.length === 0) return { kind: 'none', role };
   const several = result.picks.length >= 2;
+  const scenarios = recommendItemScenarios({
+    state,
+    myRole: role,
+    items: data.items,
+    itemClasses: data.itemClasses,
+    ...(data.build !== undefined ? { build: data.build } : {}),
+    ...(data.stateScale !== undefined ? { stateScale: data.stateScale } : {}),
+    ...(data.championTags !== undefined ? { championTags: data.championTags } : {}),
+    ...(lane !== undefined ? { lane } : {}),
+  }).map((evaluation) => ({
+    scenario: evaluation.scenario,
+    stateBucket: evaluation.stateBucket,
+    topItemNames: evaluation.result.picks
+      .slice(0, 3)
+      .map((pick) => itemRef(pick.itemId, data.items).name),
+    fallback: evaluation.result.picks.some((pick) => pick.source === 'analytic'),
+  }));
   return {
     kind: 'options',
     role,
     options: result.picks.map((pick, i) => optionView(pick, data.items, several && i === 0)),
     skip: result.avoid.map((pick) => itemRef(pick.itemId, data.items)),
+    scenarios,
   };
 }

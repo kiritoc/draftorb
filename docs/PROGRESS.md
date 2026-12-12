@@ -18,10 +18,10 @@ Live handoff log for DraftOrb. Newest entries first. Historical session logs liv
 - Date: 2026-12-12
 - Branch/PR: `feat/bl-046-sell-advice`, title `feat(engine): sell candidates from owned items (BL-046)`, body `Closes #106`.
 - State: REVIEW
-- Done: sell advice on the game screen (rule + data hybrid, D-175 PROPOSED). Engine `recommendSells` with a fail-closed quest/boots/consumable filter; "Items you could sell" section under the item options.
+- Done: sell advice on the game screen (rule + data hybrid, D-175). Engine `recommendSells` with a fail-closed quest/boots/consumable filter; "Items you could sell" section under the item options.
 - Files touched: `packages/engine/src/items/{sell,sell-data,sell-eligibility,sell-types,config,index}.ts`, `packages/engine/test/{sell.test,sell-fixtures}.ts`, `apps/desktop/ui/src/{strings.ts,game/{sell-advice,sell-advice.test,item-advice}.ts,components/{SellAdvice,GameBoard}.tsx,components/game-board.test.ts,screens/GameScreen.tsx}`, `docs/{DECISIONS,BUGS,PROGRESS}.md`.
 - Tests: `pnpm check` green (245 files, 2,571 tests, 31 new); quest filter mutation-checked. Not run: the desktop app or a live game.
-- Blockers / next step: owner reviews D-175 and accepts or rejects D-143 before merging. SPECS §8.2 still says no sell implementation until D-143 is accepted (the ticket lists no SPECS update).
+- Blockers / next step: owner accepted D-175 and D-143 on 2026-12-12 while reviewing PR #270; SPECS §8.2 updated. Ready to merge pending owner.
 - Pitfalls: the data half compares purchases, not sales; thresholds are uncalibrated.
 
 ### Previous handoff (B-184 backtest indexes)

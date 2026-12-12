@@ -14,7 +14,12 @@ export * from './roles-types.js';
 export * from './comp.js';
 export * from './recommend.js';
 export { resolveKnownSlots } from './recommend-slots.js';
-export { indexBaselines } from './recommend-indexes.js';
+export {
+  createRecommendIndexes,
+  indexBaselines,
+  type BucketIndexes,
+  type RecommendIndexes,
+} from './recommend-indexes.js';
 export * from './personalize.js';
 export * from './matchup-context.js';
 export * from './profile-setup.js';

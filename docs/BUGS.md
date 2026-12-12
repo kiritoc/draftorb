@@ -6,6 +6,7 @@ Severity: S1 blocker, S2 major, S3 minor, S4 cosmetic. Status: OPEN, INVESTIGATI
 
 | ID    | Sev | Area           | Title                                                                                                                                                                                                                                                                  | Status | Found by/date              | Ticket                       |
 | ----- | --- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | -------------------------- | ---------------------------- |
+| B-188 | S2  | engine+etl     | Early Nami SUPPORT item advice falls back to raw-stat tank items because lane-phase build contexts are too sparse to survive the distinct-player evidence gate                                                                                                         | OPEN   | owner/2026-12-12           | —                            |
 | B-187 | S2  | etl            | Mode-exclusive items (Arena, Doom Bots) flagged only on Data Dragon map `11` were classified `starter`/`completed` and proposed by the game screen's item advice (e.g. "Atma's Reckoning" 663039, "Gambler's Blade" 667101) — they do not exist in ranked SR 5v5       | FIXED  | owner/2026-12-12           | fix/b-185-item-mode-variants |
 | B-186 | S3  | etl            | `classifyItem` recognizes quest rewards by a fixed id list: a new support reward would be classed `completed`                                                                                                                                                          | OPEN   | BL-046/2026-12-12          | —                            |
 | B-185 | S4  | desktop        | The game-screen test fixtures class item 3850 as a `starter` named "World Atlas"; in 16.22 World Atlas is 3865 (`quest_line`) and 3850 is `excluded`                                                                                                                   | OPEN   | BL-046/2026-12-12          | —                            |
@@ -152,6 +153,17 @@ Review notes that predate the bug log live in [Review history](#review-history) 
 ```
 
 ## Open (details)
+
+### B-188 — Early item advice recommends raw-stat items for Nami SUPPORT — OPEN
+
+- Severity / Area: S2 / engine + etl (`packages/etl/src/aggregate-items.ts`, `packages/engine/src/items/analytic.ts`; surfaced on the desktop Game screen).
+- Steps to reproduce: with patch 16.24 data, open a game as Nami SUPPORT at about 1 minute with no completed items. The "next item" options include Kaenic Rookern, Warmog's Armor, and Force of Nature.
+- Expected / Actual: expected enchanter-relevant item advice; actual the recommender reaches its champion-agnostic analytic fallback because no sufficiently supported early-slot build context is exported, and raw defensive stats dominate.
+- Environment: desktop app, patch 16.24 exports; reproduction and export audit completed 2026-12-12.
+- Evidence: in the published `data/public/16.24` build exports, only 6 slot-1 contexts exist across all roles, all JUNGLE. Nami is champion 267 in this catalog; `builds/267.json` has slot counts `{2: 9, 3: 5, 4: 1, 7: 48}`. At slot 3 the data layer recommends Moonstone Renewer, Mikael's Blessing, and Ardent Censer.
+- Suspected cause: slot-0 purchases and slot-1 first completed/boots purchases are lane-phase events. Aggregation groups lane-phase rows by exact `laneKey`; those cohorts often fall below D-102's minimum of 3 distinct players and are dropped before export. The analytic fallback then ignores Nami's own `championTags` (`damageType: AP`, `archetype: enchanter`) and scores catalog items using enemy threat and raw item stats.
+- Candidate fix (not implemented): emit both the exact-lane row and a separate coarse row with `laneKey = ''` for lane-phase purchases, keeping D-102 evidence gating intact for each context. Consider wiring the existing role/champion starter exports into the slot-0 recommendation path as a complementary change. See D-177 (PROPOSED); owner approval is required before changing aggregation semantics. A champion-aware analytic fallback is a separate optional scoring change and is not included in this proposal.
+- Fix (commit/ticket): none yet.
 
 ### B-185 — Game-screen fixtures mislabel World Atlas — OPEN
 

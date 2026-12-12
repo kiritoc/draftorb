@@ -190,7 +190,7 @@ Steps:
 
 Role quests (D-106, since public patch 26.1; slot model implemented in BL-043b per the BL-043a audit, interpretation in D-145): the dedicated role-quest slot is `slot_idx = 7` (`ITEM_QUEST_SLOT_IDX`), outside the 0 = starters / 1..6 = completed-item range, and exported build contexts at that index carry `questSlot: true`. ADC boots purchases go to the quest slot and no longer advance the ADC completed index (6 items plus boots, boots after the quest); the SUPPORT control-ward slot (up to 2 Control Wards, item 2055; D-148 corrected the id from 3340, the Stealth Ward trinket) is aggregated from SUPPORT purchase events at the same quest slot; Mid's free tier 3 boots cannot be distinguished from paid boots in `item_events` (no cost field) so Mid boots stay ordinary completed-index items; Top's Teleport quest upgrade is unmeasurable from stored data and unmodeled. Display rule: up to 6 inventory items including boots, plus the ADC boots slot after the quest.
 
-Sell advice (v3 scope, GOALS.md): the minimal spec is recorded in D-143 — PROPOSED; its #180 gate is resolved by D-140 (GO for personal use, 2026-12-10). No implementation until the owner accepts D-143.
+Sell advice (v3 scope, GOALS.md): the minimal spec is recorded in D-143 — ACCEPTED 2026-12-12; its #180 gate was resolved by D-140 (GO for personal use, 2026-12-10). Implemented by BL-046 (#106) under the D-143 guardrails, logic in D-175 (ACCEPTED 2026-12-12).
 
 ### 8.3 Summoner spells and starter items (BL-031a data path)
 

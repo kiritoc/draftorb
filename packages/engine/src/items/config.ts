@@ -46,3 +46,34 @@ export const DEFAULT_ITEMS_CONFIG: ItemsConfig = Object.freeze({
   behindDefenseMult: 1.5,
   aheadDamageMult: 1.25,
 });
+
+/** Sell advice (BL-046, D-175). Priors, not calibrated. */
+export interface SellConfig {
+  /** Main slots in use before any sell candidate is proposed. */
+  readonly minOccupiedSlots: number;
+  /** Main slots in use before an unfinished component is proposed. */
+  readonly componentMinOccupiedSlots: number;
+  /** Minimum n_eff for the data comparison to speak (else rules). */
+  readonly minGames: number;
+  /** Shrinkage (equivalent games) toward the slot average. */
+  readonly kItem: number;
+  /** Win-rate shortfall (fraction) below the slot average that flags an item. */
+  readonly minWinRateDeficit: number;
+  /** Enemies needed before the one-sided-damage rule applies. */
+  readonly minEnemiesForDamageRule: number;
+  /** Largest enemy threat share of other damage for a team to count as one-sided. */
+  readonly maxOtherDamageShare: number;
+  /** Number of candidates returned. */
+  readonly topCandidates: number;
+}
+
+export const DEFAULT_SELL_CONFIG: SellConfig = Object.freeze({
+  minOccupiedSlots: 5,
+  componentMinOccupiedSlots: 6,
+  minGames: DEFAULT_ITEMS_CONFIG.minGames,
+  kItem: DEFAULT_ITEMS_CONFIG.kItem,
+  minWinRateDeficit: 0.02,
+  minEnemiesForDamageRule: 3,
+  maxOtherDamageShare: 0.2,
+  topCandidates: 3,
+});

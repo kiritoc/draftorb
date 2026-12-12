@@ -1,6 +1,6 @@
 /**
  * Game-screen body (v3): status line, clock, "which champion are you?",
- * next-item options and both teams. Presentational and hook-free apart
+ * next-item options, sell candidates and both teams. Presentational and hook-free apart
  * from its children, so tests render it with `renderToStaticMarkup`;
  * `screens/GameScreen.tsx` owns the poller and the data loads.
  */
@@ -16,16 +16,18 @@ import {
   type LocalChoiceOption,
 } from '../game/game-teams';
 import type { ItemAdviceView } from '../game/item-advice';
+import type { SellAdviceView } from '../game/sell-advice';
 import type { LcdGameSnapshot } from '../live-client/live-client-map';
 import { strings } from '../strings';
 import { GameStatusLine } from './GameStatusLine';
 import { GameTeams } from './GameTeams';
 import { ItemAdvice } from './ItemAdvice';
 import { LocalChampionChoice } from './LocalChampionChoice';
+import { SellAdvice } from './SellAdvice';
 
 /** Where the item suggestions stand for the current snapshot. */
 export type GameAdviceState =
-  | { readonly kind: 'ready'; readonly view: ItemAdviceView }
+  | { readonly kind: 'ready'; readonly view: ItemAdviceView; readonly sell?: SellAdviceView }
   /** Local player not identified yet: nothing to advise on. */
   | { readonly kind: 'waitingForYou' }
   | { readonly kind: 'loading' }
@@ -55,7 +57,14 @@ function AdviceBlock({
 }) {
   switch (advice.kind) {
     case 'ready':
-      return <ItemAdvice advice={advice.view} iconVersion={iconVersion} />;
+      return (
+        <>
+          <ItemAdvice advice={advice.view} iconVersion={iconVersion} />
+          {advice.sell !== undefined && (
+            <SellAdvice advice={advice.sell} iconVersion={iconVersion} />
+          )}
+        </>
+      );
     case 'waitingForYou':
       return <p className="text-base">{strings.gameAdviceWaitingForYou}</p>;
     case 'loading':

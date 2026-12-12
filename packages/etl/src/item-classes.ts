@@ -15,9 +15,10 @@
  *   'consumable'     — potions, wards, elixirs, control items
  *   'excluded'       — non-gameplay/internal items (mode items, tokens)
  *
- * Classification order matters: mode/internal filters run first, then the
- * quest/pet path classes, then boots/completed, then consumables, and
- * finally components. Manual overrides in data/manual/item-classes.json
+ * Classification order matters: internal filters run first, then the
+ * quest/pet path classes, then the lone-map-11 mode-variant exclusion
+ * (B-187), then boots/completed, then consumables, and finally
+ * components. Manual overrides in data/manual/item-classes.json
  * win over generated classes.
  *
  * No file I/O in `classifyItem`; `loadItemClasses` reads the generated file
@@ -71,6 +72,16 @@ function isPurchasable(item: RawDDragonItem): boolean {
   return item.gold?.purchasable === true;
 }
 
+/// True when the only map flag set is Summoner's Rift (B-187). Data Dragon
+/// flags map availability, not game mode, so items exclusive to a mode
+/// played on the SR map (Arena, Doom Bots) carry a lone '11' flag while
+/// every classic-pool item is also flagged on at least one more map.
+function isModeVariant(item: RawDDragonItem): boolean {
+  const maps = item.maps;
+  if (maps === undefined || maps['11'] !== true) return false;
+  return !Object.entries(maps).some(([key, value]) => key !== '11' && value === true);
+}
+
 /**
  * Pure classification. `item` is the raw Data Dragon record; `id` its
  * numeric key. Returns the class plus a lane family when known.
@@ -109,6 +120,11 @@ export function classifyItem(id: number, item: RawDDragonItem): ItemClassEntry {
   ) {
     return { cls: 'jungle_path', laneFamily: 'jungle' };
   }
+
+  // 2b. Mode variants flagged only on map 11 never enter gameplay classes.
+  // Runs after the quest/path classes so pet and quest ids keep their
+  // aggregation role even if a variant shares their id range.
+  if (isModeVariant(item)) return { cls: 'excluded' };
 
   // 3. Starter items: cheap lane-opening items with no build path.
   const isStarter =

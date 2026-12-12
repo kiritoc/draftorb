@@ -14,7 +14,8 @@ const item = (over: Partial<RawDDragonItem>): RawDDragonItem => ({
   into: [],
   stats: {},
   gold: { purchasable: true, total: 1000 },
-  maps: { '11': true },
+  // Realistic classic-pool signature: map 11 plus at least one more map.
+  maps: { '11': true, '12': true, '453': true },
   ...over,
 });
 
@@ -74,6 +75,47 @@ describe('classifyItem', () => {
   it('excludes non-SR and hidden items', () => {
     expect(classifyItem(9999, item({ maps: { '30': true } })).cls).toBe('excluded');
     expect(classifyItem(9998, item({ hideFromAll: true })).cls).toBe('excluded');
+  });
+
+  it('excludes SR-map-only mode variants whatever their gameplay shape (B-187)', () => {
+    const onlySr = { '11': true, '12': false, '30': false, '453': false };
+    // Would be a starter by tags, a completed item by empty `into`, and a
+    // component by `into` — the lone map-11 flag excludes all of them.
+    expect(
+      classifyItem(663039, item({ name: "Atma's Reckoning", tags: ['Lane'], maps: onlySr })).cls,
+    ).toBe('excluded');
+    expect(
+      classifyItem(667101, item({ name: "Gambler's Blade", tags: ['Damage'], maps: onlySr })).cls,
+    ).toBe('excluded');
+    expect(
+      classifyItem(
+        322526,
+        item({ name: 'Whispering Circlet', tags: ['Damage'], into: ['1'], maps: onlySr }),
+      ).cls,
+    ).toBe('excluded');
+  });
+
+  it('keeps items flagged on map 11 plus any other map (B-187)', () => {
+    expect(
+      classifyItem(1083, item({ name: 'Cull', maps: { '11': true, '453': true } })).cls,
+    ).not.toBe('excluded');
+    expect(
+      classifyItem(2051, item({ name: "Guardian's Horn", maps: { '11': true, '12': true } })).cls,
+    ).not.toBe('excluded');
+  });
+
+  it('keeps quest/path classes ahead of the mode-variant check (B-187)', () => {
+    expect(
+      classifyItem(
+        1105,
+        item({ name: 'Mosstomper Seedling', tags: ['Jungle', 'Pet'], maps: { '11': true } }),
+      ).cls,
+    ).toBe('jungle_path');
+  });
+
+  it('does not treat missing maps as a mode variant (B-187)', () => {
+    const { maps: _maps, ...noMaps } = item({ name: 'Legacy Item' });
+    expect(classifyItem(1, noMaps).cls).not.toBe('excluded');
   });
 
   it('buildItemClasses covers every named raw item', () => {

@@ -1,6 +1,6 @@
 {
-  "patch": "16.22",
-  "version": "16.22.1",
+  "patch": "16.24",
+  "version": "16.24.1",
   "items": {
     "1001": {
       "cls": "boots"
@@ -1832,10 +1832,10 @@
       "cls": "excluded"
     },
     "322065": {
-      "cls": "completed"
+      "cls": "excluded"
     },
     "322526": {
-      "cls": "component"
+      "cls": "excluded"
     },
     "322530": {
       "cls": "excluded"
@@ -1844,10 +1844,10 @@
       "cls": "excluded"
     },
     "323003": {
-      "cls": "completed"
+      "cls": "excluded"
     },
     "323004": {
-      "cls": "completed"
+      "cls": "excluded"
     },
     "323040": {
       "cls": "excluded"
@@ -1856,58 +1856,58 @@
       "cls": "excluded"
     },
     "323050": {
-      "cls": "completed"
+      "cls": "excluded"
     },
     "323070": {
-      "cls": "component"
+      "cls": "excluded"
     },
     "323075": {
-      "cls": "completed"
+      "cls": "excluded"
     },
     "323107": {
-      "cls": "completed"
+      "cls": "excluded"
     },
     "323109": {
-      "cls": "completed"
+      "cls": "excluded"
     },
     "323110": {
-      "cls": "completed"
+      "cls": "excluded"
     },
     "323119": {
-      "cls": "completed"
+      "cls": "excluded"
     },
     "323121": {
       "cls": "excluded"
     },
     "323190": {
-      "cls": "completed"
+      "cls": "excluded"
     },
     "323222": {
-      "cls": "completed"
+      "cls": "excluded"
     },
     "323504": {
-      "cls": "completed"
+      "cls": "excluded"
     },
     "324005": {
-      "cls": "completed"
+      "cls": "excluded"
     },
     "326616": {
-      "cls": "completed"
+      "cls": "excluded"
     },
     "326617": {
-      "cls": "completed"
+      "cls": "excluded"
     },
     "326620": {
-      "cls": "completed"
+      "cls": "excluded"
     },
     "326621": {
-      "cls": "completed"
+      "cls": "excluded"
     },
     "326657": {
-      "cls": "completed"
+      "cls": "excluded"
     },
     "328020": {
-      "cls": "completed"
+      "cls": "excluded"
     },
     "443054": {
       "cls": "excluded"
@@ -2057,52 +2057,52 @@
       "cls": "excluded"
     },
     "663039": {
-      "cls": "starter"
+      "cls": "excluded"
     },
     "663056": {
-      "cls": "completed"
+      "cls": "excluded"
     },
     "663058": {
-      "cls": "completed"
+      "cls": "excluded"
     },
     "663059": {
-      "cls": "completed"
+      "cls": "excluded"
     },
     "663060": {
-      "cls": "completed"
+      "cls": "excluded"
     },
     "663064": {
-      "cls": "completed"
+      "cls": "excluded"
     },
     "663146": {
-      "cls": "completed"
+      "cls": "excluded"
     },
     "663172": {
-      "cls": "completed"
+      "cls": "excluded"
     },
     "663193": {
-      "cls": "completed"
+      "cls": "excluded"
     },
     "664011": {
-      "cls": "completed"
+      "cls": "excluded"
     },
     "664403": {
       "cls": "excluded"
     },
     "664644": {
-      "cls": "completed"
+      "cls": "excluded"
     },
     "667101": {
-      "cls": "completed"
+      "cls": "excluded"
     },
     "667109": {
-      "cls": "completed"
+      "cls": "excluded"
     },
     "667112": {
-      "cls": "completed"
+      "cls": "excluded"
     },
     "667666": {
-      "cls": "completed"
+      "cls": "excluded"
     },
     "771001": {
       "cls": "excluded"

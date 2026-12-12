@@ -18,6 +18,7 @@ import {
   deriveItemContext,
   itemLaneKey,
   ownedCompletedCount,
+  recommendItemScenarios,
   recommendItems,
 } from '../src/index.js';
 import type { ItemContext } from '../src/index.js';
@@ -554,5 +555,73 @@ describe('recommendItems — avoid list and reasons (B-140)', () => {
     }).avoid;
     expect(avoid.length).toBeGreaterThan(0);
     for (const p of avoid) expect(wonMoreOften(p)).toBe(false);
+  });
+});
+
+describe('recommendItemScenarios — win, lose and even', () => {
+  const input = {
+    state: gameState({ me: player(412, [3131]), time: 800 }),
+    myRole: SUPPORT,
+    items: ITEMS,
+    itemClasses: CLASSES,
+    championTags: CHAMP_TAGS,
+  };
+
+  it('returns all three outcomes with deterministic state buckets', () => {
+    const scenarios = recommendItemScenarios(input);
+    expect(scenarios.map((s) => s.scenario)).toEqual(['win', 'lose', 'even']);
+    expect(scenarios.map((s) => s.stateBucket)).toEqual(['ahead', 'behind', 'even']);
+    expect(scenarios.every((s) => s.result.picks.length > 0)).toBe(true);
+  });
+
+  it('win and lose analytic rules produce visibly different ranked items', () => {
+    const steelcaps = ITEMS['3047'];
+    const sunderer = ITEMS['3131'];
+    if (steelcaps === undefined || sunderer === undefined) throw new Error('fixture item missing');
+    const scenarioItems: ItemsMap = {
+      '3047': steelcaps,
+      '3131': sunderer,
+    };
+    const scenarios = recommendItemScenarios({
+      ...input,
+      state: gameState({
+        me: player(412, [3085]),
+        enemies: [player(804), player(804), player(804), player(804), player(804)],
+        time: 800,
+      }),
+      items: scenarioItems,
+    });
+    const ranked = (scenario: 'win' | 'lose' | 'even') => {
+      const found = scenarios.find((s) => s.scenario === scenario);
+      if (found === undefined) throw new Error(`missing ${scenario} scenario`);
+      return found.result.picks.map((p) => p.itemId);
+    };
+    expect(ranked('win')).not.toEqual(ranked('lose'));
+  });
+
+  it('exposes structured like-for-like and rule evidence', () => {
+    const build = buildExport([
+      bctx({
+        slotIdx: 2,
+        items: [{ itemId: 3047, winsW: 40, gamesW: 50, gamesW2: 50, winrate: 0.8, pickShare: 1 }],
+      }),
+    ]);
+    const data = recommendItems({ ...input, build });
+    expect(data.picks[0]?.evidence.ruleId).toMatch(/^like-for-like:/);
+    expect(data.picks[0]?.evidence.sampleCount).toBeGreaterThanOrEqual(25);
+    expect(data.picks[0]?.evidence.conditions).toContain('slot 2');
+
+    const thin = recommendItems({
+      ...input,
+      build: buildExport([
+        bctx({
+          slotIdx: 2,
+          items: [{ itemId: 3047, winsW: 1, gamesW: 2, gamesW2: 2, winrate: 0.5, pickShare: 1 }],
+        }),
+      ]),
+    });
+    expect(thin.picks[0]?.source).toBe('analytic');
+    expect(thin.picks[0]?.evidence.ruleId).toBe('analytic-item-power');
+    expect(thin.picks[0]?.fallbackLabel).toContain('Rule fallback');
   });
 });

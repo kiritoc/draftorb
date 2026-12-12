@@ -45,7 +45,12 @@ import { deriveItemContext, ITEM_CONTEXT_LEVELS } from './context.js';
 import type { ItemContext, ItemLaneContext } from './context.js';
 import { DEFAULT_ITEMS_CONFIG } from './config.js';
 import type { ItemsConfig } from './config.js';
-import type { ItemPick, ItemRecommendationResult } from './types.js';
+import type {
+  ItemEvidence,
+  ItemPick,
+  ItemRecommendationResult,
+  ItemScenarioRecommendation,
+} from './types.js';
 
 export interface RecommendItemsInput {
   readonly state: GameState;
@@ -161,6 +166,45 @@ function pickReasons(
   if (ctx.stateBucket === 'behind') reasons.push('behind -> durability');
   if (ctx.stateBucket === 'ahead') reasons.push('ahead -> tempo');
   return reasons;
+}
+
+function dataEvidence(
+  spec: (typeof ITEM_CONTEXT_LEVELS)[number],
+  ctx: ItemContext,
+  nEff: number,
+  minGames: number,
+): ItemEvidence {
+  const conditions = [
+    `slot ${ctx.slotIdx}`,
+    `time ${ctx.timeBucket}`,
+    `state ${ctx.stateBucket}`,
+    `profile ${ctx.profileKey}`,
+  ];
+  if (ctx.laneKey !== '') conditions.push(`lane ${ctx.laneKey}`);
+  return {
+    ruleId: `like-for-like:${spec.level}`,
+    label: `Like-for-like evidence: ${spec.level}`,
+    strength: nEff >= minGames ? 'strong' : 'thin',
+    sampleCount: nEff,
+    conditions,
+  };
+}
+
+function analyticEvidence(ctx: ItemContext): ItemEvidence {
+  const conditions = [
+    `slot ${ctx.slotIdx}`,
+    `time ${ctx.timeBucket}`,
+    `state ${ctx.stateBucket}`,
+    `profile ${ctx.profileKey}`,
+  ];
+  if (ctx.laneKey !== '') conditions.push(`lane ${ctx.laneKey}`);
+  if (ctx.fedEnemyIdx.length > 0) conditions.push('fed enemy');
+  return {
+    ruleId: 'analytic-item-power',
+    label: 'Rule fallback: analytic item power',
+    strength: 'thin',
+    conditions,
+  };
 }
 
 /** Bottom `count` of `scored` outside the picks, worst first; empty when `count <= 0`. */
@@ -284,6 +328,8 @@ export function recommendItems(input: RecommendItemsInput): ItemRecommendationRe
           source: 'data',
           contextLevel: spec.level,
           reasons: pickReasons('data', ctx, cand.id, cand.name, score),
+          evidence: dataEvidence(spec, ctx, nEff, itemsConfig.minGames),
+          ...(nEff < itemsConfig.minGames ? { fallbackLabel: 'Rule fallback: thin sample' } : {}),
         });
       }
       if (scored.length === 0) continue;
@@ -311,6 +357,8 @@ export function recommendItems(input: RecommendItemsInput): ItemRecommendationRe
         lowData: true,
         source: 'analytic',
         reasons: pickReasons('analytic', ctx, cand.id, cand.name, score),
+        evidence: analyticEvidence(ctx),
+        fallbackLabel: 'Rule fallback: thin data',
       });
     }
     scored.sort((a, b) => b.score - a.score || a.itemId - b.itemId);
@@ -322,3 +370,25 @@ export function recommendItems(input: RecommendItemsInput): ItemRecommendationRe
 
   return { ...base, picks: [], avoid: [], dataAvailable: false };
 }
+
+/** Deterministic win/lose/even scenario evaluation for item recommendations. */
+export function recommendItemScenarios(
+  input: RecommendItemsInput,
+): readonly ItemScenarioRecommendation[] {
+  const scenarios = [
+    { scenario: 'win' as const, stateBucket: 'ahead' as const, goldDiff: 3000, kills: 3 },
+    { scenario: 'lose' as const, stateBucket: 'behind' as const, goldDiff: -3000, kills: -3 },
+    { scenario: 'even' as const, stateBucket: 'even' as const, goldDiff: 0, kills: 0 },
+  ];
+
+  return scenarios.map(({ scenario, stateBucket, goldDiff, kills }) => ({
+    scenario,
+    stateBucket,
+    result: recommendItems({
+      ...input,
+      state: { ...input.state, goldDiff, kills },
+    }),
+  }));
+}
+
+export const evaluateItemScenarios = recommendItemScenarios;

@@ -16,6 +16,20 @@ export type ItemPickSource = 'data' | 'analytic';
 export type ItemContextLevel =
   'laneExact' | 'laneArch' | 'profileStateTime' | 'profileTime' | 'timeOnly' | 'championSlot';
 
+/** High-level game outcome used to inspect and compare item recommendations. */
+export type ItemScenario = 'win' | 'lose' | 'even';
+
+export type EvidenceStrength = 'thin' | 'moderate' | 'strong';
+
+/** Structured provenance for the rule or like-for-like evidence behind a pick. */
+export interface ItemEvidence {
+  readonly ruleId: string;
+  readonly label: string;
+  readonly strength: EvidenceStrength;
+  readonly sampleCount?: number;
+  readonly conditions: readonly string[];
+}
+
 export interface ItemPick {
   readonly itemId: ItemId;
   /** Final score (data: shrunk WR delta vs context average; analytic: fight power). */
@@ -35,6 +49,10 @@ export interface ItemPick {
   readonly contextLevel?: ItemContextLevel;
   /** Human-readable reasons ("enemy team is AD-heavy", "behind -> durability"). */
   readonly reasons: readonly string[];
+  /** Structured evidence/rule provenance; always present for ranked item picks. */
+  readonly evidence: ItemEvidence;
+  /** Explicit thin-data label for rule-based fallback picks. */
+  readonly fallbackLabel?: string;
 }
 
 export interface ItemRecommendationResult {
@@ -48,4 +66,10 @@ export interface ItemRecommendationResult {
   readonly slotIdx: number;
   /** Items already owned that were excluded from candidacy. */
   readonly alreadyOwned: readonly ItemId[];
+}
+
+export interface ItemScenarioRecommendation {
+  readonly scenario: ItemScenario;
+  readonly stateBucket: 'ahead' | 'even' | 'behind';
+  readonly result: ItemRecommendationResult;
 }

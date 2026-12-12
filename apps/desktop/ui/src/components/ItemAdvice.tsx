@@ -36,6 +36,16 @@ function OptionCard({
       <div className="flex items-center gap-2">
         <ItemIcon info={info(option)} iconVersion={iconVersion} sizeClass="h-10 w-10" />
         <p className="text-base font-semibold">{option.name}</p>
+        {option.fallbackLabel !== undefined && (
+          <span className="rounded bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-900 dark:bg-amber-900 dark:text-amber-100">
+            {option.fallbackLabel}
+          </span>
+        )}
+        {option.fallbackLabel === undefined && (
+          <span className="rounded bg-slate-100 px-2 py-0.5 text-xs text-slate-700 dark:bg-slate-800 dark:text-slate-200">
+            {option.evidence.label}
+          </span>
+        )}
         {option.highlighted && (
           <span className="rounded bg-indigo-600 px-2 py-0.5 text-xs font-semibold text-white">
             {strings.gameAdviceSuggested}
@@ -78,6 +88,23 @@ export function ItemAdvice({ advice, iconVersion }: ItemAdviceProps) {
               <OptionCard key={option.itemId} option={option} iconVersion={iconVersion} />
             ))}
           </ol>
+          {advice.scenarios.length > 0 && (
+            <div className="space-y-1" aria-label="Item recommendation scenarios">
+              <h3 className="text-sm font-medium">Win / lose / even scenarios</h3>
+              <ul className="flex flex-wrap gap-2 text-xs text-slate-600 dark:text-slate-300">
+                {advice.scenarios.map((scenario) => (
+                  <li
+                    key={scenario.scenario}
+                    className="rounded border border-slate-300 px-2 py-1 dark:border-slate-700"
+                  >
+                    <span className="font-semibold capitalize">{scenario.scenario}</span>
+                    {`: ${scenario.topItemNames.join(', ')}`}
+                    {scenario.fallback ? ' · Rule fallback' : ''}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
           {advice.skip.length > 0 && (
             <div className="space-y-1">
               <h3 className="text-sm font-medium">{strings.gameAdviceSkipTitle}</h3>

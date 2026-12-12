@@ -51,6 +51,7 @@ describe('adviseItems', () => {
     expect(first?.highlighted).toBe(true);
     expect(first?.name).toBe('Locket of the Iron Solari');
     expect(first?.source).toBe('data');
+    expect(view.scenarios.map((scenario) => scenario.scenario)).toEqual(['win', 'lose', 'even']);
     // Sample size on the result line, pick share on its own line (D-102).
     expect(first?.statsLine).toMatch(/^Players who bought it here won \d+\.\d% \(n≈100\)$/);
     expect(first?.shareLine).toBe(strings.gameAdvicePickShare('32.0%'));
@@ -84,11 +85,16 @@ describe('adviseItems', () => {
     if (view?.kind !== 'options') throw new Error('expected options');
     expect(view.options.every((o) => o.source === 'analytic')).toBe(true);
     expect(view.options.every((o) => o.statsLine === strings.gameAdviceRule)).toBe(true);
+    expect(view.options.every((o) => o.fallbackLabel?.includes('Rule fallback'))).toBe(true);
+    expect(view.options.every((o) => o.evidence.ruleId === 'analytic-item-power')).toBe(true);
     expect(view.options.filter((o) => o.highlighted)).toHaveLength(1);
   });
 
   it('never highlights a lone option (no single prescription, D-143 item 3)', () => {
-    const one: ItemsMap = { '3850': ITEMS['3850']!, '3190': ITEMS['3190']! };
+    const ward = ITEMS['3850'];
+    const locket = ITEMS['3190'];
+    if (ward === undefined || locket === undefined) throw new Error('fixture item missing');
+    const one: ItemsMap = { '3850': ward, '3190': locket };
     const view = adviseItems(snapshotOf(ME), 'SUPPORT', {
       ...DATA,
       items: one,

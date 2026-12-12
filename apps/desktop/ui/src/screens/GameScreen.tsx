@@ -22,6 +22,7 @@ import type { DraftHandoff } from '../draft-handoff';
 import { describeGameStatus, isOutOfGame } from '../game/game-status';
 import { championLookup, localHint, type LocalChoiceOption } from '../game/game-teams';
 import { adviceRole, adviseItems, type GameItemData } from '../game/item-advice';
+import { adviseSells } from '../game/sell-advice';
 import { pollLiveClientGame, type LcdPollState } from '../live-client/live-client-client';
 import type { LcdMapOptions } from '../live-client/live-client-map';
 import { createLiveClientPoller, type LiveClientPoller } from '../live-client/live-client-poller';
@@ -146,7 +147,9 @@ export function GameScreen({
     if (load === null) return { kind: 'loading' };
     if (load.kind !== 'ready') return load;
     const view = adviseItems(snapshot, role, load.data);
-    return view === null ? { kind: 'waitingForYou' } : { kind: 'ready', view };
+    if (view === null) return { kind: 'waitingForYou' };
+    const sell = adviseSells(snapshot, role, load.data);
+    return { kind: 'ready', view, ...(sell === null ? {} : { sell }) };
   }, [snapshot, role, load]);
 
   return (

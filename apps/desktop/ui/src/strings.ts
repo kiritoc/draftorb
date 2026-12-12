@@ -318,6 +318,20 @@ export const strings = {
   gameAdviceWaitingForYou: 'Item suggestions appear once your champion is known.',
   gameAdviceNoData: 'No item data is cached yet — the header shows why; restart DraftOrb to retry.',
   gameAdviceLoadFailed: (detail: string) => `Item data could not be loaded: ${detail}`,
+  gameSellTitle: 'Items you could sell',
+  gameSellDisclaimer: 'Candidates if you are short a slot. Options, not orders: you decide.',
+  gameSellFeatured: 'Top candidate',
+  gameSellRoomLeft: 'You still have room, so no sell candidate is needed yet.',
+  gameSellNone: 'None of your items stands out as a sell candidate.',
+  gameSellBasisData: (nEff: number) => `Match data (n≈${Math.round(nEff)})`,
+  gameSellBasisRule: 'Rule',
+  gameSellReasonData: (winRate: string, average: string, vsEnemyProfile: boolean) =>
+    `Players who bought it won ${winRate}, against ${average} for purchases in the same item ` +
+    `slots${vsEnemyProfile ? ' against this enemy damage mix' : ''}.`,
+  gameSellReasonStarter: 'A starting item is often the first to go when slots run short.',
+  gameSellReasonComponent: 'An unfinished component, if you do not plan to complete it.',
+  gameSellReasonMagicResist: 'Its magic resist does little against a mostly AD enemy team.',
+  gameSellReasonArmor: 'Its armor does little against a mostly AP enemy team.',
   lcuDetectedRole: (role: string) => `Detected role: ${role}`,
   lcuUseRole: (role: string) => `Use ${role}`,
   roleAutoClient: (role?: string) =>

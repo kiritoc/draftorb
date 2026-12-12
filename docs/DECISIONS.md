@@ -2114,3 +2114,29 @@ Update (2026-12-10, D-140 sign-off; owner answers to the BL-040a review): item 2
   11. **Item 6.** Agreement: weighted share of picks in each variant's first 5 recommendations. Pairwise consistency of the displayed difference: weighted slope, through the origin, of (outcome − baseline) on (centered full model − baseline), with a bootstrap interval; close to 1 when displayed differences are as large as outcomes support.
   12. **Out of scope:** the validated badge (item 5, doubly robust estimate), the "≈ equivalent" display (item 9), the app reading this report for activation, the indicative calibration on the main user's own games (item 8), and replacing the scheduled frozen backtest (BL-078) by this evaluation (D-160 item 7).
 - Status: PROPOSED.
+
+### D-175 — Sell advice: rule + data hybrid logic and fixture states (BL-046) — PROPOSED
+
+- Context: BL-046 (owner, 2026-12-12, in chat) asks for sell advice on the game screen (D-103, D-106). D-143 records the guardrails and is still PROPOSED; the owner's request to implement the ticket is read as the go-ahead to build within those guardrails, not as acceptance of D-143 (AGENTS.md rule 9). The issue text and comments could not be read (GitHub API rate limit), so the ticket text pasted by the owner is the contract.
+- Eligibility (`items/sell-eligibility.ts`), fail-closed allowlist:
+  1. Only owned items classed `starter`, `component` or `completed` that exist in the catalog can be candidates.
+  2. An item is never a candidate when it, or anything in its `from` chain, is `quest_line`, `quest_reward`, `jungle_path`, `boots`, or is tagged `Quest`, `GoldPer` or `Boots`.
+  3. All boots are protected, for every role: ADC boots sit in the role-quest slot, MID tier-3 boots are a quest reward (D-106), and the game client reports neither.
+  4. Consumables (including SUPPORT Control Wards) and `excluded` items (including transformed items) are never candidates.
+- When (answers a D-143 open question): only with 5 or more main slots in use. Consumables and trinkets are not counted, nor are ADC boots. No gold or refund figure is shown (not modelled, never invented).
+- Hybrid logic (`items/sell.ts`, at most one reason per item, at most 3 candidates):
+
+| Order | Candidate          | Applies to  | Condition                                                                                             | Label shown        |
+| ----- | ------------------ | ----------- | ----------------------------------------------------------------------------------------------------- | ------------------ |
+| 1     | Leftover starter   | `starter`   | 5+ slots in use                                                                                       | `Rule`             |
+| 2     | Below slot average | `completed` | n_eff >= 25, shrunk WR at least 2 points under the slot-stratified average (`kItem` 40)               | `Match data (n≈N)` |
+| 3     | Unneeded resist    | `completed` | only armor or only MR; 3+ enemies; enemy threat share of other damage (untagged included) at most 0.2 | `Rule`             |
+| 4     | Loose component    | `component` | 6 slots in use                                                                                        | `Rule`             |
+
+- Data level: contexts with the current enemy damage profile first, then all contexts of the champion and role. Starter and quest-slot rows are ignored, and a slot holding a single item gives no comparison. Profile-level data that clears an item silences its rules; champion-level data that clears it does not (it says nothing about this enemy team).
+- The data is purchase data, not sale data: no export records sales. The wording is observational and never claims that selling raises the win rate.
+- Presentation (D-140, D-143 items 2-3): "Items you could sell", options not orders, one "Top candidate" only when there are two or more.
+- Fixture states (`packages/engine/test/sell-fixtures.ts`): `roomLeft` (quiet), `fullSupport` (quest reward, boots, trinket, Control Ward, starter, component, MR item), `completedOnly` (quest line plus four completed items against an AD team). `sell.test.ts` also sweeps every protected id of `data/item-classes.generated.json` across all five roles and 1,000 seeded inventories.
+- Not calibrated: every threshold above is a prior in `DEFAULT_SELL_CONFIG`.
+- Alternatives: (a) a new export of `sold` events from `item_events` — a better data basis, but it needs ETL, schema and export changes outside this ticket; (b) protect boots for ADC and MID only — rejected, the role can fall back to the drafted one and be wrong; (c) no slot gate — rejected, it proposes selling items bought a minute earlier.
+- Status: PROPOSED.

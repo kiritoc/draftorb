@@ -8,7 +8,7 @@
  * highlight. Data-layer figures are observational ("players who bought it
  * here won ...") with their sample size; a pick below the evidence gate
  * shows "Not enough data" and no bare rate; analytic picks are labelled as
- * rules (D-103). Sell advice is not here: D-143 is still PROPOSED.
+ * rules (D-103). Sell candidates live in `sell-advice.ts` (BL-046).
  */
 
 import type {

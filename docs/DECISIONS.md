@@ -1663,7 +1663,7 @@ D-106 asks to check the effect of Top's role-quest Teleport upgrade (live since 
   Revisit when those cells pass the gate.
 - Status: **ACCEPTED** (owner, 2026-11-29).
 
-### D-143 — Sell advice: minimal spec record — PROPOSED, gate resolved by D-140 (BL-063, #209)
+### D-143 — Sell advice: minimal spec record — ACCEPTED (owner, 2026-12-12) (BL-063, #209)
 
 - **Gate: resolved 2026-12-10.** D-140 is now ACCEPTED with the in-game advice feature GO for personal use, so the gate no longer blocks implementation; this entry itself stays PROPOSED until the owner accepts it.
 - Context: GOALS.md v3 lists "what I should sell?" on the game screen (BL-046 / #106). BL-063 writes the minimal spec record so the owner can review the guardrails before any implementation ticket is opened.
@@ -1676,7 +1676,7 @@ D-106 asks to check the effect of Top's role-quest Teleport upgrade (live since 
   4. **Suggestions reference only items the player owns** in the current `GameState`; the tool never invents an inventory.
 - Open questions left for the implementation ticket: the gold-efficiency model (what counts as "gold spent" vs "value kept" when selling a completed item vs its components), whether selling a completed item refunds its components, when in the phase/time sell advice appears (pre-buy check vs standalone), and whether sell suggestions integrate with the §8.2 "what to skip" output or form their own section.
 - Alternatives: (a) full spec section in SPECS.md now — rejected, the verdict on #180 was pending when this entry was written (resolved by D-140 on 2026-12-10) and a full spec would imply implementation intent; SPECS §8.2 carries only a pointer to this entry; (b) hardcoded quest-item exclusion list — rejected by the owner guardrails, the D-083 taxonomy already encodes the classes and stays current with patches.
-- Status: **PROPOSED** — no code until the owner accepts this entry; v3 sequencing per D-166.
+- Status: **ACCEPTED** (owner, 2026-12-12) — accepted together with D-175 when reviewing PR #270 (BL-046).
 
 ### D-144 — LCU champ-select reader: Rust transport, kill switch, mapping contract — ACCEPTED (owner, 2026-11-29) (BL-041a, #97)
 
@@ -2115,9 +2115,35 @@ Update (2026-12-10, D-140 sign-off; owner answers to the BL-040a review): item 2
   12. **Out of scope:** the validated badge (item 5, doubly robust estimate), the "≈ equivalent" display (item 9), the app reading this report for activation, the indicative calibration on the main user's own games (item 8), and replacing the scheduled frozen backtest (BL-078) by this evaluation (D-160 item 7).
 - Status: PROPOSED.
 
-### D-175 — Item taxonomy excludes lone map-11 mode variants — PROPOSED
+### D-175 — Sell advice: rule + data hybrid logic and fixture states (BL-046) — ACCEPTED (owner, 2026-12-12)
 
-- Context: B-185. Data Dragon `item.json` `maps` flags map availability, not game mode. Items exclusive to a mode played on the SR map (Arena, Doom Bots PvE) carry `maps["11"]=true` and no other map flag, so `isSummonersRift` admitted them and `classifyItem` gave them gameplay classes (`starter`, `completed`); the item recommender's analytic fallback then proposed items that do not exist in ranked SR 5v5 (owner report, patch 16.24).
-- Decision (implemented on branch `fix/b-185-item-mode-variants`, accepted by the owner 2026-12-12): `classifyItem` returns `excluded` when `maps["11"]===true` and no other map flag is true. The check runs after the quest/path classes so jungle-pet and quest ids keep their aggregation role. Rationale: on 16.24.1 every classic-pool item observed is flagged on at least one additional map (12, 30, 453 or another), while all 45 lone-`11` items are mode variants or pet duplicates. Assumption to confirm: no legitimate ranked-SR item is ever flagged on map 11 alone; if one appears, pin it back with `data/manual/item-classes.json`.
+- Context: BL-046 (owner, 2026-12-12, in chat) asks for sell advice on the game screen (D-103, D-106). D-143 records the guardrails and is still PROPOSED; the owner's request to implement the ticket is read as the go-ahead to build within those guardrails, not as acceptance of D-143 (AGENTS.md rule 9). The issue text and comments could not be read (GitHub API rate limit), so the ticket text pasted by the owner is the contract.
+- Eligibility (`items/sell-eligibility.ts`), fail-closed allowlist:
+  1. Only owned items classed `starter`, `component` or `completed` that exist in the catalog can be candidates.
+  2. An item is never a candidate when it, or anything in its `from` chain, is `quest_line`, `quest_reward`, `jungle_path`, `boots`, or is tagged `Quest`, `GoldPer` or `Boots`.
+  3. All boots are protected, for every role: ADC boots sit in the role-quest slot, MID tier-3 boots are a quest reward (D-106), and the game client reports neither.
+  4. Consumables (including SUPPORT Control Wards) and `excluded` items (including transformed items) are never candidates.
+- When (answers a D-143 open question): only with 5 or more main slots in use. Consumables and trinkets are not counted, nor are ADC boots. No gold or refund figure is shown (not modelled, never invented).
+- Hybrid logic (`items/sell.ts`, at most one reason per item, at most 3 candidates):
+
+| Order | Candidate          | Applies to  | Condition                                                                                             | Label shown        |
+| ----- | ------------------ | ----------- | ----------------------------------------------------------------------------------------------------- | ------------------ |
+| 1     | Leftover starter   | `starter`   | 5+ slots in use                                                                                       | `Rule`             |
+| 2     | Below slot average | `completed` | n_eff >= 25, shrunk WR at least 2 points under the slot-stratified average (`kItem` 40)               | `Match data (n≈N)` |
+| 3     | Unneeded resist    | `completed` | only armor or only MR; 3+ enemies; enemy threat share of other damage (untagged included) at most 0.2 | `Rule`             |
+| 4     | Loose component    | `component` | 6 slots in use                                                                                        | `Rule`             |
+
+- Data level: contexts with the current enemy damage profile first, then all contexts of the champion and role. Starter and quest-slot rows are ignored, and a slot holding a single item gives no comparison. Profile-level data that clears an item silences its rules; champion-level data that clears it does not (it says nothing about this enemy team).
+- The data is purchase data, not sale data: no export records sales. The wording is observational and never claims that selling raises the win rate.
+- Presentation (D-140, D-143 items 2-3): "Items you could sell", options not orders, one "Top candidate" only when there are two or more.
+- Fixture states (`packages/engine/test/sell-fixtures.ts`): `roomLeft` (quiet), `fullSupport` (quest reward, boots, trinket, Control Ward, starter, component, MR item), `completedOnly` (quest line plus four completed items against an AD team). `sell.test.ts` also sweeps every protected id of `data/item-classes.generated.json` across all five roles and 1,000 seeded inventories.
+- Not calibrated: every threshold above is a prior in `DEFAULT_SELL_CONFIG`.
+- Alternatives: (a) a new export of `sold` events from `item_events` — a better data basis, but it needs ETL, schema and export changes outside this ticket; (b) protect boots for ADC and MID only — rejected, the role can fall back to the drafted one and be wrong; (c) no slot gate — rejected, it proposes selling items bought a minute earlier.
+- Status: ACCEPTED (owner, 2026-12-12), together with D-143.
+
+### D-176 — Item taxonomy excludes lone map-11 mode variants — ACCEPTED (owner, 2026-12-12)
+
+- Context: B-187 (renumbered from B-185; main already carried a different B-185/D-175 when this branch merged). Data Dragon `item.json` `maps` flags map availability, not game mode. Items exclusive to a mode played on the SR map (Arena, Doom Bots PvE) carry `maps["11"]=true` and no other map flag, so `isSummonersRift` admitted them and `classifyItem` gave them gameplay classes (`starter`, `completed`); the item recommender's analytic fallback then proposed items that do not exist in ranked SR 5v5 (owner report, patch 16.24).
+- Decision (implemented on branch `fix/b-185-item-mode-variants`, accepted by the owner 2026-12-12): `classifyItem` returns `excluded` when `maps["11"]===true` and no other map flag is true. The check runs after the quest/path classes so jungle-pet and quest ids keep their aggregation role. Rationale: on 16.24.1 every classic-pool item observed is flagged on at least one additional map (12, 30, 453 or another), while all 45 lone-`11` items are mode variants or pet duplicates. Assumption confirmed by the owner: no legitimate ranked-SR item is flagged on map 11 alone; if one appears, pin it back with `data/manual/item-classes.json`.
 - Alternatives: (a) manual exclusion list of the 45 ids — rejected as primary mechanism, it rots every patch when Riot adds mode items (kept as the escape hatch); (b) a per-mode availability source (wiki `Module:ItemData` `modes`, CommunityDragon) — rejected for now, no free machine-readable per-mode feed in the pipeline; revisit if the heuristic misfires.
 - Status: ACCEPTED (owner, 2026-12-12).

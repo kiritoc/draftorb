@@ -17,7 +17,7 @@
  *
  * Classification order matters: internal filters run first, then the
  * quest/pet path classes, then the lone-map-11 mode-variant exclusion
- * (B-185), then boots/completed, then consumables, and finally
+ * (B-187), then boots/completed, then consumables, and finally
  * components. Manual overrides in data/manual/item-classes.json
  * win over generated classes.
  *
@@ -72,7 +72,7 @@ function isPurchasable(item: RawDDragonItem): boolean {
   return item.gold?.purchasable === true;
 }
 
-/// True when the only map flag set is Summoner's Rift (B-185). Data Dragon
+/// True when the only map flag set is Summoner's Rift (B-187). Data Dragon
 /// flags map availability, not game mode, so items exclusive to a mode
 /// played on the SR map (Arena, Doom Bots) carry a lone '11' flag while
 /// every classic-pool item is also flagged on at least one more map.

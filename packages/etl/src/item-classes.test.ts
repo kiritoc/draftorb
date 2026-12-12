@@ -77,7 +77,7 @@ describe('classifyItem', () => {
     expect(classifyItem(9998, item({ hideFromAll: true })).cls).toBe('excluded');
   });
 
-  it('excludes SR-map-only mode variants whatever their gameplay shape (B-185)', () => {
+  it('excludes SR-map-only mode variants whatever their gameplay shape (B-187)', () => {
     const onlySr = { '11': true, '12': false, '30': false, '453': false };
     // Would be a starter by tags, a completed item by empty `into`, and a
     // component by `into` — the lone map-11 flag excludes all of them.
@@ -95,7 +95,7 @@ describe('classifyItem', () => {
     ).toBe('excluded');
   });
 
-  it('keeps items flagged on map 11 plus any other map (B-185)', () => {
+  it('keeps items flagged on map 11 plus any other map (B-187)', () => {
     expect(
       classifyItem(1083, item({ name: 'Cull', maps: { '11': true, '453': true } })).cls,
     ).not.toBe('excluded');
@@ -104,7 +104,7 @@ describe('classifyItem', () => {
     ).not.toBe('excluded');
   });
 
-  it('keeps quest/path classes ahead of the mode-variant check (B-185)', () => {
+  it('keeps quest/path classes ahead of the mode-variant check (B-187)', () => {
     expect(
       classifyItem(
         1105,
@@ -113,7 +113,7 @@ describe('classifyItem', () => {
     ).toBe('jungle_path');
   });
 
-  it('does not treat missing maps as a mode variant (B-185)', () => {
+  it('does not treat missing maps as a mode variant (B-187)', () => {
     const { maps: _maps, ...noMaps } = item({ name: 'Legacy Item' });
     expect(classifyItem(1, noMaps).cls).not.toBe('excluded');
   });

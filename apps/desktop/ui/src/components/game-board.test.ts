@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { buildItemIndex } from '../data/items';
 import { describeGameStatus } from '../game/game-status';
 import { adviseItems } from '../game/item-advice';
+import type { SellAdviceView } from '../game/sell-advice';
 import { CHAMPIONS, CLASSES, ITEMS, PLAYERS, snapshotOf } from '../game/test-fixtures';
 import type { LcdGameSnapshot } from '../live-client/live-client-map';
 import { strings } from '../strings';
@@ -85,6 +86,34 @@ describe('GameBoard', () => {
     expect(
       render(snapshot, { advice: { kind: 'ready', view: { kind: 'full', role: 'SUPPORT' } } }),
     ).toContain(strings.gameAdviceFull);
+  });
+
+  it('shows sell candidates with their basis and reason under the item options', () => {
+    const snapshot = snapshotOf({ localChampionId: 40 });
+    const sell: SellAdviceView = {
+      kind: 'options',
+      options: [
+        {
+          itemId: 3107,
+          name: 'Redemption',
+          icon: '3107.png',
+          highlighted: true,
+          source: 'rule',
+          basisLine: strings.gameSellBasisRule,
+          reason: strings.gameSellReasonStarter,
+        },
+      ],
+    };
+    const view = { kind: 'full', role: 'SUPPORT' } as const;
+    const html = render(snapshot, { advice: { kind: 'ready', view, sell } });
+    expect(html).toContain(strings.gameSellTitle);
+    expect(html).toContain(strings.gameSellDisclaimer);
+    expect(html).toContain(`>${strings.gameSellBasisRule}<`);
+    expect(html).toContain(strings.gameSellReasonStarter);
+    expect(html).toContain(`>${strings.gameSellFeatured}<`);
+    expect(render(snapshot, { advice: { kind: 'ready', view } })).not.toContain(
+      strings.gameSellTitle,
+    );
   });
 
   it('shows the Settings hint when reading is off', () => {

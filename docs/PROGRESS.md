@@ -16,6 +16,16 @@ Live handoff log for DraftOrb. Newest entries first. Historical session logs liv
 ## Current handoff
 
 - Date: 2026-12-12
+- Branch/PR: `feat/bl-046-sell-advice`, title `feat(engine): sell candidates from owned items (BL-046)`, body `Closes #106`.
+- State: REVIEW
+- Done: sell advice on the game screen (rule + data hybrid, D-175). Engine `recommendSells` with a fail-closed quest/boots/consumable filter; "Items you could sell" section under the item options.
+- Files touched: `packages/engine/src/items/{sell,sell-data,sell-eligibility,sell-types,config,index}.ts`, `packages/engine/test/{sell.test,sell-fixtures}.ts`, `apps/desktop/ui/src/{strings.ts,game/{sell-advice,sell-advice.test,item-advice}.ts,components/{SellAdvice,GameBoard}.tsx,components/game-board.test.ts,screens/GameScreen.tsx}`, `docs/{DECISIONS,BUGS,PROGRESS}.md`.
+- Tests: `pnpm check` green (245 files, 2,571 tests, 31 new); quest filter mutation-checked. Not run: the desktop app or a live game.
+- Blockers / next step: owner accepted D-175 and D-143 on 2026-12-12 while reviewing PR #270; SPECS §8.2 updated. Ready to merge pending owner.
+- Pitfalls: the data half compares purchases, not sales; thresholds are uncalibrated.
+
+### Previous handoff (B-184 backtest indexes)
+
 - Branch/PR: `fix/b-184-backtest-indexes` (B-184), cut from `main` at `cbf6da2`.
 - State: REVIEW
 - Done: `backtest draft` no longer rebuilds the five lookup-table indexes inside every `recommend()` call. `createRecommendIndexes(data)` in `packages/engine/src/recommend-indexes.ts` builds and caches them per `RecommendData` per rank bucket; `recommend()` takes an optional shared cache (existing call sites unchanged, output identical — regression test). `runBacktestDraft`/`evaluatePlayer`/`runMatchupExperiment` reuse one cache per data variant, and `championBaseline` resolves through the baseline index instead of a linear scan. `BACKTEST_TIME_LIMIT` raised 30m -> 45m (measured ~30 min on the current database). Found by the two real BL-078 runs that logged `backtest exceeded 30m` (48887869498, 48939817803); profile script `packages/etl/profile-backtest.ts` (uncommitted).

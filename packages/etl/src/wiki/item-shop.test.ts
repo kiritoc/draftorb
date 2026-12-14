@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { itemShopSchema, type ItemsMap } from '@draftorb/shared';
 
-import { buildItemShop } from './item-shop';
+import { auditItemShop, buildItemShop } from './item-shop';
 import { parseLevelTable } from './level-table';
 import { parseLuaModule } from './lua-table';
 import { renderMarkup } from './wiki-markup';
@@ -456,6 +456,21 @@ describe('buildItemShop', () => {
 
   it('refuses a page that yields too few items', () => {
     expect(() => buildItemShop(LUA, ITEMS, '16.24')).toThrow(/only 14/);
+  });
+
+  it('audits the same items and effects, each effect with the ledger of its numbers', () => {
+    const audit = auditItemShop(LUA, ITEMS);
+    expect(audit.map((item) => String(item.id)).sort()).toEqual(Object.keys(shop.items).sort());
+    for (const item of audit) {
+      expect(item.effects.map((entry) => entry.effect)).toEqual(
+        shop.items[String(item.id)]?.effects,
+      );
+      expect(item.kind).toBe(shop.items[String(item.id)]?.kind);
+    }
+    const lifeline = audit
+      .find((item) => item.id === 3109)
+      ?.effects.find((entry) => entry.effect.slot === 'pass');
+    expect(lifeline?.ledger.tokens.length).toBeGreaterThan(0);
   });
 });
 

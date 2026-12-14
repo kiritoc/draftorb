@@ -7,7 +7,8 @@
 
 import type { EffectMagnitudes, ItemStatKey } from '@draftorb/shared';
 
-import { NUM, sentencesOf } from './effect-patterns';
+import type { Ledger } from './effect-ledger';
+import { NUM, sentenceOffsets, sentencesOf } from './effect-patterns';
 
 type Stats = NonNullable<EffectMagnitudes['stats']>;
 
@@ -43,9 +44,9 @@ const STAT_ALT = STAT_PHRASES.map(([phrase]) => phrase).join('|');
 
 const GRANT = new RegExp(
   String.raw`\b(?:gains?|grants? you)\s+${NUM}(%?) (?:bonus )?(${STAT_ALT})\b`,
-  'g',
+  'dg',
 );
-const CHAIN = new RegExp(String.raw`^ and ${NUM}(%?) (?:bonus )?(${STAT_ALT})\b`);
+const CHAIN = new RegExp(String.raw`^ and ${NUM}(%?) (?:bonus )?(${STAT_ALT})\b`, 'd');
 const TEMPORARY_BEFORE =
   /\bnext\b|\bwithin (?:\d|⟦)|\bfor (?:\d|⟦)\S* seconds?\b|\bwhile\b|\buntil\b|\bduring\b|\bafter\b|\bupon\b/;
 const TEMPORARY_AFTER =
@@ -62,35 +63,60 @@ function plain(token: string | undefined): number | undefined {
   return token !== undefined && /^\d/.test(token) ? Number(token) : undefined;
 }
 
-function readSentence(sentence: string, stats: Stats): void {
+function readSentence(
+  sentence: string,
+  stats: Stats,
+  base: number,
+  ledger: Ledger | undefined,
+): void {
   for (const match of sentence.matchAll(GRANT)) {
     const before = sentence.slice(0, match.index);
-    const after = sentence.slice(match.index + match[0].length);
+    const afterAt = match.index + match[0].length;
+    const after = sentence.slice(afterAt);
     if (TEMPORARY_BEFORE.test(before) || TEMPORARY_AFTER.test(after)) continue;
     const percent = match[2] === '%';
     let value = plain(match[1]);
+    // Where the stored value was read, relative to `after` when past the match.
+    let claimEnd = 0;
     if (PER_STACK.test(before)) {
       // "For every stack, gain 5 ability power, up to 125 at maximum stacks."
-      const cap = /\bup to (\d+(?:\.\d+)?)(%?)(?: [a-z ]+?)? at maximum stacks\b/.exec(after);
+      const cap = /\bup to (\d+(?:\.\d+)?)(%?)(?: [a-z ]+?)? at maximum stacks\b/d.exec(after);
       value = cap !== null && (cap[2] === '%') === percent ? Number(cap[1]) : undefined;
+      claimEnd = cap?.indices?.[1]?.[1] ?? 0;
     }
     // "grants you 0.6% omnivamp, stacking up to 10 times for a total of 6%"
-    const total = /\bstacking up to \S+ times for a total of (\d+(?:\.\d+)?)(%?)/.exec(after);
-    if (total !== null && (total[2] === '%') === percent) value = Number(total[1]);
+    const total = /\bstacking up to \S+ times for a total of (\d+(?:\.\d+)?)(%?)/d.exec(after);
+    if (total !== null && (total[2] === '%') === percent) {
+      value = Number(total[1]);
+      claimEnd = total.indices?.[1]?.[1] ?? 0;
+    }
     const key = keyOf(match[3], percent);
-    if (key !== undefined && value !== undefined && stats[key] === undefined) stats[key] = value;
+    if (key !== undefined && value !== undefined && stats[key] === undefined) {
+      stats[key] = value;
+      const start = base + (match.indices?.[1]?.[0] ?? match.index);
+      const end = claimEnd > 0 ? base + afterAt + claimEnd : base + (match.indices?.[1]?.[1] ?? 0);
+      ledger?.claim(start, end, 'stats');
+    }
     const chained = CHAIN.exec(after);
     const chainedKey = keyOf(chained?.[3], chained?.[2] === '%');
     const chainedValue = plain(chained?.[1]);
-    if (chainedKey !== undefined && chainedValue !== undefined && stats[chainedKey] === undefined) {
+    if (
+      chained !== null &&
+      chainedKey !== undefined &&
+      chainedValue !== undefined &&
+      stats[chainedKey] === undefined
+    ) {
       stats[chainedKey] = chainedValue;
+      ledger?.claimGroup(base + afterAt, chained, 1, 'stats');
     }
   }
 }
 
 /** Stats granted by the effect text, or undefined when none is stated plainly. */
-export function readStats(text: string): Stats | undefined {
+export function readStats(text: string, ledger?: Ledger): Stats | undefined {
   const stats: Stats = {};
-  for (const sentence of sentencesOf(text)) readSentence(sentence, stats);
+  const sentences = sentencesOf(text);
+  const offsets = sentenceOffsets(sentences);
+  sentences.forEach((sentence, k) => readSentence(sentence, stats, offsets[k] ?? 0, ledger));
   return Object.keys(stats).length > 0 ? stats : undefined;
 }

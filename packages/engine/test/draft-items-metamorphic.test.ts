@@ -12,7 +12,8 @@
  * groups, never with a top-N composition that a correct small move leaves
  * unchanged.
  *
- * `ITEM_MODEL_METRICS=1` prints the measured numbers after the run.
+ * `ITEM_MODEL_METRICS=1` prints the measured numbers after the run (add
+ * `--disableConsoleIntercept`: vitest hides `afterAll` output otherwise).
  */
 
 import { afterAll, describe, expect, it } from 'vitest';

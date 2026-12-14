@@ -5,7 +5,7 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
-import { defaultPublicDataDir } from './config/paths';
+import { defaultDataDir, defaultPublicDataDir } from './config/paths';
 import { PATCH_LABEL_PATTERN, resolvePatchVersions } from './patches';
 import { invalidateManifest } from './public-data';
 import { itemsMapSchema, type ChampionsMap, type ItemsMap, type RuneTrees } from '@draftorb/shared';
@@ -28,7 +28,7 @@ export {
 } from './ddragon-transform';
 
 import { buildChampionProfiles, type RawProfileChampion } from './champion-profiles';
-import { fetchItemShop } from './wiki/item-shop';
+import { buildItemShop, fetchWikiItemModule } from './wiki/item-shop';
 
 const DDRAGON_BASE = 'https://ddragon.leagueoflegends.com';
 
@@ -191,6 +191,22 @@ export async function fetchRawChampions(
   return json.data ?? {};
 }
 
+export interface ItemModelDataOptions {
+  /**
+   * Where the wiki module a shop was built from is kept, as
+   * `<rawWikiDir>/<patch>/item-data.lua`, so a parser change can be compared
+   * on the same source. Default `data/raw/wiki` (gitignored).
+   */
+  readonly rawWikiDir?: string;
+  /** Build from this saved module instead of fetching the wiki. */
+  readonly wikiModule?: string;
+}
+
+/** Path of the kept wiki module of a patch. */
+export function wikiModulePath(rawWikiDir: string, patch: string): string {
+  return path.join(rawWikiDir, patch, 'item-data.lua');
+}
+
 /**
  * Writes the item model's two inputs beside the static catalogs. Each is
  * independent and non-fatal: on failure the previous file is kept.
@@ -199,6 +215,7 @@ export async function importItemModelData(
   version: string,
   itemsPath: string,
   fetchFn = fetch,
+  options: ItemModelDataOptions = {},
 ): Promise<string[]> {
   const patchDir = path.dirname(itemsPath);
   const warnings: string[] = [];
@@ -214,13 +231,28 @@ export async function importItemModelData(
   await attempt('champion-profiles.json', async () =>
     buildChampionProfiles(await fetchRawChampions(version, fetchFn)),
   );
-  await attempt('item-shop.json', async () =>
-    fetchItemShop(
+  await attempt('item-shop.json', async () => {
+    const patch = getPatchFromVersion(version);
+    const source =
+      options.wikiModule === undefined
+        ? await fetchWikiItemModule(fetchFn)
+        : await readFile(options.wikiModule, 'utf-8');
+    const shop = buildItemShop(
+      source,
       itemsMapSchema.parse(JSON.parse(await readFile(itemsPath, 'utf-8'))),
-      getPatchFromVersion(version),
-      fetchFn,
-    ),
-  );
+      patch,
+    );
+    // Kept only once it built: a broken page must not replace a good copy.
+    if (options.wikiModule === undefined) {
+      const kept = wikiModulePath(
+        options.rawWikiDir ?? path.join(defaultDataDir(), 'raw', 'wiki'),
+        patch,
+      );
+      await mkdir(path.dirname(kept), { recursive: true });
+      await writeFile(kept, source, 'utf-8');
+    }
+    return shop;
+  });
   return warnings;
 }
 
@@ -293,11 +325,13 @@ export async function importItemModelDataForPatch(
   label: string,
   fetchFn: typeof fetch = fetch,
   baseDir: string = defaultPublicDataDir(),
+  options: ItemModelDataOptions = {},
 ): Promise<string[]> {
   const version = await resolveImportVersion(label, fetchFn);
   return importItemModelData(
     version,
     path.join(baseDir, getPatchFromVersion(version), 'items.json'),
     fetchFn,
+    options,
   );
 }

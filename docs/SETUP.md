@@ -150,7 +150,8 @@ Implemented:
 ```
 pnpm etl migrate [db-path]     # create/upgrade SQLite (also: pnpm migrate)
 pnpm etl static [version]      # Data Dragon import -> data/public/<patch>/ (also the wiki item shop and champion profiles, D-177)
-pnpm etl item-model-data <patch>  # only item-shop.json + champion-profiles.json, for a patch already imported (D-177)
+pnpm etl item-model-data <patch> [--wiki-module=<file>]  # only item-shop.json + champion-profiles.json, for a patch already imported (D-177); keeps the wiki module it built from in data/raw/wiki/<patch>/item-data.lua, or rebuilds from a kept one
+pnpm etl item-shop-coverage [--patch=16.24] [--out=<file>]  # which numbers of the legendary and boots effects the parser values, from the kept wiki module (D-177)
 pnpm etl item-harness [--patches=16.23,16.24]   # recorded shop decisions -> data/raw/item-harness/ (needs the DB; D-177)
 pnpm etl item-model-report [--train=16.23] [--test=16.24]  # draft item model vs recorded decisions, per role and slot
 pnpm etl item-model-calibrate [--train=16.23] [--test=16.24]  # fit the model weights (writes data/raw/reports/)

@@ -6,6 +6,7 @@ Severity: S1 blocker, S2 major, S3 minor, S4 cosmetic. Status: OPEN, INVESTIGATI
 
 | ID    | Sev | Area           | Title                                                                                                                                                                                                                                                                  | Status | Found by/date              | Ticket                       |
 | ----- | --- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | -------------------------- | ---------------------------- |
+| B-192 | S3  | etl            | Wiki effect parser: the "of your ... movement speed" strip in `readMagnitudes` is lazy across a whole sentence, so a movement speed after an unrelated "of your maximum health" is dropped (Protoplasm Harness Lifeline loses its 10% movement speed)                  | OPEN   | D-177 phase 0/2026-12-14   | feat/draft-item-model        |
 | B-191 | S3  | engine         | Draft item model: an owned uniqueness-group member blocked its own upgrade (owning a Tear hid every Tear upgrade)                                                                                                                                                      | FIXED  | D-177 tests/2026-12-14     | feat/draft-item-model        |
 | B-190 | S4  | docs           | D-177 and B-188 are used twice: the unmerged branch `docs/b-188-item-advice-coverage` gives both ids to a different proposal (coarse lane-phase contexts)                                                                                                              | OPEN   | D-177 rework/2026-12-14    | —                            |
 | B-189 | S3  | etl            | `lane_snapshots.gold` mixes two meanings: rows stored before B-120 (no `position`, 4,800 of the 6,400 16.23 timelines) hold `currentGold`, newer rows `totalGold`                                                                                                      | OPEN   | D-177 rework/2026-12-14    | —                            |
@@ -156,6 +157,12 @@ Review notes that predate the bug log live in [Review history](#review-history) 
 ```
 
 ## Open (details)
+
+### B-192 — A movement-speed exclusion swallows a whole sentence — OPEN
+
+- Severity / Area: S3 / etl (`packages/etl/src/wiki/effect-magnitudes.ts`, `readMagnitudes`).
+- Evidence: before reading `N% movement speed`, the reader removes `\b(?:of your|equal to) [^.]*?movement speed\b`; the lazy `[^.]*?` runs from the first "of your" of the sentence. Protoplasm Harness's Lifeline ("... below 30% of your maximum health, you first gain ... 10% bonus movement speed, and 25% tenacity") loses its 10% movement speed; the ledger reports it unread (`docs/reports/d177-effect-coverage-16.24.md`).
+- Fix: none in phase 0 (measurement only, no behaviour change); phase 1 of D-177 (parser), with a look-alike test.
 
 ### B-191 — An owned group member blocked its own upgrade — FIXED
 

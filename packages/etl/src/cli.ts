@@ -20,6 +20,7 @@ import { itemModelReportCommand } from './commands/item-model-report';
 import { itemHarnessCommand } from './commands/item-harness';
 import { itemModelCalibrateCommand } from './commands/item-model-calibrate';
 import { itemModelDataCommand } from './commands/item-model-data';
+import { itemShopCoverageCommand } from './commands/item-shop-coverage';
 import { itemModelScenariosCommand } from './commands/item-model-scenarios';
 import { itemModelFixtureCommand } from './commands/item-model-fixture';
 import { staticCommand } from './commands/static';
@@ -59,6 +60,7 @@ const COMMANDS: readonly Command[] = [
   itemHarnessCommand,
   itemModelCalibrateCommand,
   itemModelDataCommand,
+  itemShopCoverageCommand,
   itemModelScenariosCommand,
   itemModelFixtureCommand,
   backtestCommand,

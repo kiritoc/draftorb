@@ -6,7 +6,9 @@
 
 import type { EffectMagnitudes, ItemEffect } from '@draftorb/shared';
 
+import { Ledger, type EffectLedger } from './effect-ledger';
 import { readMagnitudes } from './effect-magnitudes';
+import { sentencesOf } from './effect-patterns';
 import { readConditions, readKinds } from './effect-traits';
 import { renderMarkup, type WikiVars } from './wiki-markup';
 
@@ -46,29 +48,50 @@ function cooldownOf(cd: RawEffect['cd'], text: string, vars: WikiVars): number |
 /** "Grants ''Warmog's Heart'' if ...": the gate's conditions apply to the named effect. */
 const GATE = /^\s*grants? ''(.+?)''\s+(?:if|while|when|once)\b/i;
 
-export function parseItemEffects(raw: readonly RawEffect[]): ItemEffect[] {
+export interface AuditedEffect {
+  readonly effect: ItemEffect;
+  /** What happened to each number of the melee text (`effect-ledger.ts`). */
+  readonly ledger: EffectLedger;
+}
+
+/** The structured effects with the ledger of their numbers. */
+export function auditItemEffects(raw: readonly RawEffect[]): AuditedEffect[] {
   // Variables defined in one slot (`{{#vardefineecho}}`) are read by later ones.
   const vars: WikiVars = new Map();
-  const effects = raw.map((effect): ItemEffect => {
+  const audited = raw.map((effect): AuditedEffect => {
     const melee = renderMarkup(effect.markup, 'melee', vars);
     const ranged = renderMarkup(effect.markup, 'ranged', vars);
-    const magnitudes = readMagnitudes(melee);
+    // The readers' offsets refer to the joined lower-cased sentences.
+    const ledger = new Ledger(
+      sentencesOf(melee.text).join(' '),
+      melee.tables.map((table) => table !== undefined),
+    );
+    const magnitudes = readMagnitudes(melee, ledger);
     const override = rangedOverride(magnitudes, readMagnitudes(ranged));
     const kinds = readKinds(melee.text, magnitudes);
     const cooldown = cooldownOf(effect.cd, melee.text, vars);
-    return {
-      slot: effect.slot,
-      ...(effect.name !== undefined ? { name: effect.name } : {}),
-      unique: effect.unique,
-      active: effect.slot.startsWith('act'),
+    const conditions = readConditions(
+      melee.text,
       kinds,
-      magnitudes,
-      ...(override !== undefined ? { ranged: override } : {}),
-      conditions: readConditions(melee.text, kinds),
-      ...(cooldown !== undefined ? { cooldown } : {}),
-      valued: Object.keys(magnitudes).length > 0,
+      ledger.text === melee.text.toLowerCase() ? ledger : undefined,
+    );
+    return {
+      effect: {
+        slot: effect.slot,
+        ...(effect.name !== undefined ? { name: effect.name } : {}),
+        unique: effect.unique,
+        active: effect.slot.startsWith('act'),
+        kinds,
+        magnitudes,
+        ...(override !== undefined ? { ranged: override } : {}),
+        conditions,
+        ...(cooldown !== undefined ? { cooldown } : {}),
+        valued: Object.keys(magnitudes).length > 0,
+      },
+      ledger: ledger.finish(),
     };
   });
+  const effects = audited.map((entry) => entry.effect);
   raw.forEach((effect, index) => {
     const gated = GATE.exec(effect.markup)?.[1];
     const source = effects[index];
@@ -76,5 +99,9 @@ export function parseItemEffects(raw: readonly RawEffect[]): ItemEffect[] {
     if (gated === undefined || source === undefined || target === undefined) return;
     target.conditions = { ...source.conditions, ...target.conditions };
   });
-  return effects;
+  return audited;
+}
+
+export function parseItemEffects(raw: readonly RawEffect[]): ItemEffect[] {
+  return auditItemEffects(raw).map((entry) => entry.effect);
 }

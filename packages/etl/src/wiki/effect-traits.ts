@@ -11,6 +11,7 @@ import {
   type ItemEffectKind,
 } from '@draftorb/shared';
 
+import type { Ledger } from './effect-ledger';
 import {
   NUM,
   buffsAlly,
@@ -126,25 +127,37 @@ const MIN_STAT: readonly (readonly [
   [/^ability haste$/, 'abilityHaste'],
 ];
 
-function minStats(text: string): EffectConditions['minStat'] {
+function minStats(text: string, ledger: Ledger | undefined): EffectConditions['minStat'] {
   const out: NonNullable<EffectConditions['minStat']> = [];
   const re =
-    /\b(?:if|while|once) you have at least (\d+(?:\.\d+)?) ((?:bonus |total |maximum )?(?:health|ability power|ap|attack damage|ad|armor|magic resistance|mana|ability haste))\b/g;
+    /\b(?:if|while|once) you have at least (\d+(?:\.\d+)?) ((?:bonus |total |maximum )?(?:health|ability power|ap|attack damage|ad|armor|magic resistance|mana|ability haste))\b/dg;
   for (const match of text.matchAll(re)) {
     const stat = MIN_STAT.find(([pattern]) => pattern.test(match[2] ?? ''))?.[1];
-    if (stat !== undefined) out.push({ stat, value: Number(match[1]) });
+    if (stat !== undefined) {
+      out.push({ stat, value: Number(match[1]) });
+      ledger?.claimGroup(0, match, 1, 'minStat');
+    }
   }
   return out.length > 0 ? out : undefined;
 }
 
-/** Conditions stated by the text; absent keys mean the text does not say. */
-export function readConditions(text: string, kinds: readonly ItemEffectKind[]): EffectConditions {
+/**
+ * Conditions stated by the text; absent keys mean the text does not say.
+ * A ledger on the lower-cased text records the thresholds read.
+ */
+export function readConditions(
+  text: string,
+  kinds: readonly ItemEffectKind[],
+  ledger?: Ledger,
+): EffectConditions {
   const lower = text.toLowerCase();
   const sentences = sentencesOf(text);
   const conditions: EffectConditions = {};
-  const minStat = minStats(lower);
+  const minStat = minStats(lower, ledger);
   if (minStat !== undefined) conditions.minStat = minStat;
-  const below = new RegExp(String.raw`\bbelow ${NUM}% of your (?:maximum )?health\b`).exec(lower);
+  const below = new RegExp(String.raw`\bbelow ${NUM}% of your (?:maximum )?health\b`, 'd').exec(
+    lower,
+  );
   // A text with both an "above" and a "below" branch has no single threshold.
   if (
     below?.[1] !== undefined &&
@@ -152,6 +165,7 @@ export function readConditions(text: string, kinds: readonly ItemEffectKind[]): 
     !/\babove \S+% of your (?:maximum )?health\b/.test(lower)
   ) {
     conditions.healthBelow = Number(below[1]) / 100;
+    ledger?.claimGroup(0, below, 1, 'healthBelow');
   }
   if (kinds.includes('allyProtect') || kinds.includes('allyBuff') || sentences.some(needsAlly)) {
     conditions.requiresAlly = true;

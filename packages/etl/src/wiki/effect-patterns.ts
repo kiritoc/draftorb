@@ -19,6 +19,16 @@ export function sentencesOf(text: string): string[] {
     .filter((sentence) => sentence !== '');
 }
 
+/** Offset of each sentence in `sentences.join(' ')`. */
+export function sentenceOffsets(sentences: readonly string[]): number[] {
+  let at = 0;
+  return sentences.map((sentence) => {
+    const offset = at;
+    at += sentence.length + 1;
+    return offset;
+  });
+}
+
 const ALLY_TRIGGER =
   /^(?:(?:heal|shield|buff)\w*,? (?:or )?)+(?:an |the )?(?:allied champions?|allies|ally)\b(?: \([^)]*\))?/;
 

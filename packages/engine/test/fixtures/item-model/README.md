@@ -24,4 +24,4 @@ pnpm etl item-harness --patches=16.23,16.24   # needs the local database
 pnpm etl item-model-fixture --patch-dir=data/public/16.24 --out=packages/engine/test/fixtures/item-model --train=16.23
 ```
 
-`pnpm etl static` rewrites `data/public/16.24` and deletes its `manifest.json` (restore or re-export it afterwards). Regenerate only when the item model inputs change on purpose, and review the diff: engine test expectations depend on these values.
+`pnpm etl static` keeps the wiki module it parsed in `data/raw/wiki/16.24/item-data.lua`; `pnpm etl item-model-data 16.24 --wiki-module=data/raw/wiki/16.24/item-data.lua` rebuilds `item-shop.json` from that copy, so a parser change is compared on the same source (the module fetched on 2026-12-14 rebuilds this fixture's `item-shop.json` byte for byte). `pnpm etl static` rewrites `data/public/16.24` and deletes its `manifest.json` (restore or re-export it afterwards). Regenerate only when the item model inputs change on purpose, and review the diff: engine test expectations depend on these values.

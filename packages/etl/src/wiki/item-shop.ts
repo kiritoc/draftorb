@@ -15,7 +15,12 @@ import {
   type ItemStatKey,
 } from '@draftorb/shared';
 
-import { parseItemEffects, type RawEffect } from './item-effects';
+import {
+  auditItemEffects,
+  parseItemEffects,
+  type AuditedEffect,
+  type RawEffect,
+} from './item-effects';
 import { parseLuaModule, type LuaTable, type LuaValue } from './lua-table';
 import { renderMarkup } from './wiki-markup';
 
@@ -141,16 +146,15 @@ function kindOf(type: LuaTable): ItemShopEntry['kind'] | undefined {
   return 'component';
 }
 
-export function buildItemShop(
-  luaSource: string,
-  items: ItemsMap,
-  patch: string,
-  minItems = MIN_SHOP_ITEMS,
-): ItemShop {
-  const all = parseLuaModule(luaSource);
-  const shop: Record<string, ItemShopEntry> = {};
-  let finished = 0;
+interface ShopCandidate {
+  readonly id: number;
+  readonly entry: Omit<ItemShopEntry, 'effects'>;
+  readonly raw: RawEffect[];
+}
 
+/** The ranked Summoner's Rift shop items of the module, before effect parsing. */
+function shopCandidates(all: LuaTable, items: ItemsMap): ShopCandidate[] {
+  const out: ShopCandidate[] = [];
   for (const name of Object.keys(all)) {
     const raw = table(all[name]);
     if (raw === undefined) continue;
@@ -169,15 +173,26 @@ export function buildItemShop(
       .filter(([key, value]) => /^itemlimit\d*$/.test(key) && typeof value === 'string')
       .map(([, value]) => String(value));
 
-    shop[String(id)] = {
-      name,
-      kind,
-      cost: catalog.goldTotal,
-      ...readStats(all, name),
-      groups,
-      effects: parseItemEffects(rawEffects(all, name)),
-    };
-    if (kind !== 'component') finished += 1;
+    out.push({
+      id,
+      entry: { name, kind, cost: catalog.goldTotal, ...readStats(all, name), groups },
+      raw: rawEffects(all, name),
+    });
+  }
+  return out;
+}
+
+export function buildItemShop(
+  luaSource: string,
+  items: ItemsMap,
+  patch: string,
+  minItems = MIN_SHOP_ITEMS,
+): ItemShop {
+  const shop: Record<string, ItemShopEntry> = {};
+  let finished = 0;
+  for (const { id, entry, raw } of shopCandidates(parseLuaModule(luaSource), items)) {
+    shop[String(id)] = { ...entry, effects: parseItemEffects(raw) };
+    if (entry.kind !== 'component') finished += 1;
   }
 
   if (finished < minItems) {
@@ -193,14 +208,28 @@ export function buildItemShop(
   });
 }
 
-export async function fetchItemShop(
-  items: ItemsMap,
-  patch: string,
-  fetchFn: typeof fetch = fetch,
-): Promise<ItemShop> {
+export interface AuditedShopItem {
+  readonly id: number;
+  readonly name: string;
+  readonly kind: ItemShopEntry['kind'];
+  readonly effects: readonly AuditedEffect[];
+}
+
+/** The shop's items with the ledger of every effect (measurement only, D-177). */
+export function auditItemShop(luaSource: string, items: ItemsMap): AuditedShopItem[] {
+  return shopCandidates(parseLuaModule(luaSource), items).map(({ id, entry, raw }) => ({
+    id,
+    name: entry.name,
+    kind: entry.kind,
+    effects: auditItemEffects(raw),
+  }));
+}
+
+/** The raw Lua source of `Module:ItemData/data`. */
+export async function fetchWikiItemModule(fetchFn: typeof fetch = fetch): Promise<string> {
   const res = await fetchFn(WIKI_ITEM_MODULE_URL, {
     headers: { 'User-Agent': 'DraftOrb/1.0 (https://github.com/kiritoc/draftorb)' },
   });
   if (!res.ok) throw new Error(`Failed to fetch the wiki item module: HTTP ${String(res.status)}`);
-  return buildItemShop(await res.text(), items, patch);
+  return res.text();
 }

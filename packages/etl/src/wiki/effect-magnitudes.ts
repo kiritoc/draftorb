@@ -4,237 +4,263 @@
  * not certain from the phrasing is left out.
  */
 
-import type { EffectMagnitudes, Scaled } from '@draftorb/shared';
+import type { EffectMagnitudes } from '@draftorb/shared';
 
-import { NUM, healsSelf, protectsAlly, sentencesOf, shieldsSelf } from './effect-patterns';
-import { dealsDamage } from './effect-traits';
+import { claimSpans, spansOf, type Found, type Ledger, type Span } from './effect-ledger';
+import { readDamage } from './effect-damage';
+import { Reader, forSelf, fraction } from './effect-values';
+import {
+  NUM,
+  healsSelf,
+  protectsAlly,
+  sentenceOffsets,
+  sentencesOf,
+  shieldsSelf,
+} from './effect-patterns';
 import { readStats } from './effect-stats';
 import type { Rendered } from './wiki-markup';
-
-type Damage = NonNullable<EffectMagnitudes['damage']>;
-
-const NONE = (value: number): Scaled => ({ min: value, max: value, by: 'none' });
-const fraction = (percent: string | undefined): number | undefined =>
-  percent === undefined ? undefined : Math.round((Number(percent) / 100) * 1e6) / 1e6;
-
-class Reader {
-  constructor(private readonly tables: Rendered['tables']) {}
-
-  /** A number or a level table; undefined for a table keyed by something else. */
-  scaled(token: string | undefined): Scaled | undefined {
-    if (token === undefined) return undefined;
-    const table = /^⟦(\d+)⟧$/.exec(token);
-    if (table === null) return NONE(Number(token));
-    return this.tables[Number(table[1])];
-  }
-}
-
-/** A table keyed by "the target's level" is my level when I am the target. */
-function forSelf(value: Scaled): Scaled {
-  return value.by === 'targetLevel' ? { ...value, by: 'level' } : value;
-}
 
 // Only the flat part of an amount is kept: "absorbs 100 to 200 (+ 8% bonus
 // health)" reads 100 to 200, the bonus-health ratio is dropped.
 const SHIELD_AMOUNT = new RegExp(
   String.raw`\bshield\b(?: that absorbs| for)(?: up to)? ${NUM}(?!\d|\.\d|%)(?! seconds?\b)`,
+  'd',
 );
 const HEAL_AMOUNT = new RegExp(
   String.raw`\bheal(?:s|ed|ing)?\b[^.]{0,40}?\bfor ${NUM}(?!\d|\.\d|%)(?! (?:every|per|seconds?)\b)`,
+  'd',
 );
 
-function readProtection(sentences: readonly string[], reader: Reader, out: EffectMagnitudes): void {
-  for (const sentence of sentences) {
+function readProtection(
+  sentences: readonly string[],
+  offsets: readonly number[],
+  reader: Reader,
+  out: EffectMagnitudes,
+  ledger: Ledger | undefined,
+): void {
+  sentences.forEach((sentence, k) => {
+    const base = offsets[k] ?? 0;
     const ally = protectsAlly(sentence);
-    const shield = reader.scaled(SHIELD_AMOUNT.exec(sentence)?.[1]);
-    if (shield !== undefined) {
-      if (shieldsSelf(sentence)) out.selfShield ??= forSelf(shield);
-      if (ally) out.allyShield ??= shield;
+    const shieldMatch = SHIELD_AMOUNT.exec(sentence);
+    const shield = reader.scaled(shieldMatch?.[1]);
+    if (shield !== undefined && shieldMatch !== null) {
+      const stored: string[] = [];
+      if (shieldsSelf(sentence) && out.selfShield === undefined) {
+        out.selfShield = forSelf(shield);
+        stored.push('selfShield');
+      }
+      if (ally && out.allyShield === undefined) {
+        out.allyShield = shield;
+        stored.push('allyShield');
+      }
+      if (stored.length > 0) ledger?.claimGroup(base, shieldMatch, 1, stored.join('+'));
     }
-    const heal = reader.scaled(HEAL_AMOUNT.exec(sentence)?.[1]);
-    if (heal !== undefined) {
-      if (healsSelf(sentence)) out.selfHeal ??= forSelf(heal);
-      if (ally) out.allyHeal ??= heal;
+    const healMatch = HEAL_AMOUNT.exec(sentence);
+    const heal = reader.scaled(healMatch?.[1]);
+    if (heal !== undefined && healMatch !== null) {
+      const stored: string[] = [];
+      if (healsSelf(sentence) && out.selfHeal === undefined) {
+        out.selfHeal = forSelf(heal);
+        stored.push('selfHeal');
+      }
+      if (ally && out.allyHeal === undefined) {
+        out.allyHeal = heal;
+        stored.push('allyHeal');
+      }
+      if (stored.length > 0) ledger?.claimGroup(base, healMatch, 1, stored.join('+'));
     }
-  }
+  });
 }
 
-function readDamageTaken(sentence: string): EffectMagnitudes['damageTaken'] {
+type DamageTaken = NonNullable<EffectMagnitudes['damageTaken']>;
+
+function readDamageTaken(sentence: string): Found<DamageTaken> | undefined {
   const team = /\bfrom all sources\b/.test(sentence)
     ? true
     : /\bfrom you\b/.test(sentence)
       ? false
       : undefined;
   const taken =
-    /\b(?:receive|take)s? (\d+(?:\.\d+)?)% increased (?:(magic|physical) )?damage\b/.exec(sentence);
+    /\b(?:receive|take)s? (\d+(?:\.\d+)?)% increased (?:(magic|physical) )?damage\b/d.exec(
+      sentence,
+    );
   if (taken !== null && team !== undefined) {
     const school = taken[2] === 'magic' || taken[2] === 'physical' ? taken[2] : 'all';
-    return { value: fraction(taken[1]) ?? 0, school, team };
+    return { value: { value: fraction(taken[1]) ?? 0, school, team }, spans: spansOf(taken, 1) };
   }
-  const theyTake = /\bincreas\w* the damage they take(?: from [a-z ]+?)? by (\d+(?:\.\d+)?)%/.exec(
+  const theyTake = /\bincreas\w* the damage they take(?: from [a-z ]+?)? by (\d+(?:\.\d+)?)%/d.exec(
     sentence,
   );
   if (theyTake !== null && team !== undefined) {
-    return { value: fraction(theyTake[1]) ?? 0, school: 'all', team };
+    return {
+      value: { value: fraction(theyTake[1]) ?? 0, school: 'all', team },
+      spans: spansOf(theyTake, 1),
+    };
   }
-  const yours = /\bincreas\w* your damage dealt to them by (\d+(?:\.\d+)?)%/.exec(sentence);
-  if (yours !== null) return { value: fraction(yours[1]) ?? 0, school: 'all', team: false };
+  const yours = /\bincreas\w* your damage dealt to them by (\d+(?:\.\d+)?)%/d.exec(sentence);
+  if (yours !== null) {
+    return {
+      value: { value: fraction(yours[1]) ?? 0, school: 'all', team: false },
+      spans: spansOf(yours, 1),
+    };
+  }
   // "deal 2% increased damage, stacking up to 4 times for a total of 8%"
-  const dealt = /(?:^|[,;] |\byou )deal (\d+(?:\.\d+)?)% increased damage\b/.exec(sentence);
+  const dealt = /(?:^|[,;] |\byou )deal (\d+(?:\.\d+)?)% increased damage\b/d.exec(sentence);
   if (dealt !== null) {
-    const total = /\bfor a total of (\d+(?:\.\d+)?)%/.exec(sentence);
-    return { value: fraction(total?.[1] ?? dealt[1]) ?? 0, school: 'all', team: false };
+    const total = /\bfor a total of (\d+(?:\.\d+)?)%/d.exec(sentence);
+    // The per-stack value, the stack count and the total form one reading.
+    const [first, last] = [...spansOf(dealt, 1), ...(total === null ? [] : spansOf(total, 1))];
+    const spans: Span[] =
+      first === undefined ? [] : [[first[0], Math.max(first[1], last?.[1] ?? first[1])]];
+    return {
+      value: { value: fraction(total?.[1] ?? dealt[1]) ?? 0, school: 'all', team: false },
+      spans,
+    };
   }
   return undefined;
 }
 
-function readShred(sentence: string, stat: string): number | undefined {
+function readShred(sentence: string, stat: string): Found<number> | undefined {
+  const found = (match: RegExpExecArray | null): Found<number> | undefined => {
+    const value = fraction(match?.[1]);
+    return value === undefined || match === null ? undefined : { value, spans: spansOf(match, 1) };
+  };
   if (new RegExp(String.raw`\b${stat} reduction\b`).test(sentence)) {
     const capped = new RegExp(
       String.raw`\b${stat} reduction\b[^.]{0,20}?\bup to (\d+(?:\.\d+)?)%`,
+      'd',
     ).exec(sentence);
-    const each = new RegExp(String.raw`(\d+(?:\.\d+)?)% ${stat} reduction\b`).exec(sentence);
-    return fraction(capped?.[1] ?? each?.[1]);
+    const each = new RegExp(String.raw`(\d+(?:\.\d+)?)% ${stat} reduction\b`, 'd').exec(sentence);
+    return found(capped ?? each);
   }
-  return fraction(
-    new RegExp(String.raw`\breduc\w* (?:their|the target's|its) ${stat} by (\d+(?:\.\d+)?)%`).exec(
-      sentence,
-    )?.[1],
+  return found(
+    new RegExp(
+      String.raw`\breduc\w* (?:their|the target's|its) ${stat} by (\d+(?:\.\d+)?)%`,
+      'd',
+    ).exec(sentence),
   );
 }
 
-const RATIO_TERM = /\(\+\s*(\d+(?:\.\d+)?)%\s*(ap|ad|maximum health|bonus health)\)/g;
-
-/** Ratios of "(+ X% AP)" groups; others (bonus AD, armor, per lethality) are dropped. */
-function ratios(text: string, damage: Damage): Damage {
-  const out = { ...damage };
-  for (const term of text.matchAll(RATIO_TERM)) {
-    const value = fraction(term[1]) ?? 0;
-    if (term[2] === 'ap') out.apRatio += value;
-    else if (term[2] === 'ad') out.adRatio += value;
-    else out.healthRatio += value;
-  }
-  return out;
-}
-
-const RATIOS = String.raw`((?:\s*\(\+[^()]*\))*)`;
-const PRIMARY = String.raw`${NUM}(%\s(?:of (?:the )?target's maximum health|(?:of your )?(?:maximum|bonus) health|ad|ap))?`;
-const DAMAGE_AFTER = new RegExp(
-  String.raw`(?:^|[^\w.⟧%])${PRIMARY}${RATIOS}\s+(?:bonus |total )?(?:physical|magic|true) damage\b`,
-);
-const DAMAGE_BEFORE = new RegExp(
-  String.raw`(?:physical|magic|true) damage\b[^.]{0,40}?\bequal to (\d+(?:\.\d+)?)% of (the target's|target's|your) (maximum|bonus) health|\btake (\d+(?:\.\d+)?)% of (?:the )?target's maximum health as (?:true|magic|physical) damage\b`,
-);
-
-function readDamage(sentences: readonly string[], reader: Reader): Damage | undefined {
-  const zero: Damage = {
-    flat: NONE(0),
-    apRatio: 0,
-    adRatio: 0,
-    targetMaxHealthRatio: 0,
-    healthRatio: 0,
+/** `text` without the matches of `re`, and the original offset of each kept character. */
+function strip(text: string, re: RegExp): { readonly text: string; readonly origin: number[] } {
+  let out = '';
+  const origin: number[] = [];
+  let from = 0;
+  const keep = (end: number): void => {
+    for (let i = from; i < end; i += 1) origin.push(i);
+    out += text.slice(from, end);
   };
-  for (const sentence of sentences) {
-    if (!dealsDamage(sentence)) continue;
-    const after = DAMAGE_AFTER.exec(sentence);
-    const before = DAMAGE_BEFORE.exec(sentence);
-    if (before !== null && (after === null || before.index < after.index)) {
-      if (before[4] !== undefined)
-        return { ...zero, targetMaxHealthRatio: fraction(before[4]) ?? 0 };
-      const value = fraction(before[1]) ?? 0;
-      if (before[2] === 'your') return { ...zero, healthRatio: value };
-      return before[3] === 'maximum' ? { ...zero, targetMaxHealthRatio: value } : undefined;
-    }
-    if (after === null) continue;
-    const [, token, suffix, extra = ''] = after;
-    if (suffix !== undefined) {
-      const value = token !== undefined && /^\d/.test(token) ? fraction(token) : undefined;
-      if (value === undefined) return undefined;
-      const base = suffix.endsWith('ad')
-        ? { ...zero, adRatio: value }
-        : suffix.endsWith('ap')
-          ? { ...zero, apRatio: value }
-          : suffix.includes("target's")
-            ? { ...zero, targetMaxHealthRatio: value }
-            : { ...zero, healthRatio: value };
-      return ratios(extra, base);
-    }
-    const flat = reader.scaled(token);
-    // The first damage of the effect is unreadable (e.g. a stack table): stop
-    // rather than read a later, secondary number.
-    if (flat === undefined) return undefined;
-    // "..., for a total of 60 (+ 6% AP)": the whole burn, not one tick.
-    const rest = sentence.slice(after.index + after[0].length);
-    const total = new RegExp(String.raw`\bfor a total of ${NUM}${RATIOS}`).exec(rest);
-    const totalFlat = reader.scaled(total?.[1]);
-    if (total !== null && totalFlat !== undefined)
-      return ratios(total[2] ?? '', { ...zero, flat: totalFlat });
-    return ratios(extra, { ...zero, flat });
+  for (const match of text.matchAll(re)) {
+    keep(match.index);
+    from = match.index + match[0].length;
   }
-  return undefined;
+  keep(text.length);
+  return { text: out, origin };
 }
 
-/** Every magnitude the text states plainly. */
-export function readMagnitudes(rendered: Rendered): EffectMagnitudes {
+/**
+ * Every magnitude the text states plainly. With a ledger (built on the
+ * joined lower-cased sentences), each stored value claims its numbers.
+ */
+export function readMagnitudes(rendered: Rendered, ledger?: Ledger): EffectMagnitudes {
   const reader = new Reader(rendered.tables);
   const sentences = sentencesOf(rendered.text);
+  const offsets = sentenceOffsets(sentences);
   const text = sentences.join(' ');
   const out: EffectMagnitudes = {};
-  readProtection(sentences, reader, out);
-  for (const sentence of sentences) {
-    out.damageTaken ??= readDamageTaken(sentence);
-    out.armorShred ??= readShred(sentence, 'armor');
-    out.magicShred ??= readShred(sentence, 'magic resistance');
+  readProtection(sentences, offsets, reader, out, ledger);
+  sentences.forEach((sentence, k) => {
+    const base = offsets[k] ?? 0;
+    const taken = readDamageTaken(sentence);
+    if (out.damageTaken === undefined && taken !== undefined) {
+      out.damageTaken = taken.value;
+      claimSpans(ledger, base, taken.spans, 'damageTaken');
+    }
+    const armor = readShred(sentence, 'armor');
+    if (out.armorShred === undefined && armor !== undefined) {
+      out.armorShred = armor.value;
+      claimSpans(ledger, base, armor.spans, 'armorShred');
+    }
+    const magic = readShred(sentence, 'magic resistance');
+    if (out.magicShred === undefined && magic !== undefined) {
+      out.magicShred = magic.value;
+      claimSpans(ledger, base, magic.spans, 'magicShred');
+    }
     const flatShred =
-      /\breduc\w* (?:their|the target's|its) magic resistance by (\d+(?:\.\d+)?)(?!\d|\.\d|%)/.exec(
+      /\breduc\w* (?:their|the target's|its) magic resistance by (\d+(?:\.\d+)?)(?!\d|\.\d|%)/d.exec(
         sentence,
       );
-    if (flatShred?.[1] !== undefined) out.magicShredFlat ??= Number(flatShred[1]);
+    if (flatShred?.[1] !== undefined && out.magicShredFlat === undefined) {
+      out.magicShredFlat = Number(flatShred[1]);
+      ledger?.claimGroup(base, flatShred, 1, 'magicShredFlat');
+    }
     const slow =
-      /\bslow(?:s|ing)? (?:them|the target|it|(?:all |nearby )?enem(?:y|ies)(?: champions?)?(?: hit)?) by (\d+(?:\.\d+)?)%/.exec(
+      /\bslow(?:s|ing)? (?:them|the target|it|(?:all |nearby )?enem(?:y|ies)(?: champions?)?(?: hit)?) by (\d+(?:\.\d+)?)%/d.exec(
         sentence,
-      ) ?? /\b(?:are|is) slowed by (\d+(?:\.\d+)?)%/.exec(sentence);
-    out.slow ??= fraction(slow?.[1]);
-  }
+      ) ?? /\b(?:are|is) slowed by (\d+(?:\.\d+)?)%/d.exec(sentence);
+    const slowValue = fraction(slow?.[1]);
+    if (out.slow === undefined && slowValue !== undefined && slow !== null) {
+      out.slow = slowValue;
+      ledger?.claimGroup(base, slow, 1, 'slow');
+    }
+  });
   // Damage stored and taken later is delayed, not removed.
   if (!/\bstores?\b|\bstored\b/.test(text)) {
     const reduction =
-      /\breduces? (?:all )?(?:incoming )?damage (?:taken |received )?by (\d+(?:\.\d+)?)%/.exec(
+      /\breduces? (?:all )?(?:incoming )?damage (?:taken |received )?by (\d+(?:\.\d+)?)%/d.exec(
         text,
-      ) ?? /\btake (\d+(?:\.\d+)?)% (?:less|reduced) damage\b/.exec(text);
+      ) ?? /\btake (\d+(?:\.\d+)?)% (?:less|reduced) damage\b/d.exec(text);
     const value = fraction(reduction?.[1]);
-    if (value !== undefined) out.damageReduction = value;
+    if (value !== undefined && reduction !== null) {
+      out.damageReduction = value;
+      ledger?.claimGroup(0, reduction, 1, 'damageReduction');
+    }
   }
   const antiHeal =
-    /\bgrievous wounds\b[^.]{0,30}?\b(\d+(?:\.\d+)?)%|(\d+(?:\.\d+)?)% grievous wounds\b/.exec(
+    /\bgrievous wounds\b[^.]{0,30}?\b(\d+(?:\.\d+)?)%|(\d+(?:\.\d+)?)% grievous wounds\b/d.exec(
       text,
     );
   const antiHealValue = fraction(antiHeal?.[1] ?? antiHeal?.[2]);
-  if (antiHealValue !== undefined) out.antiHeal = antiHealValue;
-  const damage = readDamage(sentences, reader);
-  if (damage !== undefined) out.damage = damage;
+  if (antiHealValue !== undefined && antiHeal !== null) {
+    out.antiHeal = antiHealValue;
+    ledger?.claimGroup(0, antiHeal, antiHeal[1] !== undefined ? 1 : 2, 'antiHeal');
+  }
+  const damage = readDamage(sentences, offsets, reader);
+  if (damage !== undefined) {
+    out.damage = damage.value;
+    claimSpans(ledger, damage.base, damage.spans, 'damage');
+  }
   const fromItems =
-    /\bbonus health equal to (\d+(?:\.\d+)?)% (?:of )?(?:your )?bonus health from items\b/.exec(
+    /\bbonus health equal to (\d+(?:\.\d+)?)% (?:of )?(?:your )?bonus health from items\b/d.exec(
       text,
     );
   const fromItemsValue = fraction(fromItems?.[1]);
-  if (fromItemsValue !== undefined) out.bonusHealthFromItems = fromItemsValue;
+  if (fromItemsValue !== undefined && fromItems !== null) {
+    out.bonusHealthFromItems = fromItemsValue;
+    ledger?.claimGroup(0, fromItems, 1, 'bonusHealthFromItems');
+  }
   const regen =
-    /\bregenerat\w* (\d+(?:\.\d+)?)% (?:of )?(?:your )?maximum health (?:every (\d+(?:\.\d+)?) seconds?|(?:per|every) second)\b/.exec(
+    /\bregenerat\w* (\d+(?:\.\d+)?)% (?:of )?(?:your )?maximum health (?:every (\d+(?:\.\d+)?) seconds?|(?:per|every) second)\b/d.exec(
       text,
     );
   if (regen?.[1] !== undefined) {
     const perSecond = Number(regen[1]) / 100 / Number(regen[2] ?? 1);
     out.regenMaxHealthPerSecond = Math.round(perSecond * 1e6) / 1e6;
+    claimSpans(ledger, 0, spansOf(regen, 1, 2), 'regenMaxHealthPerSecond');
   }
-  const stats = readStats(rendered.text);
+  const stats = readStats(rendered.text, ledger);
   if (stats !== undefined) out.stats = stats;
   if (stats?.moveSpeedPct === undefined) {
-    const speed = /(\d+(?:\.\d+)?)% (?:bonus )?(?:total )?movement speed\b/.exec(
-      text.replace(/\b(?:of your|equal to) [^.]*?movement speed\b/g, ''),
-    );
+    const kept = strip(text, /\b(?:of your|equal to) [^.]*?movement speed\b/g);
+    const speed = /(\d+(?:\.\d+)?)% (?:bonus )?(?:total )?movement speed\b/d.exec(kept.text);
     const value = fraction(speed?.[1]);
-    if (value !== undefined) out.moveSpeed = value;
+    if (value !== undefined && speed !== null) {
+      out.moveSpeed = value;
+      const [start, end] = speed.indices?.[1] ?? [0, 0];
+      const from = kept.origin[start];
+      const to = kept.origin[end - 1];
+      if (from !== undefined && to !== undefined) ledger?.claim(from, to + 1, 'moveSpeed');
+    }
   }
   // `??=` leaves keys holding undefined; only read values remain.
   return Object.fromEntries(

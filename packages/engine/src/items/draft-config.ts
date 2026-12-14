@@ -1,81 +1,282 @@
 /**
- * Priors of the draft item model (D-177). None is calibrated yet: compare the
- * model with observed builds (`pnpm etl item-model-report`) before tuning.
+ * Parameters of the draft item model (D-177). Three kinds of numbers live
+ * here, and each comment says which:
+ *
+ * - measured: read from stored games (income, level curves), with the query;
+ * - calibrated: fitted by `pnpm etl item-model-calibrate` on one patch of
+ *   recorded shop decisions and checked on the next (D-177 amendment);
+ * - priors: a direction we can explain and a size we chose, not fitted.
+ *
+ * Game constants (Grievous Wounds strength) cite their source.
  */
 
-import type { ChampionClass, ItemTrait, Role } from '@draftorb/shared';
+import type { ChampionClass, Role } from '@draftorb/shared';
 
-export interface ClassWeights {
-  readonly offense: number;
-  readonly defense: number;
-  readonly utility: number;
-  /** Share of the damage dealt by basic attacks (the rest by abilities). */
-  readonly autoShare: number;
-}
+/** What an item can do for this game, each in its own unit (see `draft-value.ts`). */
+export const VALUE_TERMS = [
+  'durability',
+  'damage',
+  'allyProtect',
+  'teamAmp',
+  'counter',
+  'utility',
+] as const;
+export type ValueTerm = (typeof VALUE_TERMS)[number];
+export type TermWeights = Readonly<Record<ValueTerm, number>>;
+
+/** `[minute, value]` anchors, linearly interpolated, extended by the last slope. */
+export type Curve = readonly (readonly [number, number])[];
 
 export interface DraftItemConfig {
-  readonly classWeights: Readonly<Record<ChampionClass, ClassWeights>>;
-  /** Flat bonus, in the same unit as a relative gain. */
-  readonly traitBonus: Readonly<Record<ItemTrait, number>>;
+  /** Calibrated: weight of each term per role (the role's job). */
+  readonly termWeights: Readonly<Record<Role, TermWeights>>;
+  /**
+   * Prior: multiplier per champion class (what the champion does with an
+   * item), applied on top of the role weights. A tank support protects with
+   * its own body, an enchanter support with its spells.
+   */
+  readonly classScale: Readonly<Record<ChampionClass, TermWeights>>;
+  /** Calibrated: weight of the standardised item value next to the log prior. */
+  readonly analyticWeight: Readonly<Record<Role, number>>;
+  /**
+   * Calibrated: weight of the part of the value this game adds over an
+   * average enemy team and no lead (matchup, leads, team needs).
+   */
+  readonly contextWeight: Readonly<Record<Role, number>>;
+  /** Calibrated: weight of each observed context lift (enemy damage, team lead, my lead). */
+  readonly liftWeight: { readonly profile: number; readonly team: number; readonly me: number };
+  /** Prior: pseudo-count pulling a context's counts toward the slot's overall counts. */
+  readonly liftStrength: number;
+  /** Calibrated: score lost per minute until the item is finished (affordability). */
+  readonly affordWeight: Readonly<Record<Role, number>>;
+  /** Calibrated: pseudo-counts pulling each prior level toward the next broader one. */
+  readonly priorStrength: {
+    readonly role: number;
+    readonly klass: number;
+    readonly champion: number;
+  };
+  /** Calibrated: sharpness of the item-value distribution under the role level. */
+  readonly analyticTemperature: number;
+  /** Prior: share of the threat weight on lane opponents and the enemy jungler, per slot 1..5. */
+  readonly laneFocus: readonly number[];
+  /** Prior: seconds over which an item's value is averaged, per slot 1..5. */
+  readonly horizonSeconds: readonly number[];
+  /** Prior: horizon change per unit of scaling (my team later = longer; any enemy timing = shorter). */
+  readonly timingHorizonScale: number;
+  /** Measured: total gold earned by minute, per role (16.24 timelines). */
+  readonly goldCurve: Readonly<Record<Role, Curve>>;
+  /** Measured: average level by minute, per role (16.24 timelines). */
+  readonly levelCurve: Readonly<Record<Role, Curve>>;
+  /** Game values used to adjust earned gold for kills, assists and minions. */
+  readonly goldPer: { readonly kill: number; readonly assist: number; readonly minion: number };
+  /** Measured: average kills, assists and minions per minute per role, the curve's own share. */
+  readonly expectedPerMinute: Readonly<
+    Record<Role, { readonly kills: number; readonly assists: number; readonly cs: number }>
+  >;
+  /** Lead from kills and visible item gold (D-177): scales and effects, all priors. */
+  readonly lead: {
+    /** Item-gold difference (per player) that reads as a full lead. */
+    readonly goldScale: number;
+    /** Kill+assist minus death difference that reads as a full lead. */
+    readonly kdaScale: number;
+    /** My lead: damage weight x (1 + gain x lead) when ahead. */
+    readonly myOffenseGain: number;
+    /** My lead: durability weight x (1 + gain x |lead|) when behind. */
+    readonly myDefenseGain: number;
+    /** Team behind: durability and ally protection x (1 + gain x |lead|). */
+    readonly teamDefenseGain: number;
+    /** Team ahead: team amplifiers and damage x (1 + gain x lead). */
+    readonly teamPushGain: number;
+    /** |lead| from which the UI says "ahead" or "behind". */
+    readonly labelThreshold: number;
+    /** Value of a forced scenario ("if you are ahead"). */
+    readonly scenario: number;
+  };
+  /** Prior: what my team lacks weighs more (missing frontline -> durability). */
+  readonly teamNeedGain: number;
   /** Threat multiplier of a champion the player highlighted. */
   readonly focusWeight: number;
-  /** Ability power a caster is assumed to have before any item. */
-  readonly baseAbilityPower: number;
-  /** Team item gold difference that means ahead or behind. */
-  readonly goldDiffThreshold: number;
-  readonly killDiffThreshold: number;
-  readonly aheadOffenseMult: number;
-  readonly behindDefenseMult: number;
-  readonly topItems: number;
-  readonly goldPerMinute: Readonly<Record<Role, number>>;
   /** How much of its team's damage each role usually deals (relative). */
   readonly roleDamage: Readonly<Record<Role, number>>;
-  /** Extra weight of my lane opponents and the enemy jungler. */
-  readonly laneWeight: {
-    readonly firstItem: { readonly opponent: number; readonly jungler: number };
-    readonly later: { readonly opponent: number; readonly jungler: number };
-  };
-  /** Window over which an item's value is averaged. */
-  readonly windowSeconds: number;
-  readonly teamEffectWeight: number;
-  /** Share of fights an aura or reduction is actually applied. */
-  readonly effectUptime: number;
+  /** Ability power a caster is assumed to have before any item. */
+  readonly baseAbilityPower: number;
+  /** Length of a fight, for heals, shields and procs per fight. */
+  readonly fightSeconds: number;
+  /** Share of a fight an effect with a condition is up (stacks, low health...). */
+  readonly conditionalUptime: number;
+  /** Game constant: Grievous Wounds reduces healing by 40 % (wiki, "Grievous Wounds"). */
+  readonly grievousWounds: number;
+  readonly topItems: number;
 }
 
-export const DEFAULT_DRAFT_ITEM_CONFIG: DraftItemConfig = Object.freeze({
-  classWeights: {
-    tank: { offense: 0.1, defense: 0.75, utility: 0.2, autoShare: 0.3 },
-    fighter: { offense: 0.5, defense: 0.45, utility: 0.1, autoShare: 0.6 },
-    assassin: { offense: 0.8, defense: 0.1, utility: 0.1, autoShare: 0.25 },
-    mage: { offense: 0.75, defense: 0.15, utility: 0.15, autoShare: 0 },
-    marksman: { offense: 0.85, defense: 0.1, utility: 0.05, autoShare: 1 },
-    enchanter: { offense: 0.15, defense: 0.25, utility: 0.6, autoShare: 0 },
-  },
-  traitBonus: {
-    antiHeal: 0.06,
-    antiShield: 0.04,
-    armorShred: 0.05,
-    magicShred: 0.05,
-    damageAmp: 0.04,
-    allySupport: 0.06,
-    damageReduction: 0.04,
-    spellShield: 0.03,
-    selfShield: 0.03,
-  },
-  focusWeight: 2,
-  baseAbilityPower: 100,
-  goldDiffThreshold: 2000,
-  killDiffThreshold: 3,
-  aheadOffenseMult: 1.25,
-  behindDefenseMult: 1.5,
-  topItems: 3,
-  goldPerMinute: { TOP: 400, JUNGLE: 390, MID: 420, ADC: 450, SUPPORT: 280 },
-  roleDamage: { TOP: 1, JUNGLE: 1, MID: 1.2, ADC: 1.3, SUPPORT: 0.5 },
-  laneWeight: {
-    firstItem: { opponent: 2, jungler: 1.5 },
-    later: { opponent: 1.25, jungler: 1.15 },
-  },
-  windowSeconds: 720,
-  teamEffectWeight: 1.5,
-  effectUptime: 0.7,
+const flat = (v: number): TermWeights => ({
+  durability: v,
+  damage: v,
+  allyProtect: v,
+  teamAmp: v,
+  counter: v,
+  utility: v,
 });
+
+const DEFAULTS: DraftItemConfig = {
+  // Calibrated (D-177, `pnpm etl item-model-calibrate`, fit on 16.23, checked on
+  // 16.24). MID and ADC are not calibrated (D-097: minimal roles): priors.
+  termWeights: {
+    TOP: {
+      durability: 1.76,
+      damage: 1.06,
+      allyProtect: 0.000521,
+      teamAmp: 0.00184,
+      counter: 3.17,
+      utility: 0.00295,
+    },
+    JUNGLE: {
+      durability: 1.44,
+      damage: 1.68,
+      allyProtect: 1.67,
+      teamAmp: 0.00338,
+      counter: 1.2,
+      utility: 0.00481,
+    },
+    MID: { durability: 0.7, damage: 1.2, allyProtect: 0.3, teamAmp: 0.6, counter: 1, utility: 1 },
+    ADC: { durability: 0.5, damage: 1.3, allyProtect: 0.2, teamAmp: 0.4, counter: 1, utility: 0.8 },
+    SUPPORT: {
+      durability: 0.668,
+      damage: 0.603,
+      allyProtect: 2.91,
+      teamAmp: 0.583,
+      counter: 0.946,
+      utility: 0.286,
+    },
+  },
+  classScale: {
+    tank: { ...flat(1), durability: 1.4, damage: 0.5 },
+    fighter: { ...flat(1), durability: 1.1 },
+    assassin: { ...flat(1), durability: 0.5, damage: 1.3 },
+    mage: { ...flat(1), durability: 0.6, damage: 1.2 },
+    marksman: { ...flat(1), durability: 0.5, damage: 1.3 },
+    enchanter: { ...flat(1), durability: 0.6, damage: 0.6, allyProtect: 1.4 },
+  },
+  analyticWeight: { TOP: 0.326, JUNGLE: 0.433, MID: 0.3, ADC: 0.3, SUPPORT: 0.0326 },
+  contextWeight: { TOP: 0.0532, JUNGLE: 0.0649, MID: 0.1, ADC: 0.1, SUPPORT: 1.01 },
+  liftWeight: { profile: 0.398, team: 0.326, me: 0.348 },
+  liftStrength: 150,
+  affordWeight: { TOP: 0.306, JUNGLE: 0.234, MID: 0.2, ADC: 0.2, SUPPORT: 0.0782 },
+  priorStrength: { role: 193, klass: 184, champion: 10.7 },
+  analyticTemperature: 0.414,
+  laneFocus: [0.65, 0.35, 0.15, 0, 0],
+  horizonSeconds: [480, 600, 720, 900, 900],
+  timingHorizonScale: 0.25,
+  goldCurve: {
+    SUPPORT: [
+      [0, 500],
+      [5, 1506],
+      [10, 2913],
+      [15, 4483],
+      [20, 6088],
+      [25, 7710],
+    ],
+    TOP: [
+      [0, 500],
+      [5, 1783],
+      [10, 3597],
+      [15, 5690],
+      [20, 8079],
+      [25, 10374],
+    ],
+    JUNGLE: [
+      [0, 500],
+      [5, 2050],
+      [10, 4104],
+      [15, 6461],
+      [20, 9074],
+      [25, 11635],
+    ],
+    MID: [
+      [0, 500],
+      [5, 1838],
+      [10, 3795],
+      [15, 5967],
+      [20, 8403],
+      [25, 10804],
+    ],
+    ADC: [
+      [0, 500],
+      [5, 1925],
+      [10, 3908],
+      [15, 6580],
+      [20, 9369],
+      [25, 12101],
+    ],
+  },
+  levelCurve: {
+    SUPPORT: [
+      [0, 1],
+      [5, 3.7],
+      [10, 5.8],
+      [15, 7.7],
+      [20, 9.7],
+      [25, 11.6],
+    ],
+    TOP: [
+      [0, 1],
+      [5, 5],
+      [10, 8.2],
+      [15, 11.3],
+      [20, 13.6],
+      [25, 15.7],
+    ],
+    JUNGLE: [
+      [0, 1],
+      [5, 4.6],
+      [10, 7.5],
+      [15, 10.1],
+      [20, 12.5],
+      [25, 14.6],
+    ],
+    MID: [
+      [0, 1],
+      [5, 5.1],
+      [10, 8.3],
+      [15, 10.6],
+      [20, 12.7],
+      [25, 14.6],
+    ],
+    ADC: [
+      [0, 1],
+      [5, 4.1],
+      [10, 6.9],
+      [15, 9.2],
+      [20, 11.5],
+      [25, 13.5],
+    ],
+  },
+  goldPer: { kill: 300, assist: 150, minion: 21 },
+  expectedPerMinute: {
+    SUPPORT: { kills: 0.05, assists: 0.25, cs: 1.1 },
+    TOP: { kills: 0.12, assists: 0.1, cs: 7.4 },
+    JUNGLE: { kills: 0.12, assists: 0.15, cs: 7.2 },
+    MID: { kills: 0.13, assists: 0.12, cs: 7.8 },
+    ADC: { kills: 0.15, assists: 0.12, cs: 8 },
+  },
+  lead: {
+    goldScale: 1000,
+    kdaScale: 4,
+    myOffenseGain: 0.4,
+    myDefenseGain: 0.4,
+    teamDefenseGain: 0.3,
+    teamPushGain: 0.3,
+    labelThreshold: 0.33,
+    scenario: 0.6,
+  },
+  teamNeedGain: 0.3,
+  focusWeight: 2,
+  roleDamage: { TOP: 1, JUNGLE: 1, MID: 1.2, ADC: 1.3, SUPPORT: 0.5 },
+  baseAbilityPower: 100,
+  fightSeconds: 6,
+  conditionalUptime: 0.4,
+  grievousWounds: 0.4,
+  topItems: 3,
+};
+
+export const DEFAULT_DRAFT_ITEM_CONFIG: DraftItemConfig = Object.freeze(DEFAULTS);

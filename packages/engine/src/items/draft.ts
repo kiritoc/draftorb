@@ -1,47 +1,56 @@
 /**
- * @draftorb/engine — Item model for one exact draft (D-177).
+ * @draftorb/engine — Next-item ranking for one exact game (D-177).
  *
- * Scores every item of the ranked shop, bought by others or not, from its
- * stats and effect categories:
+ * Every item of the ranked shop is a candidate, bought by others or not.
+ * For each one:
  *
- *   score = (offense · damage gain + defense · effective-health gain
- *            + utility · utility gain + effect bonuses) / (cost / 3000)
+ * 1. its value in this game: six term gains (`draft-value.ts`) averaged
+ *    over the slot's horizon along its purchase path (`build-path.ts`, gold
+ *    in hand first, then the role's income), weighted per role and champion
+ *    class, the weights moved by my lead, my team's lead and what my team
+ *    lacks; then standardised over the candidates (z);
+ * 2. its prior: how often players of this champion, class and role bought
+ *    it as this finished item (`draft-prior.ts`), backed off to the value;
+ * 3. score = log prior + analyticWeight[role] x z.
  *
- * The value is then averaged over the purchase path (see `build-path.ts`),
- * so role income, components already owned and early spikes matter. Lane
- * opponents and the enemy jungler weigh more, mostly for the first item.
- *
- * Damage and effective health are computed on the champion's real base stats
- * and owned items, against the enemy damage mix and resistances, so items
- * combine (health with resistances, attack damage with critical strikes,
- * penetration with armoured enemies). The score is theoretical: it is never a
- * win rate. Pure and deterministic.
+ * The score is a ranking, never a win rate. Reasons name the parts that
+ * moved this item above the average candidate. Pure and deterministic.
  */
 
 import type {
-  ChampionClass,
   ChampionId,
-  ChampionProfile,
   ChampionProfiles,
   ChampionTagsMap,
   GameState,
   ItemId,
+  ItemPriorsExport,
   ItemShop,
   ItemShopEntry,
   ItemsMap,
-  ItemStatKey,
-  ItemTrait,
-  PlayerState,
   Role,
 } from '@draftorb/shared';
 
-import { computeThreatScores } from '../threat.js';
 import { planPurchase, type PurchaseStep } from './build-path.js';
 import type { ItemLaneContext } from './context.js';
-import { DEFAULT_ITEMS_CONFIG } from './config.js';
-import { DEFAULT_DRAFT_ITEM_CONFIG, type DraftItemConfig } from './draft-config.js';
+import {
+  DEFAULT_DRAFT_ITEM_CONFIG,
+  VALUE_TERMS,
+  type DraftItemConfig,
+  type TermWeights,
+  type ValueTerm,
+} from './draft-config.js';
+import { buildContext, leadLabel, type GameContext, type Lead } from './draft-context.js';
+import {
+  CONTEXT_KINDS,
+  priorContextKeys,
+  priorShares,
+  type ContextKind,
+  type PriorLevel,
+  type PriorShare,
+} from './draft-prior.js';
+import { termVector, valuer, type Terms } from './draft-value.js';
 
-export type Lead = 'ahead' | 'even' | 'behind';
+export type { Lead } from './draft-context.js';
 
 export interface DraftItemInput {
   readonly state: GameState;
@@ -51,7 +60,7 @@ export interface DraftItemInput {
   readonly championTags?: ChampionTagsMap;
   /** Champions the player wants taken into account more (fed or dangerous). */
   readonly focus?: readonly ChampionId[];
-  /** Forces a scenario instead of reading the lead from the game. */
+  /** Forces a scenario instead of reading the leads from the game. */
   readonly lead?: Lead;
   readonly config?: DraftItemConfig;
   readonly role?: Role;
@@ -61,428 +70,419 @@ export interface DraftItemInput {
   readonly stage?: 'starter' | 'finished';
   /** Ids never proposed (e.g. the support quest item outside SUPPORT). */
   readonly exclude?: readonly ItemId[];
+  /** `roles/<ROLE>/item-priors.json` for `role`; absent: the value alone ranks. */
+  readonly priors?: ItemPriorsExport;
+  /** Also rank for "if you are ahead / behind" (cheap: same values, other weights). */
+  readonly scenarios?: boolean;
 }
 
 export type DraftReason =
-  | { readonly kind: 'durability'; readonly gain: number }
-  | { readonly kind: 'damage'; readonly gain: number }
-  | { readonly kind: 'utility' }
-  | { readonly kind: 'team'; readonly gain: number }
-  | { readonly kind: 'lifeline'; readonly health: number }
-  | { readonly kind: 'trait'; readonly trait: ItemTrait };
+  | {
+      readonly kind: 'observed';
+      readonly share: number;
+      readonly n: number;
+      readonly level: Exclude<PriorLevel, 'model'>;
+      readonly slot: number;
+    }
+  | { readonly kind: 'term'; readonly term: ValueTerm; readonly gain: number }
+  /** Players buy it more often in this context (e.g. against an AP team). */
+  | { readonly kind: 'context'; readonly context: string }
+  /** Finished sooner than most candidates (owned components, gold in hand). */
+  | { readonly kind: 'soon'; readonly seconds: number };
 
 export interface DraftPick {
   readonly itemId: ItemId;
   readonly score: number;
+  /** Most important first; only parts that lifted this item above the average. */
   readonly reasons: readonly DraftReason[];
-  readonly unmodeled: boolean;
+  /** Effects with no parsed magnitude: given no value. */
+  readonly unvalued: readonly string[];
+  /** Effects whose condition this inventory does not meet: given no value. */
+  readonly inactive: readonly string[];
+  /** Seconds until finished, from the estimated gold in hand and income. */
+  readonly seconds: number;
+  readonly firstStep: PurchaseStep | null;
+  readonly prior: PriorShare | null;
+  /** Term gains of the finished inventory over the current one. */
+  readonly gains: Terms;
+}
+
+export interface DraftItemResult {
+  /** My lead over my lane opponents, and my team's lead (they can disagree). */
+  readonly myLead: Lead;
+  readonly teamLead: Lead;
+  /** Share of enemy damage that is physical, threat and lane weighted. */
+  readonly physicalShare: number;
+  readonly fedEnemies: readonly ChampionId[];
+  readonly fedAllies: readonly ChampionId[];
+  /** Next finished item (finished items owned + 1). */
+  readonly slot: number;
+  readonly goldInHand: number;
+  /** Candidates, best first (`config.topItems` of them). */
+  readonly picks: readonly DraftPick[];
+  /** Best boots, when none is owned. */
+  readonly boots: DraftPick | null;
+  /** Top picks if ahead / if behind; present when `scenarios` was asked. */
+  readonly scenarios?: { readonly ahead: readonly ItemId[]; readonly behind: readonly ItemId[] };
+}
+
+export type Kind = ItemShopEntry['kind'];
+
+/** Role x class weights, before the game moves them (purchase paths use these). */
+function baseWeights(ctx: GameContext, config: DraftItemConfig): TermWeights {
+  const role = config.termWeights[ctx.role ?? 'TOP'];
+  const klass = config.classScale[ctx.me.class];
+  const w = {} as Record<ValueTerm, number>;
+  for (const t of VALUE_TERMS) w[t] = role[t] * klass[t];
+  return w;
+}
+
+/** The game moves the weights: leads (mine and my team's) and what my team lacks. */
+export function gameWeights(
+  base: TermWeights,
+  myLead: number,
+  teamLead: number,
+  frontlineNeed: number,
+  config: DraftItemConfig,
+): TermWeights {
+  const l = config.lead;
+  const up = (v: number): number => Math.max(0, v);
+  return {
+    durability:
+      base.durability *
+      (1 + l.myDefenseGain * up(-myLead) + l.teamDefenseGain * up(-teamLead)) *
+      (1 + config.teamNeedGain * frontlineNeed),
+    damage: base.damage * (1 + l.myOffenseGain * up(myLead) + l.teamPushGain * up(teamLead)),
+    allyProtect: base.allyProtect * (1 + l.teamDefenseGain * up(-teamLead)),
+    teamAmp: base.teamAmp * (1 + l.teamPushGain * up(teamLead)),
+    counter: base.counter,
+    utility: base.utility,
+  };
+}
+
+export interface Planned {
+  readonly itemId: ItemId;
+  readonly entry: ItemShopEntry;
+  readonly mean: readonly number[];
+  /** The same path's terms against an average enemy team, no lead. */
+  readonly neutralMean: readonly number[];
+  readonly final: readonly number[];
   readonly seconds: number;
   readonly firstStep: PurchaseStep | null;
 }
 
-export interface DraftItemResult {
-  readonly lead: Lead;
-  /** Share of enemy damage that is physical, threat weighted. */
-  readonly physicalShare: number;
-  readonly fedEnemies: readonly ChampionId[];
-  readonly fedAllies: readonly ChampionId[];
-  /** Finished items, best first (boots apart). */
-  readonly picks: readonly DraftPick[];
-  /** Best boots, when none is owned. */
-  readonly boots: DraftPick | null;
+const dot = (w: TermWeights, v: readonly number[]): number =>
+  VALUE_TERMS.reduce((s, t, i) => s + w[t] * (v[i] ?? 0), 0);
+
+interface Scored {
+  readonly planned: Planned;
+  readonly score: number;
+  readonly prior: PriorShare | null;
+  readonly z: number;
+  readonly zc: number;
 }
 
-type Stats = Partial<Record<ItemStatKey, number>>;
-
-const ARCHETYPE_CLASS: Readonly<Record<string, ChampionClass>> = {
-  assassin: 'assassin',
-  catcher: 'tank',
-  diver: 'fighter',
-  enchanter: 'enchanter',
-  engage: 'tank',
-  mage: 'mage',
-  marksman: 'marksman',
-  poke: 'mage',
-  skirmisher: 'fighter',
-  tank: 'tank',
-  warden: 'tank',
-};
-
-const FALLBACK_PROFILE: ChampionProfile = {
-  class: 'fighter',
-  damage: 'MIXED',
-  hp: { base: 620, perLevel: 100 },
-  armor: { base: 30, perLevel: 4.5 },
-  mr: { base: 31, perLevel: 1.7 },
-  ad: { base: 60, perLevel: 3 },
-};
-
-function profileOf(input: DraftItemInput, championId: ChampionId): ChampionProfile {
-  const base = input.profiles[String(championId)] ?? FALLBACK_PROFILE;
-  const tag = input.championTags?.[String(championId)];
-  if (tag === undefined) return base;
+/**
+ * Standardised values over the candidates: `z` for the item's value in this
+ * game, `zc` for the part this game adds over an average enemy team and no
+ * lead (both on the scale of the game values, so their weights compare).
+ */
+export function standardise(
+  values: readonly number[],
+  neutralValues: readonly number[],
+): { z: number[]; zc: number[]; sd: number } {
+  const n = Math.max(values.length, 1);
+  const mean = values.reduce((s, v) => s + v, 0) / n;
+  const sd = Math.sqrt(values.reduce((s, v) => s + (v - mean) ** 2, 0) / n) || 1;
+  const deltas = values.map((v, i) => v - (neutralValues[i] ?? v));
+  const meanDelta = deltas.reduce((s, v) => s + v, 0) / n;
   return {
-    ...base,
-    class: ARCHETYPE_CLASS[tag.archetype] ?? base.class,
-    damage: tag.damageType === 'NONE' ? base.damage : tag.damageType,
+    z: values.map((v) => (v - mean) / sd),
+    zc: deltas.map((d) => (d - meanDelta) / sd),
+    sd,
   };
 }
 
-/** The game's level growth curve. */
-function atLevel(growth: { base: number; perLevel: number }, level: number): number {
-  const n = level - 1;
-  return growth.base + growth.perLevel * n * (0.7025 + 0.0175 * n);
-}
-
-function levelOf(player: PlayerState, time: number): number {
-  return player.level ?? Math.min(18, 1 + Math.floor(time / 110));
-}
-
-function statsOf(input: DraftItemInput, itemIds: readonly ItemId[]): Stats {
-  const total: Stats = {};
-  for (const id of itemIds) {
-    const stats = input.shop.items[String(id)]?.stats ?? {};
-    for (const [key, value] of Object.entries(stats) as [ItemStatKey, number][]) {
-      total[key] = (total[key] ?? 0) + value;
-    }
-  }
-  return total;
-}
-
-interface Battlefield {
-  readonly physicalShare: number;
-  readonly enemyArmor: number;
-  readonly enemyMr: number;
-}
-
-function effectiveHealth(
-  me: ChampionProfile,
-  level: number,
-  stats: Stats,
-  field: Battlefield,
-  extraHp = 0,
-): number {
-  const hp = atLevel(me.hp, level) + (stats.hp ?? 0) + extraHp;
-  const physical = hp * (1 + (atLevel(me.armor, level) + (stats.armor ?? 0)) / 100);
-  const magic = hp * (1 + (atLevel(me.mr, level) + (stats.mr ?? 0)) / 100);
-  const p = field.physicalShare;
-  return 1 / (p / physical + (1 - p) / magic);
-}
-
-function mitigation(resist: number, penPct: number, penFlat: number): number {
-  return 100 / (100 + Math.max(0, resist * (1 - Math.min(100, penPct) / 100) - penFlat));
-}
-
-function damageOutput(
-  me: ChampionProfile,
-  level: number,
-  stats: Stats,
-  field: Battlefield,
-  autoShare: number,
+/** Score parts of one candidate; the ranking score is their sum. */
+export function combineScore(
+  logPrior: number,
+  lift: Readonly<Record<ContextKind, number>> | null,
+  z: number,
+  zc: number,
+  minutes: number,
+  role: Role,
   config: DraftItemConfig,
 ): number {
-  const haste = 1 + (stats.abilityHaste ?? 0) / 100;
-  const physical = (): number => {
-    const ad = atLevel(me.ad, level) + (stats.ad ?? 0);
-    const crit = Math.min(100, stats.crit ?? 0) / 100;
-    const autos = ad * (1 + (stats.attackSpeed ?? 0) / 100) * (1 + crit * 0.75);
-    const output = autoShare * autos + (1 - autoShare) * ad * haste;
-    return output * mitigation(field.enemyArmor, stats.armorPenPct ?? 0, stats.lethality ?? 0);
-  };
-  const magic = (): number =>
-    (config.baseAbilityPower + (stats.ap ?? 0)) *
-    haste *
-    mitigation(field.enemyMr, stats.magicPenPct ?? 0, stats.magicPenFlat ?? 0);
-  if (me.damage === 'AD') return physical();
-  if (me.damage === 'AP') return magic();
-  return (physical() + magic()) / 2;
-}
-
-function utilityOf(stats: Stats, championClass: ChampionClass): number {
-  const healing = championClass === 'enchanter' ? 2 : 0.3;
+  const l = config.liftWeight;
+  const lifts = lift === null ? 0 : l.profile * lift.profile + l.team * lift.team + l.me * lift.me;
   return (
-    (stats.abilityHaste ?? 0) / 100 +
-    (stats.moveSpeedFlat ?? 0) / 400 +
-    (stats.moveSpeedPct ?? 0) / 100 +
-    ((stats.healShieldPower ?? 0) / 100) * healing +
-    (stats.tenacity ?? 0) / 200 +
-    (stats.mana ?? 0) / 8000
+    logPrior +
+    lifts +
+    config.analyticWeight[role] * z +
+    config.contextWeight[role] * zc -
+    config.affordWeight[role] * minutes
   );
 }
 
-/** Which effect categories matter in this game, given what is already owned. */
-function relevantTraits(
-  input: DraftItemInput,
-  me: ChampionProfile,
-  field: Battlefield,
-  alliesPhysicalShare: number,
-  fedAlly: boolean,
-): Partial<Record<ItemTrait, number>> {
-  const owned = new Set(
-    input.state.me.items.flatMap((id) => input.shop.items[String(id)]?.traits ?? []),
-  );
-  const enemyItems = input.state.enemies.flatMap((p) =>
-    p.items.map((id) => input.shop.items[String(id)]),
-  );
-  const enemyHeals = enemyItems.some(
-    (e) => (e?.stats.lifeSteal ?? 0) > 0 || (e?.stats.omnivamp ?? 0) > 0,
-  );
-  const enemyShields = enemyItems.some((e) => e?.traits.includes('selfShield') === true);
-  const protector = me.class === 'enchanter' || me.class === 'tank';
-  const deals = (type: 'AD' | 'AP') => me.damage === type || me.damage === 'MIXED';
-  const wanted: Partial<Record<ItemTrait, number>> = {
-    antiHeal: enemyHeals ? 1 : 0,
-    antiShield: enemyShields ? 1 : 0,
-    armorShred: deals('AD') || protector ? alliesPhysicalShare : 0,
-    magicShred: deals('AP') || protector ? 1 - alliesPhysicalShare : 0,
-    damageAmp: 1,
-    allySupport: protector ? (fedAlly ? 2 : 1) : 0,
-    damageReduction: 1,
-    spellShield: 1 - field.physicalShare,
-    selfShield: 1,
-  };
-  const config = input.config ?? DEFAULT_DRAFT_ITEM_CONFIG;
-  for (const key of Object.keys(wanted) as ItemTrait[]) {
-    wanted[key] = owned.has(key) ? 0 : (wanted[key] ?? 0) * config.traitBonus[key];
-  }
-  return wanted;
-}
-
-function teamGold(input: DraftItemInput, players: readonly PlayerState[]): number {
-  return players
-    .flatMap((p) => p.items)
-    .reduce((sum, id) => sum + (input.items[String(id)]?.goldTotal ?? 0), 0);
-}
-
-/** Ahead or behind from kills and from the value of everyone's visible items. */
-function readLead(input: DraftItemInput, config: DraftItemConfig): Lead {
-  const { state } = input;
-  const gold =
-    state.goldDiff ?? teamGold(input, [state.me, ...state.allies]) - teamGold(input, state.enemies);
-  const kills = state.kills ?? 0;
-  if (gold >= config.goldDiffThreshold || kills >= config.killDiffThreshold) return 'ahead';
-  if (gold <= -config.goldDiffThreshold || kills <= -config.killDiffThreshold) return 'behind';
-  return 'even';
-}
-
-/** Threat shares with highlighted champions boosted, and who is fed. */
-function threatsOf(
-  input: DraftItemInput,
-  team: readonly PlayerState[],
+function score(
+  planned: readonly Planned[],
+  weights: TermWeights,
+  neutralWeights: TermWeights,
+  priorFor: (modelShare: ReadonlyMap<ItemId, number>) => Map<ItemId, PriorShare> | null,
+  role: Role,
   config: DraftItemConfig,
-  weightOf: (championId: ChampionId) => number,
-): { shares: number[]; fed: ChampionId[] } {
-  if (team.length === 0) return { shares: [], fed: [] };
-  const focus = new Set(input.focus ?? []);
-  const base = computeThreatScores(team, input.state.time, input.items, input.championTags).shares;
-  const boosted = team.map(
-    (p, i) =>
-      (base[i] || 1 / team.length) *
-      weightOf(p.championId) *
-      (focus.has(p.championId) ? config.focusWeight : 1),
+): { scored: Scored[]; sd: number } {
+  const temperature = config.analyticTemperature;
+  const { z, zc, sd } = standardise(
+    planned.map((p) => dot(weights, p.mean)),
+    planned.map((p) => dot(neutralWeights, p.neutralMean)),
   );
-  const total = boosted.reduce((sum, v) => sum + v, 0);
-  const equal = 1 / team.length;
-  const fedShare = Math.max(
-    DEFAULT_ITEMS_CONFIG.fedMinShare,
-    equal * DEFAULT_ITEMS_CONFIG.fedEqualShareMult,
-  );
-  return {
-    shares: boosted.map((v) => v / total),
-    fed: team
-      .filter((p, i) => focus.has(p.championId) || (base[i] ?? 0) >= fedShare)
-      .map((p) => p.championId),
-  };
+  const top = Math.max(...z, 0);
+  const exp = z.map((v) => Math.exp(temperature * (v - top)));
+  const sum = exp.reduce((s, v) => s + v, 0) || 1;
+  const modelShare = new Map(planned.map((p, i) => [p.itemId, (exp[i] ?? 0) / sum]));
+  const priors = priorFor(modelShare);
+  const scored = planned.map((p, i) => {
+    const prior = priors?.get(p.itemId) ?? null;
+    const zi = z[i] ?? 0;
+    const zci = zc[i] ?? 0;
+    const logPrior = Math.log(Math.max(prior?.p ?? modelShare.get(p.itemId) ?? 0, 1e-9));
+    return {
+      planned: p,
+      prior,
+      z: zi,
+      zc: zci,
+      score: combineScore(logPrior, prior?.lift ?? null, zi, zci, p.seconds / 60, role, config),
+    };
+  });
+  scored.sort((a, b) => b.score - a.score || a.planned.itemId - b.planned.itemId);
+  return { scored, sd };
 }
 
-function physicalPart(profile: ChampionProfile): number {
-  return profile.damage === 'AD' ? 1 : profile.damage === 'AP' ? 0 : 0.5;
+/** Candidates of one kind with their path-averaged term values (shared with calibration). */
+export interface DraftPreparation {
+  readonly ctx: GameContext;
+  readonly config: DraftItemConfig;
+  readonly base: TermWeights;
+  readonly value: ReturnType<typeof valuer>;
+  readonly owned: readonly ItemId[];
+  readonly hasBoots: boolean;
+  readonly plan: (kind: Kind) => Planned[];
 }
 
-export function recommendDraftItems(input: DraftItemInput): DraftItemResult {
+export function prepareDraft(input: DraftItemInput): DraftPreparation {
   const config = input.config ?? DEFAULT_DRAFT_ITEM_CONFIG;
-  const { state, shop, role } = input;
-  const me = profileOf(input, state.me.championId);
-  const level = levelOf(state.me, state.time);
-  const weights = config.classWeights[me.class];
-  const lead = input.lead ?? readLead(input, config);
-
+  const { state, shop } = input;
+  const ctx = buildContext(input, config);
   const owned = state.me.items.map(Number);
-  const entryOf = (id: ItemId): ItemShopEntry | undefined => shop.items[String(id)];
-  const ownedEntries = owned.flatMap((id) => entryOf(id) ?? []);
-  const firstItem = !ownedEntries.some((e) => e.kind === 'legendary');
-
-  const roleOf = new Map(
-    [...(input.lane?.allies ?? []), ...(input.lane?.enemies ?? [])].map((p) => [
-      p.championId,
-      p.role,
-    ]),
-  );
-  if (role !== undefined) roleOf.set(state.me.championId, role);
-  const roleDamage = (id: ChampionId): number => {
-    const r = roleOf.get(id);
-    return r === undefined ? 1 : config.roleDamage[r];
-  };
-  const opponents: readonly Role[] =
-    role === undefined ? [] : role === 'ADC' || role === 'SUPPORT' ? ['ADC', 'SUPPORT'] : [role];
-  const phase = firstItem ? config.laneWeight.firstItem : config.laneWeight.later;
-  const laneWeight = (id: ChampionId): number => {
-    const r = roleOf.get(id);
-    if (r !== undefined && opponents.includes(r)) return phase.opponent;
-    return r === 'JUNGLE' && role !== 'JUNGLE' ? phase.jungler : 1;
-  };
-
-  const enemy = threatsOf(input, state.enemies, config, (id) => roleDamage(id) * laneWeight(id));
-  const allies = threatsOf(input, [state.me, ...state.allies], config, roleDamage);
-  const enemyStats = state.enemies.map((p) => ({
-    profile: profileOf(input, p.championId),
-    stats: statsOf(input, p.items),
-    level: levelOf(p, state.time),
-  }));
-  const weighted = (of: (e: (typeof enemyStats)[number]) => number, fallback: number): number =>
-    enemyStats.length === 0
-      ? fallback
-      : enemyStats.reduce((s, e, i) => s + of(e) * (enemy.shares[i] ?? 0), 0);
-  const field: Battlefield = {
-    physicalShare: weighted((e) => physicalPart(e.profile), 0.5),
-    enemyArmor: weighted((e) => atLevel(e.profile.armor, e.level) + (e.stats.armor ?? 0), 60),
-    enemyMr: weighted((e) => atLevel(e.profile.mr, e.level) + (e.stats.mr ?? 0), 40),
-  };
-  const teamPhysical = [state.me, ...state.allies].reduce(
-    (s, p, i) => s + physicalPart(profileOf(input, p.championId)) * (allies.shares[i] ?? 0),
-    0,
-  );
-  const fedAllies = allies.fed.filter((id) => id !== state.me.championId);
-  const traits = relevantTraits(input, me, field, teamPhysical, fedAllies.length > 0);
-
-  const support = role === 'SUPPORT';
-  const offenseWeight =
-    weights.offense * (lead === 'ahead' ? config.aheadOffenseMult : 1) * (support ? 0.6 : 1);
-  const defenseWeight = weights.defense * (lead === 'behind' ? config.behindDefenseMult : 1);
-  const utilityWeight = weights.utility * (support ? 1.5 : 1);
-
-  /** Team-wide effects someone else already brings are worth nothing twice. */
-  const allyEntries = state.allies.flatMap((p) => p.items.flatMap((id) => entryOf(id) ?? []));
-  const teamEffect = (entries: readonly ItemShopEntry[]): number => {
-    const best = (key: 'enemyMagicTaken' | 'enemyPhysicalTaken' | 'armorShred' | 'magicShred') =>
-      allyEntries.some((e) => e.effects?.[key] !== undefined)
-        ? 0
-        : Math.max(0, ...entries.map((e) => e.effects?.[key] ?? 0));
-    const shredGain = (resist: number, shred: number): number =>
-      mitigation(resist, shred * 100, 0) / mitigation(resist, 0, 0) - 1;
-    const magic = best('enemyMagicTaken') + shredGain(field.enemyMr, best('magicShred'));
-    const physical = best('enemyPhysicalTaken') + shredGain(field.enemyArmor, best('armorShred'));
-    return ((1 - teamPhysical) * magic + teamPhysical * physical) * config.effectUptime;
-  };
-  const lifelineHealth = (entries: readonly ItemShopEntry[], stats: Stats): number => {
-    const life = entries.find((e) => e.effects?.lifeline !== undefined)?.effects?.lifeline;
-    if (life === undefined) return 0;
-    const heal = life.healMin + ((life.healMax - life.healMin) * (level - 1)) / 17;
-    return (
-      (life.health + heal + life.armorRatio * (stats.armor ?? 0) + life.mrRatio * (stats.mr ?? 0)) *
-      config.effectUptime
+  const ownedEntries = owned.flatMap((id) => shop.items[String(id)] ?? []);
+  // Recipe tree of an item (its components, recursively).
+  const tree = (id: ItemId, depth = 0): ItemId[] =>
+    depth > 4
+      ? []
+      : (input.items[String(id)]?.from ?? []).flatMap((c) => [
+          Number(c),
+          ...tree(Number(c), depth + 1),
+        ]);
+  // A uniqueness group blocks a candidate unless the owned member is one of
+  // its own components (building an owned Tear into its upgrade is allowed).
+  const blocked = (id: ItemId, entry: ItemShopEntry): boolean => {
+    const parts = new Set(tree(id));
+    return owned.some(
+      (o) =>
+        !parts.has(o) &&
+        (shop.items[String(o)]?.groups ?? []).some((g) => entry.groups.includes(g)),
     );
   };
-
-  const current = statsOf(input, owned);
-  const health = effectiveHealth(me, level, current, field, lifelineHealth(ownedEntries, current));
-  const damage = damageOutput(me, level, current, field, weights.autoShare, config);
-  const ownedUtility = utilityOf(current, me.class);
-  const ownedTeam = teamEffect(ownedEntries);
-
-  /** An inventory compared with the current one. */
-  const assess = (inventory: readonly ItemId[]) => {
-    const entries = inventory.flatMap((id) => entryOf(id) ?? []);
-    const stats = statsOf(input, inventory);
-    const lifeline = lifelineHealth(entries, stats);
-    const durability = effectiveHealth(me, level, stats, field, lifeline) / health - 1;
-    const output = damageOutput(me, level, stats, field, weights.autoShare, config) / damage - 1;
-    const utility = utilityOf(stats, me.class) - ownedUtility;
-    const team = teamEffect(entries) - ownedTeam;
-    const effects = [...new Set(entries.flatMap((e) => e.traits))].flatMap((trait) => {
-      const bonus = traits[trait] ?? 0;
-      return bonus > 0 ? [{ trait, bonus }] : [];
-    });
-    const value =
-      offenseWeight * output +
-      defenseWeight * durability +
-      utilityWeight * utility +
-      config.teamEffectWeight * team +
-      effects.reduce((s, e) => s + e.bonus, 0);
-    return { value, durability, output, utility, team, effects, lifeline };
-  };
-
-  const income = (role === undefined ? 390 : config.goldPerMinute[role]) / 60;
-  const plan = (itemId: ItemId, entry: ItemShopEntry) => ({
-    itemId,
-    entry,
-    purchase: planPurchase({
-      target: itemId,
-      items: input.items,
-      fallbackCost: entry.cost,
-      owned,
-      value: (inventory) => assess(inventory).value,
-      goldPerSecond: income,
-      windowSeconds: config.windowSeconds,
-    }),
-  });
-
-  const groups = new Set(ownedEntries.flatMap((e) => e.groups));
   const hasBoots = ownedEntries.some((e) => e.kind === 'boots' && e.cost > 300);
-
-  const ranked = (kind: ItemShopEntry['kind']): DraftPick[] => {
-    const plans = Object.entries(shop.items)
+  const value = valuer(ctx, shop, owned, config);
+  const neutral = valuer(ctx, shop, owned, config, true);
+  const base = baseWeights(ctx, config);
+  // The path is chosen on the real game; the neutral terms ride along at zero weight.
+  const baseVector = [...VALUE_TERMS.map((t) => base[t]), ...VALUE_TERMS.map(() => 0)];
+  const size = VALUE_TERMS.length;
+  const exclude = new Set(input.exclude ?? []);
+  const plan = (kind: Kind): Planned[] =>
+    Object.entries(shop.items)
       .filter(
         ([id, entry]) =>
           entry.kind === kind &&
           !owned.includes(Number(id)) &&
-          !(input.exclude ?? []).includes(Number(id)) &&
-          !entry.groups.some((g) => groups.has(g)) &&
+          !exclude.has(Number(id)) &&
+          !blocked(Number(id), entry) &&
           (kind !== 'boots' || entry.cost > 300),
       )
-      .map(([id, entry]) => plan(Number(id), entry));
-    // Typical value of one gold, to price what a cheaper item leaves over.
-    const rates = plans
-      .map((p) => p.purchase.finalValue / Math.max(p.purchase.gold, 300))
-      .sort((a, b) => a - b);
-    const rate = rates[Math.floor(rates.length / 2)] ?? 0;
-    return plans
-      .map(({ itemId, entry, purchase }) => {
-        const rest = Math.max(0, config.windowSeconds - purchase.seconds);
-        const score = (purchase.area + (rate * income * rest * rest) / 2) / config.windowSeconds;
-        const owns = [...owned, itemId];
-        const full = assess(owns);
-        const reasons: DraftReason[] = [];
-        if (full.durability >= 0.05 && defenseWeight > 0.2) {
-          reasons.push({ kind: 'durability', gain: full.durability });
-        }
-        if (full.output >= 0.05 && offenseWeight > 0.2) {
-          reasons.push({ kind: 'damage', gain: full.output });
-        }
-        if (full.team >= 0.01) reasons.push({ kind: 'team', gain: full.team });
-        if (entry.effects?.lifeline !== undefined) {
-          reasons.push({ kind: 'lifeline', health: full.lifeline / config.effectUptime });
-        }
-        if (utilityWeight * full.utility >= 0.04) reasons.push({ kind: 'utility' });
-        for (const { trait } of full.effects) reasons.push({ kind: 'trait', trait });
+      .map(([id, entry]) => {
+        const itemId = Number(id);
+        const purchase = planPurchase({
+          target: itemId,
+          items: input.items,
+          fallbackCost: entry.cost,
+          owned,
+          value: (inventory) => [
+            ...termVector(value.terms(inventory)),
+            ...termVector(neutral.terms(inventory)),
+          ],
+          weights: baseVector,
+          goldInHand: ctx.goldInHand,
+          goldPerSecond: ctx.goldPerSecond,
+          horizonSeconds: ctx.horizonSeconds,
+        });
         return {
           itemId,
-          score,
-          reasons,
-          unmodeled: entry.unmodeled,
+          entry,
+          mean: purchase.mean.slice(0, size),
+          neutralMean: purchase.mean.slice(size),
+          final: purchase.final.slice(0, size),
           seconds: purchase.seconds,
           firstStep: purchase.steps.length > 1 ? (purchase.steps[0] ?? null) : null,
         };
-      })
-      .sort((a, b) => b.score - a.score || a.itemId - b.itemId);
+      });
+  return { ctx, config, base, value, owned, hasBoots, plan };
+}
+
+export function recommendDraftItems(input: DraftItemInput): DraftItemResult {
+  const { ctx, config, base, value, owned, hasBoots, plan } = prepareDraft(input);
+  const { state } = input;
+  const weights = gameWeights(base, ctx.myLead, ctx.teamLead, ctx.frontlineNeed, config);
+  const role: Role = ctx.role ?? 'TOP';
+  const beta = config.analyticWeight[role];
+  const gamma = config.contextWeight[role];
+  const contextKeys = priorContextKeys(ctx, config);
+
+  const priorsFor =
+    (slotKey: string, planned: readonly Planned[]) =>
+    (modelShare: ReadonlyMap<ItemId, number>): Map<ItemId, PriorShare> | null =>
+      input.priors === undefined || input.priors.myRole !== input.role
+        ? null
+        : priorShares({
+            priors: input.priors,
+            slotKey,
+            championId: state.me.championId,
+            championClass: ctx.me.class,
+            candidates: planned.map((p) => p.itemId),
+            modelShare,
+            contextKeys,
+            config,
+          });
+
+  const slotKey = String(Math.min(ctx.slot, 5));
+  const toPick = (s: Scored, all: readonly Scored[], sd: number, w: TermWeights): DraftPick => {
+    const p = s.planned;
+    const reasons: { weight: number; reason: DraftReason }[] = [];
+    const logs = all.map((x) => Math.log(Math.max(x.prior?.p ?? 1e-9, 1e-9)));
+    const meanLog = logs.reduce((a, b) => a + b, 0) / Math.max(logs.length, 1);
+    if (s.prior !== null && s.prior.level !== 'model' && s.prior.share > 0) {
+      const lift = Math.log(Math.max(s.prior.p, 1e-9)) - meanLog;
+      if (lift > 0) {
+        reasons.push({
+          weight: lift,
+          reason: {
+            kind: 'observed',
+            share: s.prior.share,
+            n: s.prior.n,
+            level: s.prior.level,
+            slot: Math.min(ctx.slot, 5),
+          },
+        });
+      }
+    }
+    CONTEXT_KINDS.forEach((kind) => {
+      const lift = (s.prior?.lift[kind] ?? 0) * config.liftWeight[kind];
+      if (lift > 0.15) {
+        reasons.push({ weight: lift, reason: { kind: 'context', context: contextKeys[kind] } });
+      }
+    });
+    const meanMinutes =
+      all.reduce((acc, x) => acc + x.planned.seconds / 60, 0) / Math.max(all.length, 1);
+    const sooner = config.affordWeight[role] * (meanMinutes - p.seconds / 60);
+    if (sooner > 0.3)
+      reasons.push({ weight: sooner, reason: { kind: 'soon', seconds: p.seconds } });
+    // Each term's share of this item's lead over the average candidate.
+    VALUE_TERMS.forEach((t, i) => {
+      const own = (x: Planned): number =>
+        (beta + gamma) * w[t] * (x.mean[i] ?? 0) - gamma * base[t] * (x.neutralMean[i] ?? 0);
+      const avg = all.reduce((acc, x) => acc + own(x.planned), 0) / Math.max(all.length, 1);
+      const lift = (own(p) - avg) / sd;
+      const gain = p.final[i] ?? 0;
+      if (lift > 0.1 && gain > 0.005) {
+        reasons.push({ weight: lift, reason: { kind: 'term', term: t, gain } });
+      }
+    });
+    reasons.sort((a, b) => b.weight - a.weight);
+    const after = [...owned, p.itemId];
+    const status = value.status(after);
+    const own = (names: readonly string[]): string[] => {
+      const mine = new Set(
+        p.entry.effects.map(
+          (e) => e.name ?? `${p.entry.name} (${e.active ? 'active' : 'passive'})`,
+        ),
+      );
+      return names.filter((n) => mine.has(n));
+    };
+    const gains = {} as Record<ValueTerm, number>;
+    VALUE_TERMS.forEach((t, i) => (gains[t] = p.final[i] ?? 0));
+    return {
+      itemId: p.itemId,
+      score: s.score,
+      reasons: reasons.slice(0, 3).map((r) => r.reason),
+      unvalued: own(status.unvalued),
+      inactive: own(status.inactive),
+      seconds: p.seconds,
+      firstStep: p.firstStep,
+      prior: s.prior,
+      gains,
+    };
   };
 
+  const rank = (kind: Kind, key: string, w: TermWeights, planned: readonly Planned[]) => {
+    const { scored, sd } = score(planned, w, base, priorsFor(key, planned), role, config);
+    return { scored, sd };
+  };
+
+  const mainKind: Kind = input.stage === 'starter' ? 'starter' : 'legendary';
+  const mainPlanned = plan(mainKind);
+  const main = rank(mainKind, slotKey, weights, mainPlanned);
+  const picks = main.scored
+    .slice(0, config.topItems)
+    .map((s) => toPick(s, main.scored, main.sd, weights));
+
+  let boots: DraftPick | null = null;
+  if (!hasBoots && input.stage !== 'starter') {
+    const bootsPlanned = plan('boots');
+    const ranked = rank('boots', 'boots', weights, bootsPlanned);
+    const best = ranked.scored[0];
+    boots = best === undefined ? null : toPick(best, ranked.scored, ranked.sd, weights);
+  }
+
+  const scenarios =
+    input.scenarios === true && input.stage !== 'starter'
+      ? (() => {
+          const forced = (sign: number): ItemId[] => {
+            const v = sign * config.lead.scenario;
+            const w = gameWeights(base, v, v, ctx.frontlineNeed, config);
+            return rank(mainKind, slotKey, w, mainPlanned)
+              .scored.slice(0, config.topItems)
+              .map((s) => s.planned.itemId);
+          };
+          return { ahead: forced(1), behind: forced(-1) };
+        })()
+      : undefined;
+
+  const field = ctx.enemies.reduce(
+    (s, e) => s + (e.profile.damage === 'AD' ? 1 : e.profile.damage === 'AP' ? 0 : 0.5) * e.weight,
+    0,
+  );
   return {
-    lead,
-    physicalShare: field.physicalShare,
-    fedEnemies: enemy.fed,
-    fedAllies,
-    picks: ranked(input.stage === 'starter' ? 'starter' : 'legendary').slice(0, config.topItems),
-    boots: hasBoots || input.stage === 'starter' ? null : (ranked('boots')[0] ?? null),
+    myLead: leadLabel(ctx.myLead, config),
+    teamLead: leadLabel(ctx.teamLead, config),
+    physicalShare: ctx.enemies.length === 0 ? 0.5 : field,
+    fedEnemies: ctx.fedEnemies,
+    fedAllies: ctx.fedAllies.filter((id) => id !== state.me.championId),
+    slot: ctx.slot,
+    goldInHand: ctx.goldInHand,
+    picks,
+    boots,
+    ...(scenarios !== undefined ? { scenarios } : {}),
   };
 }

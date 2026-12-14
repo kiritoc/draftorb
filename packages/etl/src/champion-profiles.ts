@@ -7,6 +7,7 @@
 import {
   championProfilesSchema,
   type ChampionClass,
+  type ChampionProfile,
   type ChampionProfiles,
 } from '@draftorb/shared';
 
@@ -14,6 +15,8 @@ export interface RawProfileChampion {
   readonly key: string;
   readonly tags?: readonly string[];
   readonly info?: { readonly attack?: number; readonly magic?: number };
+  /** Data Dragon resource name: "Mana", "Energy", "None", "Fury", "Blood Well"... */
+  readonly partype?: string;
   readonly stats?: Readonly<Record<string, number>>;
 }
 
@@ -25,6 +28,14 @@ function classOf(tags: readonly string[]): ChampionClass {
   if (first === 'Marksman') return 'marksman';
   if (first === 'Assassin') return 'assassin';
   return 'fighter';
+}
+
+function resourceOf(partype: string | undefined): ChampionProfile['resource'] {
+  const name = (partype ?? '').trim().toLowerCase();
+  if (name === 'mana') return 'mana';
+  if (name === 'energy') return 'energy';
+  if (name === '' || name === 'none') return 'none';
+  return 'other';
 }
 
 export function buildChampionProfiles(
@@ -47,6 +58,10 @@ export function buildChampionProfiles(
       armor: growth('armor', 'armorperlevel'),
       mr: growth('spellblock', 'spellblockperlevel'),
       ad: growth('attackdamage', 'attackdamageperlevel'),
+      resource: resourceOf(champion.partype),
+      mana: growth('mp', 'mpperlevel'),
+      attackRange: stats['attackrange'] ?? 0,
+      attackSpeed: stats['attackspeed'] ?? 0,
     };
   }
   return championProfilesSchema.parse(profiles);

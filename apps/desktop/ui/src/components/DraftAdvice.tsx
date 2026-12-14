@@ -1,8 +1,53 @@
-/** Calculated picks for this draft beside the most bought items (D-177). */
+/**
+ * Calculated picks for this draft beside what players bought in similar
+ * games (D-177). Presentational only: several options with one highlighted
+ * ("Suggested", D-140), the reasons that drove each rank, and the effects
+ * the model gave no value, shown on the option itself.
+ */
 
 import type { DraftAdviceView, DraftOptionView } from '../game/draft-advice';
 import { strings } from '../strings';
 import { ItemIcon } from './ItemIcon';
+
+function OptionRow({
+  option,
+  iconVersion,
+}: {
+  option: DraftOptionView;
+  iconVersion: string | null;
+}) {
+  const border = option.highlighted
+    ? 'border-2 border-indigo-500 dark:border-indigo-400'
+    : 'border border-slate-200 dark:border-slate-700';
+  return (
+    <li className={`flex items-start gap-3 rounded-lg p-3 ${border}`}>
+      <ItemIcon
+        info={{ id: option.itemId, name: option.name, icon: option.icon }}
+        iconVersion={iconVersion}
+      />
+      <div className="min-w-0 space-y-0.5">
+        <div className="flex flex-wrap items-center gap-2">
+          <p className="text-base font-medium">{option.name}</p>
+          {option.highlighted && (
+            <span className="rounded bg-indigo-600 px-2 py-0.5 text-xs font-semibold text-white">
+              {strings.gameAdviceSuggested}
+            </span>
+          )}
+        </div>
+        {option.lines.map((line, i) => (
+          <p key={i} className="text-sm text-slate-600 dark:text-slate-300">
+            {line}
+          </p>
+        ))}
+        {option.caveats.map((line, i) => (
+          <p key={`caveat-${i}`} className="text-sm text-amber-800 dark:text-amber-200">
+            {line}
+          </p>
+        ))}
+      </div>
+    </li>
+  );
+}
 
 function Column({
   title,
@@ -23,23 +68,7 @@ function Column({
       ) : (
         <ol className="space-y-2">
           {options.map((option) => (
-            <li
-              key={option.itemId}
-              className="flex items-start gap-3 rounded-lg border border-slate-200 p-3 dark:border-slate-700"
-            >
-              <ItemIcon
-                info={{ id: option.itemId, name: option.name, icon: option.icon }}
-                iconVersion={iconVersion}
-              />
-              <div className="min-w-0">
-                <p className="text-base font-medium">{option.name}</p>
-                {option.lines.map((line) => (
-                  <p key={line} className="text-sm text-slate-600 dark:text-slate-300">
-                    {line}
-                  </p>
-                ))}
-              </div>
-            </li>
+            <OptionRow key={option.itemId} option={option} iconVersion={iconVersion} />
           ))}
         </ol>
       )}
@@ -68,8 +97,8 @@ export function DraftAdvice({
           iconVersion={iconVersion}
         />
         <Column
-          title={strings.draftMostBought}
-          options={draft.popular}
+          title={strings.draftObserved}
+          options={draft.observed}
           empty={strings.draftNoPopular}
           iconVersion={iconVersion}
         />

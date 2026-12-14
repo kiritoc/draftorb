@@ -16,9 +16,7 @@ import {
   championsMapSchema,
   enemyPairTableSchema,
   itemBuildExportSchema,
-  championProfilesSchema,
   itemClassesExportSchema,
-  itemShopSchema,
   itemsMapSchema,
   laneFullTableSchema,
   laneVsTableSchema,
@@ -106,11 +104,12 @@ const PICK_DATA_FILE_SCHEMAS: Readonly<Record<string, z.ZodType>> = {
   'pick-rate.json': pickRateSchema,
   'pick-rate-samples.json': pickRateSamplesSchema,
   'item-classes.json': itemClassesExportSchema,
-  'item-shop.json': itemShopSchema,
-  'champion-profiles.json': championProfilesSchema,
   'state-scale.json': stateScaleExportSchema,
   'patch-meta.json': patchMetaSchema,
 };
+
+/** Patch-root files only the Game screen reads, never eagerly (D-177). */
+const GAME_ONLY_FILES: ReadonlySet<string> = new Set(['item-shop.json', 'champion-profiles.json']);
 
 const ROLE_FILE_SCHEMAS: Readonly<Record<string, z.ZodType>> = {
   'baseline.json': baselineTableSchema,
@@ -170,17 +169,17 @@ export function createRecommendData(
   const prefix = `roles/${role}/`;
   const pairTables = minimal
     ? {
-        allyPairs: [] as AllyPairTable,
-        enemyPairs: [] as EnemyPairTable,
-        laneVs: [] as LaneVsTable,
-        laneFull: [] as LaneFullTable,
-      }
+      allyPairs: [] as AllyPairTable,
+      enemyPairs: [] as EnemyPairTable,
+      laneVs: [] as LaneVsTable,
+      laneFull: [] as LaneFullTable,
+    }
     : {
-        allyPairs: allyPairTableSchema.parse(requiredFile(files, `${prefix}ally-pairs.json`)),
-        enemyPairs: enemyPairTableSchema.parse(requiredFile(files, `${prefix}enemy-pairs.json`)),
-        laneVs: laneVsTableSchema.parse(requiredFile(files, `${prefix}lane-vs.json`)),
-        laneFull: laneFullTableSchema.parse(requiredFile(files, `${prefix}lane-full.json`)),
-      };
+      allyPairs: allyPairTableSchema.parse(requiredFile(files, `${prefix}ally-pairs.json`)),
+      enemyPairs: enemyPairTableSchema.parse(requiredFile(files, `${prefix}enemy-pairs.json`)),
+      laneVs: laneVsTableSchema.parse(requiredFile(files, `${prefix}lane-vs.json`)),
+      laneFull: laneFullTableSchema.parse(requiredFile(files, `${prefix}lane-full.json`)),
+    };
   return {
     baselines: baselineTableSchema.parse(requiredFile(files, `${prefix}baseline.json`)),
     ...pairTables,
@@ -298,12 +297,17 @@ export async function loadPickData(role: Role): Promise<PickData | null> {
   // per-champion file here would defeat that and slow startup. The role-level
   // `roles/<ROLE>/starters.json` fallback stays in the eager set (one small
   // file per role, needed by the starters query).
+  // The draft item model files (D-177) are Game-screen only and optional:
+  // `data/game-items.ts` reads them lazily and treats a failure as absent,
+  // so an older `item-shop.json` version must not break the Pick screen.
   const patchEntries = manifest.files.filter(
     (file) =>
       !file.path.startsWith('/') &&
       !file.path.includes('/runes/') &&
       !file.path.includes('/summoners/') &&
-      !file.path.includes('/starters/'),
+      !file.path.includes('/starters/') &&
+      !GAME_ONLY_FILES.has(file.path) &&
+      !file.path.endsWith('/item-priors.json'),
   );
   // A corrupt file under another role's folder must not break this role
   // (D-126 already treats it as zero coverage for that role); anything

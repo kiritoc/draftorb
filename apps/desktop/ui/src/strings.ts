@@ -320,14 +320,15 @@ export const strings = {
   gameAdviceLoadFailed: (detail: string) => `Item data could not be loaded: ${detail}`,
   gameSellTitle: 'Items you could sell',
   draftCalculated: 'Calculated for this draft',
-  draftMostBought: 'Most bought',
+  draftObserved: 'Observed in similar games',
   draftNoCalculated: 'Nothing to compare at this stage.',
   draftNoPopular: 'No match data for this champion and slot.',
   draftDisclaimer:
-    'Calculated picks are a theoretical score from item stats and effect types, not a win rate.',
-  draftLead: { ahead: 'You are ahead', even: 'Even game', behind: 'You are behind' },
-  draftContext: (lead: string, physical: string) =>
-    `${lead} (estimated from kills and items) · enemy damage ${physical} physical`,
+    'Calculated picks rank items by how often players bought them and by a score from their ' +
+    'stats and effects in this draft. The score orders the options; it is not a win rate.',
+  draftLead: { ahead: 'ahead', even: 'even', behind: 'behind' },
+  draftContext: (me: string, team: string, physical: string) =>
+    `You: ${me} · Team: ${team} (estimated from kills and items) · enemy damage ${physical} physical`,
   draftFed: (enemies: string, allies: string) =>
     [
       enemies ? `Enemy threats counted: ${enemies}` : '',
@@ -335,30 +336,45 @@ export const strings = {
     ]
       .filter(Boolean)
       .join(' · '),
-  draftDurability: (gain: string) => `+${gain} effective health against this draft`,
-  draftDamage: (gain: string) => `+${gain} damage against their resistances`,
-  draftUtility: 'Haste, movement or healing power',
-  draftTraits: {
-    antiHeal: 'Cuts their healing',
-    antiShield: 'Cuts their shields',
-    armorShred: 'Shreds armor for your physical damage',
-    magicShred: 'Shreds magic resist for your magic damage',
-    damageAmp: 'Raises your damage',
-    allySupport: 'Helps your allies',
-    damageReduction: 'Reduces damage taken',
-    spellShield: 'Blocks a spell',
-    selfShield: 'Gives you a shield',
+  /** Who the observed purchase share is about (prior level, D-177). */
+  draftObservedWho: {
+    champion: 'players of this champion',
+    class: 'players of this champion class',
+    role: 'players in this role',
   },
-  draftUnmodeled: 'Passive not evaluated: scored on stats only',
+  draftObservedSlot: (share: string, who: string, slot: number, n: number) =>
+    `${share} of ${who} bought it as item ${slot >= 5 ? '5 or later' : String(slot)} ` +
+    `(n≈${Math.round(n)})`,
+  draftObservedBoots: (share: string, who: string, n: number) =>
+    `${share} of ${who} chose these boots (n≈${Math.round(n)})`,
+  /** Context keys of the item priors (`profile:`, `team:`, `me:`). */
+  draftContextReasons: {
+    'profile:AD': 'Bought more often against AD-heavy teams',
+    'profile:AP': 'Bought more often against AP-heavy teams',
+    'profile:mixed': 'Bought more often against mixed-damage teams',
+    'team:ahead': 'Bought more often when the team is ahead',
+    'team:behind': 'Bought more often when the team is behind',
+    'team:even': 'Bought more often when the teams are even',
+    'me:ahead': 'Bought more often when ahead in lane',
+    'me:behind': 'Bought more often when behind in lane',
+    'me:even': 'Bought more often when even in lane',
+  } as Readonly<Record<string, string>>,
+  draftTermDurability: (gain: string) => `+${gain} effective health against this team`,
+  draftTermDamage: (gain: string) => `+${gain} damage`,
+  draftTermAllyProtect: (gain: string) => `Shields or heals allies (≈${gain} of an ally’s health)`,
+  draftTermTeamAmp: (gain: string) => `Your team deals +${gain} damage`,
+  draftTermCounter: 'Counters their healing, shields or burst',
+  draftTermUtility: 'Haste, speed or mana',
+  draftSoon: (minutes: number) => `Finished in about ${minutes} min`,
+  draftNotValued: (names: string) => `Not valued: ${names}`,
+  draftInactive: (names: string) => `Inactive now: ${names}`,
   draftSupportQuest: 'Support quest item (a rule of the role)',
-  draftTeam: (gain: string) => `Your team deals about ${gain} more damage`,
-  draftLifeline: (health: number) => `Saves you once: about ${health} extra health`,
   draftTiming: (minutes: number) => `Finished in about ${minutes} min at your role’s income`,
+  draftAffordableNow: 'Affordable now with your estimated gold',
   draftFirstStep: (name: string, minutes: number) => `Buy first: ${name} (about ${minutes} min)`,
+  draftFirstStepNow: (name: string) => `Buy first: ${name} (affordable now)`,
   draftIfAhead: 'If you are ahead:',
   draftIfBehind: 'If you are behind:',
-  draftPopular: (share: string, win: string, games: number) =>
-    `${share} of players · ${win} win rate · n≈${games}`,
   gameFocus: 'Focus',
   gameFocusLabel: (name: string) => `Count ${name} as a priority`,
   gameSellDisclaimer: 'Candidates if you are short a slot. Options, not orders: you decide.',

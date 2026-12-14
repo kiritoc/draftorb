@@ -1,72 +1,381 @@
-import { describe, expect, it } from 'vitest';
-import type { ChampionProfiles, ItemShop } from '@draftorb/shared';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type * as Engine from '@draftorb/engine';
+import {
+  recommendDraftItems,
+  type DraftItemResult,
+  type DraftPick,
+  type DraftReason,
+  type ValueTerm,
+} from '@draftorb/engine';
+import type { ItemBuildExport } from '@draftorb/shared';
+
+import { strings } from '../strings';
+import { draftPickCaveats, draftPickLines, draftReasonLine } from './draft-advice';
 import { adviseItems, type GameItemData } from './item-advice';
-import { CLASSES, ITEMS, PLAYERS, snapshotOf } from './test-fixtures';
+import { CLASSES, ITEMS, PLAYERS, PRIORS, PROFILES, SHOP, snapshotOf } from './test-fixtures';
 
+// The real engine runs; the spy counts calls and lets a test fix the result.
+vi.mock('@draftorb/engine', async (importOriginal) => {
+  const actual = await importOriginal<typeof Engine>();
+  return { ...actual, recommendDraftItems: vi.fn(actual.recommendDraftItems) };
+});
+const draftSpy = vi.mocked(recommendDraftItems);
+
+beforeEach(() => {
+  draftSpy.mockClear();
+});
+
+/** Janna (SUPPORT, blue) at 10:00 with World Atlas, as in the fixtures. */
 const ME = { localChampionId: 40 };
-
-const profile = {
-  class: 'tank' as const,
-  damage: 'MIXED' as const,
-  hp: { base: 600, perLevel: 100 },
-  armor: { base: 30, perLevel: 4 },
-  mr: { base: 30, perLevel: 2 },
-  ad: { base: 60, perLevel: 3 },
-};
-const SHOP: ItemShop = {
-  patch: '16.22',
-  source: { url: 'u', license: 'l' },
-  items: {
-    '3190': {
-      name: 'x',
-      kind: 'legendary',
-      cost: 2200,
-      stats: { hp: 200, armor: 30, mr: 30 },
-      groups: [],
-      traits: ['allySupport'],
-      unmodeled: false,
-    },
-  },
-};
-const PROFILES: ChampionProfiles = { [String(ME.localChampionId)]: profile };
 const DATA: GameItemData = {
   patch: '16.22',
   items: ITEMS,
   itemClasses: CLASSES,
   shop: SHOP,
   profiles: PROFILES,
+  priors: PRIORS,
 };
 
-describe('adviseItems with the shop catalog (D-177)', () => {
-  it('shows the calculated list, with no popular list without match data', () => {
-    const view = adviseItems(snapshotOf(ME), 'TOP', DATA);
-    if (view?.kind !== 'draft') throw new Error('expected a draft view');
-    expect(view.draft.popular).toEqual([]);
-    expect(view.draft.context).toContain('physical');
-  });
+const NO_GAINS = {
+  durability: 0,
+  damage: 0,
+  allyProtect: 0,
+  teamAmp: 0,
+  counter: 0,
+  utility: 0,
+};
 
-  it('keeps the previous advice for a release without the catalog', () => {
-    const view = adviseItems(snapshotOf(ME), 'SUPPORT', {
-      patch: '16.22',
-      items: ITEMS,
-      itemClasses: CLASSES,
+function pick(itemId: number, over: Partial<DraftPick> = {}): DraftPick {
+  return {
+    itemId,
+    score: 0,
+    reasons: [],
+    unvalued: [],
+    inactive: [],
+    seconds: 240,
+    firstStep: null,
+    prior: null,
+    gains: NO_GAINS,
+    ...over,
+  };
+}
+
+function result(over: Partial<DraftItemResult> = {}): DraftItemResult {
+  return {
+    myLead: 'even',
+    teamLead: 'even',
+    physicalShare: 0.5,
+    fedEnemies: [],
+    fedAllies: [],
+    slot: 1,
+    goldInHand: 0,
+    picks: [],
+    boots: null,
+    ...over,
+  };
+}
+
+function draftView(
+  data: GameItemData = DATA,
+  role: 'SUPPORT' | 'JUNGLE' = 'SUPPORT',
+  snap = snapshotOf(ME),
+) {
+  const view = adviseItems(snap, role, data);
+  if (view?.kind !== 'draft') throw new Error(`expected a draft view, got ${view?.kind}`);
+  return view.draft;
+}
+
+/** The game opening: no items, clock at 0 (starting items, slot 0). */
+function openingSnapshot() {
+  const late = snapshotOf(
+    ME,
+    PLAYERS.map((p, i) => (i === 0 ? { ...p, items: [] } : p)),
+  );
+  if (late.gameState === null) throw new Error('expected a game state');
+  return { ...late, gameState: { ...late.gameState, time: 0 } };
+}
+
+const nameOf = (id: number): string => ITEMS[String(id)]?.name ?? `Item ${id}`;
+
+describe('draftReasonLine', () => {
+  it('phrases the observed share as an observation at its level, never a win rate', () => {
+    const observed = (level: 'champion' | 'class' | 'role', slot: number): DraftReason => ({
+      kind: 'observed',
+      share: 0.412,
+      n: 350,
+      level,
+      slot,
     });
-    expect(view?.kind).not.toBe('draft');
-  });
-
-  it('opens a support game on the quest item alone (B-188)', () => {
-    const late = snapshotOf(
-      ME,
-      PLAYERS.map((p, i) => (i === 0 ? { ...p, items: [] } : p)),
+    expect(draftReasonLine(observed('champion', 2), false)).toBe(
+      '41.2% of players of this champion bought it as item 2 (n≈350)',
     );
-    if (late.gameState === null) throw new Error('expected a game state');
-    const start = { ...late, gameState: { ...late.gameState, time: 0 } };
-    const view = adviseItems(start, 'SUPPORT', {
-      ...DATA,
-      itemClasses: { ...CLASSES, items: { ...CLASSES.items, '3850': { cls: 'quest_line' } } },
+    expect(draftReasonLine(observed('class', 1), false)).toBe(
+      '41.2% of players of this champion class bought it as item 1 (n≈350)',
+    );
+    // Slot "5" of the export also holds later slots.
+    expect(draftReasonLine(observed('role', 5), false)).toBe(
+      '41.2% of players in this role bought it as item 5 or later (n≈350)',
+    );
+    expect(draftReasonLine(observed('role', 2), true)).toBe(
+      '41.2% of players in this role chose these boots (n≈350)',
+    );
+    expect(draftReasonLine(observed('champion', 2), false)).not.toMatch(/won|win/);
+  });
+
+  it('phrases each context key of the priors', () => {
+    const line = (context: string) => draftReasonLine({ kind: 'context', context }, false);
+    expect(line('profile:AP')).toBe('Bought more often against AP-heavy teams');
+    expect(line('profile:AD')).toBe('Bought more often against AD-heavy teams');
+    expect(line('team:behind')).toBe('Bought more often when the team is behind');
+    expect(line('me:ahead')).toBe('Bought more often when ahead in lane');
+    expect(line('profile:unknown')).toBeNull();
+  });
+
+  it('phrases each value term with its gain where it has one', () => {
+    const term = (t: ValueTerm, gain: number) =>
+      draftReasonLine({ kind: 'term', term: t, gain }, false);
+    expect(term('durability', 0.184)).toBe('+18.4% effective health against this team');
+    expect(term('damage', 0.12)).toBe('+12.0% damage');
+    expect(term('allyProtect', 0.061)).toBe('Shields or heals allies (≈6.1% of an ally’s health)');
+    expect(term('teamAmp', 0.05)).toBe('Your team deals +5.0% damage');
+    expect(term('counter', 0.3)).toBe('Counters their healing, shields or burst');
+    expect(term('utility', 0.3)).toBe('Haste, speed or mana');
+  });
+
+  it('phrases an earlier finish', () => {
+    expect(draftReasonLine({ kind: 'soon', seconds: 130 }, false)).toBe('Finished in about 3 min');
+    expect(draftReasonLine({ kind: 'soon', seconds: 0 }, false)).toBe(strings.draftAffordableNow);
+  });
+});
+
+describe('draftPickLines', () => {
+  const reasons: DraftReason[] = [
+    { kind: 'term', term: 'allyProtect', gain: 0.06 },
+    { kind: 'observed', share: 0.3, n: 80, level: 'class', slot: 1 },
+    { kind: 'context', context: 'profile:AD' },
+    { kind: 'term', term: 'utility', gain: 0.2 },
+  ];
+
+  it('keeps the engine order, at most three reasons, then the timing line', () => {
+    expect(draftPickLines(pick(3190, { reasons, seconds: 250 }), nameOf)).toEqual([
+      'Shields or heals allies (≈6.0% of an ally’s health)',
+      '30.0% of players of this champion class bought it as item 1 (n≈80)',
+      'Bought more often against AD-heavy teams',
+      strings.draftTiming(5),
+    ]);
+  });
+
+  it('skips the timing line when a "soon" reason already says it', () => {
+    const lines = draftPickLines(
+      pick(3190, { reasons: [{ kind: 'soon', seconds: 250 }], seconds: 250 }),
+      nameOf,
+    );
+    expect(lines).toEqual(['Finished in about 5 min']);
+  });
+
+  it('adds the first component to buy', () => {
+    const lines = draftPickLines(
+      pick(3190, { seconds: 400, firstStep: { itemId: 3107, gold: 900, seconds: 61 } }),
+      nameOf,
+    );
+    expect(lines).toEqual([strings.draftTiming(7), 'Buy first: Redemption (about 2 min)']);
+    const now = draftPickLines(
+      pick(3190, { seconds: 400, firstStep: { itemId: 3107, gold: 900, seconds: 0 } }),
+      nameOf,
+    );
+    expect(now[1]).toBe('Buy first: Redemption (affordable now)');
+  });
+});
+
+describe('draftPickCaveats', () => {
+  it('names effects given no value and effects inactive now', () => {
+    expect(draftPickCaveats(pick(6617))).toEqual([]);
+    expect(
+      draftPickCaveats(pick(6617, { unvalued: ['Starlit Grace'], inactive: ['A', 'B'] })),
+    ).toEqual(['Not valued: Starlit Grace', 'Inactive now: A, B']);
+  });
+});
+
+describe('adviseItems with the draft item model (D-177)', () => {
+  it('runs the draft model once per snapshot, scenarios included', () => {
+    draftSpy.mockReturnValueOnce(
+      result({
+        picks: [pick(3190), pick(3107), pick(6617)],
+        scenarios: { ahead: [3107, 6617, 3190], behind: [3190, 3504, 6617] },
+      }),
+    );
+    const draft = draftView();
+    expect(draftSpy).toHaveBeenCalledTimes(1);
+    expect(draftSpy.mock.calls[0]?.[0].scenarios).toBe(true);
+    expect(draftSpy.mock.calls[0]?.[0].stage).toBe('finished');
+    expect(draft.scenarios).toEqual([
+      {
+        label: 'If you are ahead:',
+        names: 'Redemption, Moonstone Renewer, Locket of the Iron Solari',
+      },
+      {
+        label: 'If you are behind:',
+        names: 'Locket of the Iron Solari, Ardent Censer, Moonstone Renewer',
+      },
+    ]);
+  });
+
+  it('shows my lead and my team lead separately', () => {
+    draftSpy.mockReturnValueOnce(
+      result({ myLead: 'ahead', teamLead: 'behind', physicalShare: 0.7 }),
+    );
+    expect(draftView().context).toBe(
+      'You: ahead · Team: behind (estimated from kills and items) · enemy damage 70.0% physical',
+    );
+  });
+
+  it('renders each option from its reasons, timing, first step and caveats', () => {
+    draftSpy.mockReturnValueOnce(
+      result({
+        picks: [
+          pick(6617, {
+            reasons: [
+              { kind: 'observed', share: 0.6, n: 20, level: 'champion', slot: 1 },
+              { kind: 'term', term: 'allyProtect', gain: 0.072 },
+              { kind: 'context', context: 'team:behind' },
+            ],
+            unvalued: ['Starlit Grace'],
+            seconds: 170,
+            firstStep: { itemId: 3107, gold: 800, seconds: 40 },
+          }),
+          pick(3190, { inactive: ['Devotion'] }),
+        ],
+      }),
+    );
+    const [first, second] = draftView().calculated;
+    expect(first).toEqual({
+      itemId: 6617,
+      name: 'Moonstone Renewer',
+      icon: '6617.png',
+      highlighted: true,
+      lines: [
+        '60.0% of players of this champion bought it as item 1 (n≈20)',
+        'Shields or heals allies (≈7.2% of an ally’s health)',
+        'Bought more often when the team is behind',
+        'Finished in about 3 min at your role’s income',
+        'Buy first: Redemption (about 1 min)',
+      ],
+      caveats: ['Not valued: Starlit Grace'],
     });
-    if (view?.kind !== 'draft') throw new Error('expected a draft view');
-    expect(view.draft.calculated.map((o) => o.itemId)).toEqual([3850]);
+    expect(second?.highlighted).toBe(false);
+    expect(second?.caveats).toEqual(['Inactive now: Devotion']);
+  });
+
+  it('names the unvalued passive of the real engine result', () => {
+    const draft = draftView();
+    const moonstone = draft.calculated.find((o) => o.itemId === 6617);
+    expect(moonstone?.caveats).toContain('Not valued: Starlit Grace');
+    expect(draft.calculated.filter((o) => o.highlighted)).toHaveLength(1);
+    expect(draft.scenarios.map((s) => s.label)).toEqual([
+      'If you are ahead:',
+      'If you are behind:',
+    ]);
+  });
+
+  it("passes the priors, and keeps the previous advice without the role's priors (D-177)", () => {
+    draftView({ ...DATA, priors: PRIORS });
+    expect(draftSpy.mock.calls[0]?.[0].priors).toBe(PRIORS);
+    for (const priors of [undefined, { ...PRIORS, myRole: 'TOP' as const }]) {
+      const view = adviseItems(snapshotOf(ME), 'SUPPORT', { ...DATA, priors });
+      expect(view?.kind).toBe('options');
+    }
+    expect(draftSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('never highlights a lone calculated option; boots do not count', () => {
+    draftSpy.mockReturnValueOnce(result({ picks: [pick(3190)], boots: pick(3158) }));
+    const draft = draftView();
+    expect(draft.calculated.map((o) => o.itemId)).toEqual([3190, 3158]);
+    expect(draft.calculated.some((o) => o.highlighted)).toBe(false);
+  });
+});
+
+describe('draft view: observed column from the data layer (SPECS §8.2)', () => {
+  function row(itemId: number, winsW: number, gamesW: number, pickShare: number) {
+    return { itemId, winsW, gamesW, gamesW2: gamesW, winrate: winsW / gamesW, pickShare };
+  }
+  /** Most bought (3107 first on the gamesW tie) differs from the data layer's order. */
+  const BUILD: ItemBuildExport = {
+    championId: 40,
+    myRole: 'SUPPORT',
+    contexts: [
+      {
+        slotIdx: 1,
+        timeBucket: 'other',
+        stateBucket: 'even',
+        profileKey: 'mixed',
+        items: [
+          row(3190, 60, 100, 0.32),
+          row(3107, 45, 100, 0.32),
+          row(6617, 50, 100, 0.32),
+          row(3504, 7, 12, 0.04),
+        ],
+      },
+    ],
+  };
+
+  it('shows the like-for-like picks with their sample size and pick share', () => {
+    const options = adviseItems(snapshotOf(ME), 'SUPPORT', {
+      ...DATA,
+      shop: undefined,
+      build: BUILD,
+    });
+    if (options?.kind !== 'options') throw new Error('expected the options view');
+    const draft = draftView({ ...DATA, build: BUILD });
+    expect(draft.observed.map((o) => o.itemId)).toEqual(options.options.map((o) => o.itemId));
+    // Ranked by the shrunk observed result, not by purchases (3107 would lead).
+    expect(draft.observed.map((o) => o.itemId)).toEqual([3190, 3504, 6617]);
+    const [first, thin] = draft.observed;
+    expect(first?.lines[0]).toMatch(/^Players who bought it here won \d+\.\d% \(n≈100\)$/);
+    expect(first?.lines[1]).toBe(strings.gameAdvicePickShare('32.0%'));
+    // Below the evidence gate: no bare rate, no share line.
+    expect(thin?.lines).toEqual([strings.gameAdviceLowData(12)]);
+    // The calculated column carries the highlight; the observed one does not.
+    expect(draft.observed.some((o) => o.highlighted)).toBe(false);
+  });
+
+  it('features the observed column when the calculated one has no ranking', () => {
+    draftSpy.mockReturnValueOnce(result({ picks: [pick(3190)] }));
+    const draft = draftView({ ...DATA, build: BUILD });
+    expect(draft.observed.filter((o) => o.highlighted).map((o) => o.itemId)).toEqual([3190]);
+  });
+
+  it('is empty when the data layer falls back to rules', () => {
+    expect(draftView().observed).toEqual([]);
+  });
+});
+
+describe('draft view: starting items', () => {
+  it('opens a support game on the quest item alone, as a rule (B-188)', () => {
+    const draft = draftView(DATA, 'SUPPORT', openingSnapshot());
+    expect(draft.calculated).toEqual([
+      {
+        itemId: 3865,
+        name: 'World Atlas',
+        icon: '3865.png',
+        highlighted: false,
+        lines: [strings.draftSupportQuest],
+        caveats: [],
+      },
+    ]);
+    expect(draft.scenarios).toEqual([]);
+    expect(draftSpy.mock.calls[0]?.[0].stage).toBe('starter');
+    expect(draftSpy.mock.calls[0]?.[0].exclude).toEqual([3865]);
+  });
+
+  it('shows only the observed column for a jungle start', () => {
+    const draft = draftView(
+      { ...DATA, priors: { ...PRIORS, myRole: 'JUNGLE' } },
+      'JUNGLE',
+      openingSnapshot(),
+    );
+    expect(draft.calculated).toEqual([]);
+    expect(draft.scenarios).toEqual([]);
   });
 });

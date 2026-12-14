@@ -158,9 +158,35 @@ async function runCalibrate(args: string[]): Promise<void> {
   log.info(
     `chosen context multipliers: lift x${String(chosen?.lift)} value x${String(chosen?.value)} (fit top3 ${((chosen?.top3 ?? 0) * 100).toFixed(1)}%, changed ${((chosen?.changed ?? 0) * 100).toFixed(1)}%)`,
   );
-  const chosenParams = scaleContext(params, {
+  const contextParams = scaleContext(params, {
     lift: chosen?.lift ?? 1,
     value: chosen?.value ?? 1,
+  });
+  // Same rule for the lane value of a first item (affordable in lane).
+  const laneSweep = sweepContext(
+    fitFeatures,
+    contextParams,
+    config,
+    [1, 2, 4, 8, 16, 32].map((lane) => ({ lift: 1, value: 1, lane })),
+  );
+  const laneBase = laneSweep[0];
+  const laneChosen =
+    laneSweep
+      .filter(
+        (r) =>
+          laneBase !== undefined && r.top3 >= laneBase.top3 - 0.01 && r.ll >= laneBase.ll - 0.1,
+      )
+      .sort((a, b) => (b.lane ?? 1) - (a.lane ?? 1))[0] ?? laneBase;
+  for (const r of laneSweep) {
+    log.detail(
+      `lane x${String(r.lane)}: fit ll ${r.ll.toFixed(4)} top3 ${(r.top3 * 100).toFixed(1)}%`,
+    );
+  }
+  log.info(`chosen lane multiplier: x${String(laneChosen?.lane ?? 1)}`);
+  const chosenParams = scaleContext(contextParams, {
+    lift: 1,
+    value: 1,
+    lane: laneChosen?.lane ?? 1,
   });
   const chosenValidation = meanLikelihood(validation, chosenParams, config);
   log.info(

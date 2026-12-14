@@ -30,6 +30,7 @@ import type {
   Role,
 } from '@draftorb/shared';
 
+import { DEFAULT_ITEM_CONTEXT_CONFIG } from '../config.js';
 import { planPurchase, type PurchaseStep } from './build-path.js';
 import type { ItemLaneContext } from './context.js';
 import {
@@ -210,6 +211,7 @@ export function combineScore(
   z: number,
   zc: number,
   minutes: number,
+  lane: number,
   role: Role,
   config: DraftItemConfig,
 ): number {
@@ -220,8 +222,26 @@ export function combineScore(
     lifts +
     config.analyticWeight[role] * z +
     config.contextWeight[role] * zc -
-    config.affordWeight[role] * minutes
+    config.affordWeight[role] * minutes +
+    config.laneValueWeight[role] * lane
   );
+}
+
+/**
+ * Lane value of an item (D-177): the share of the lane phase still left when
+ * it is finished (D-020 `laneEndSeconds`), times how lane-focused the slot
+ * is. 0 for an item finished after the lane ends or once the lane is over,
+ * so a first item that only pays off after the laning phase loses it.
+ */
+export function laneShare(
+  now: number,
+  seconds: number,
+  laneFocus: number,
+  laneEnd: number = DEFAULT_ITEM_CONTEXT_CONFIG.laneEndSeconds,
+): number {
+  const left = laneEnd - now;
+  if (left <= 0 || laneFocus <= 0) return 0;
+  return laneFocus * Math.min(1, Math.max(0, (left - seconds) / Math.max(left, 60)));
 }
 
 function score(
@@ -231,6 +251,8 @@ function score(
   priorFor: (modelShare: ReadonlyMap<ItemId, number>) => Map<ItemId, PriorShare> | null,
   role: Role,
   config: DraftItemConfig,
+  now: number,
+  laneFocus: number,
 ): { scored: Scored[]; sd: number } {
   const temperature = config.analyticTemperature;
   const { z, zc, sd } = standardise(
@@ -252,7 +274,16 @@ function score(
       prior,
       z: zi,
       zc: zci,
-      score: combineScore(logPrior, prior?.lift ?? null, zi, zci, p.seconds / 60, role, config),
+      score: combineScore(
+        logPrior,
+        prior?.lift ?? null,
+        zi,
+        zci,
+        p.seconds / 60,
+        laneShare(now, p.seconds, laneFocus),
+        role,
+        config,
+      ),
     };
   });
   scored.sort((a, b) => b.score - a.score || a.planned.itemId - b.planned.itemId);
@@ -436,7 +467,16 @@ export function recommendDraftItems(input: DraftItemInput): DraftItemResult {
   };
 
   const rank = (kind: Kind, key: string, w: TermWeights, planned: readonly Planned[]) => {
-    const { scored, sd } = score(planned, w, base, priorsFor(key, planned), role, config);
+    const { scored, sd } = score(
+      planned,
+      w,
+      base,
+      priorsFor(key, planned),
+      role,
+      config,
+      state.time,
+      ctx.laneFocus,
+    );
     return { scored, sd };
   };
 

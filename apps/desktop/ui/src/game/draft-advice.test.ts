@@ -108,17 +108,17 @@ describe('draftReasonLine', () => {
       slot,
     });
     expect(draftReasonLine(observed('champion', 2), false)).toBe(
-      '41.2% of players of this champion bought it as item 2 (n≈350)',
+      '41.2% of item 2 purchases by players of this champion (n≈350 purchases)',
     );
     expect(draftReasonLine(observed('class', 1), false)).toBe(
-      '41.2% of players of this champion class bought it as item 1 (n≈350)',
+      '41.2% of item 1 purchases by players of this champion class (n≈350 purchases)',
     );
     // Slot "5" of the export also holds later slots.
     expect(draftReasonLine(observed('role', 5), false)).toBe(
-      '41.2% of players in this role bought it as item 5 or later (n≈350)',
+      '41.2% of item 5+ purchases by players in this role (n≈350 purchases)',
     );
     expect(draftReasonLine(observed('role', 2), true)).toBe(
-      '41.2% of players in this role chose these boots (n≈350)',
+      '41.2% of boots purchases by players in this role (n≈350 purchases)',
     );
     expect(draftReasonLine(observed('champion', 2), false)).not.toMatch(/won|win/);
   });
@@ -160,7 +160,7 @@ describe('draftPickLines', () => {
   it('keeps the engine order, at most three reasons, then the timing line', () => {
     expect(draftPickLines(pick(3190, { reasons, seconds: 250 }), nameOf)).toEqual([
       'Shields or heals allies (≈6.0% of an ally’s health)',
-      '30.0% of players of this champion class bought it as item 1 (n≈80)',
+      '30.0% of item 1 purchases by players of this champion class (n≈80 purchases)',
       'Bought more often against AD-heavy teams',
       strings.draftTiming(5),
     ]);
@@ -255,7 +255,7 @@ describe('adviseItems with the draft item model (D-177)', () => {
       icon: '6617.png',
       highlighted: true,
       lines: [
-        '60.0% of players of this champion bought it as item 1 (n≈20)',
+        '60.0% of item 1 purchases by players of this champion (n≈20 purchases)',
         'Shields or heals allies (≈7.2% of an ally’s health)',
         'Bought more often when the team is behind',
         'Finished in about 3 min at your role’s income',

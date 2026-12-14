@@ -49,6 +49,8 @@ export interface DraftItemConfig {
   readonly liftStrength: number;
   /** Calibrated: score lost per minute until the item is finished (affordability). */
   readonly affordWeight: Readonly<Record<Role, number>>;
+  /** Calibrated: weight of the lane value (share of the lane left once finished, see `laneShare`). */
+  readonly laneValueWeight: Readonly<Record<Role, number>>;
   /** Calibrated: pseudo-counts pulling each prior level toward the next broader one. */
   readonly priorStrength: {
     readonly role: number;
@@ -162,6 +164,7 @@ const DEFAULTS: DraftItemConfig = {
   liftWeight: { profile: 0.398, team: 0.326, me: 0.348 },
   liftStrength: 150,
   affordWeight: { TOP: 0.306, JUNGLE: 0.234, MID: 0.2, ADC: 0.2, SUPPORT: 0.0782 },
+  laneValueWeight: { TOP: 1, JUNGLE: 1, MID: 1, ADC: 1, SUPPORT: 1 },
   priorStrength: { role: 193, klass: 184, champion: 10.7 },
   analyticTemperature: 0.414,
   laneFocus: [0.65, 0.35, 0.15, 0, 0],

@@ -15,6 +15,7 @@ import {
   DEFAULT_DRAFT_ITEM_CONFIG,
   CONTEXT_KINDS,
   gameWeights,
+  laneShare,
   prepareDraft,
   priorContextKeys,
   priorShares,
@@ -48,6 +49,8 @@ export interface DecisionFeatures {
   readonly lifts: readonly (readonly number[])[];
   /** Candidate minutes until finished. */
   readonly minutes: readonly number[];
+  /** Candidate lane value (`laneShare`). */
+  readonly lane: readonly number[];
   /** Index of the item bought among the candidates. */
   readonly bought: number;
 }
@@ -104,6 +107,7 @@ export function extractFeatures(
     klass: prep.ctx.me.class,
     lifts: planned.map((p) => CONTEXT_KINDS.map((k) => shares.get(p.itemId)?.lift[k] ?? 0)),
     minutes: planned.map((p) => p.seconds / 60),
+    lane: planned.map((p) => laneShare(state.time, p.seconds, prep.ctx.laneFocus)),
     myLead: prep.ctx.myLead,
     teamLead: prep.ctx.teamLead,
     need: prep.ctx.frontlineNeed,
@@ -121,6 +125,7 @@ export interface FitParams {
   readonly analyticWeight: Readonly<Record<Role, number>>;
   readonly contextWeight: Readonly<Record<Role, number>>;
   readonly affordWeight: Readonly<Record<Role, number>>;
+  readonly laneValueWeight: Readonly<Record<Role, number>>;
   readonly liftWeight: { readonly profile: number; readonly team: number; readonly me: number };
   readonly priorStrength: {
     readonly role: number;
@@ -154,6 +159,7 @@ export function decisionLikelihood(
   const beta = params.analyticWeight[f.role];
   const gamma = params.contextWeight[f.role];
   const delta = params.affordWeight[f.role];
+  const laneW = params.laneValueWeight[f.role];
   const alpha = CONTEXT_KINDS.map((k) => params.liftWeight[k]);
   const logits = z.map((zi, i) => {
     let p = (e[i] ?? 0) / sum;
@@ -169,7 +175,8 @@ export function decisionLikelihood(
       lift +
       beta * zi +
       gamma * (zc[i] ?? 0) -
-      delta * (f.minutes[i] ?? 0)
+      delta * (f.minutes[i] ?? 0) +
+      laneW * (f.lane[i] ?? 0)
     );
   });
   const top = Math.max(...logits);
@@ -180,13 +187,20 @@ export function decisionLikelihood(
 }
 
 /** Context weights scaled by `m` (lifts and the matchup/lead part of the value). */
-export function scaleContext(params: FitParams, m: { lift: number; value: number }): FitParams {
+export function scaleContext(
+  params: FitParams,
+  m: { lift: number; value: number; lane?: number },
+): FitParams {
   const contextWeight = Object.fromEntries(
     Object.entries(params.contextWeight).map(([r, v]) => [r, v * m.value]),
+  ) as Record<Role, number>;
+  const laneValueWeight = Object.fromEntries(
+    Object.entries(params.laneValueWeight).map(([r, v]) => [r, v * (m.lane ?? 1)]),
   ) as Record<Role, number>;
   return {
     ...params,
     contextWeight,
+    laneValueWeight,
     liftWeight: {
       profile: params.liftWeight.profile * m.lift,
       team: params.liftWeight.team * m.lift,
@@ -198,6 +212,7 @@ export function scaleContext(params: FitParams, m: { lift: number; value: number
 export interface SweepRow {
   readonly lift: number;
   readonly value: number;
+  readonly lane?: number;
   readonly ll: number;
   readonly top3: number;
   /** Share of decisions whose top pick differs from the same model without context. */
@@ -213,7 +228,7 @@ export function sweepContext(
   features: readonly DecisionFeatures[],
   params: FitParams,
   config: DraftItemConfig,
-  multipliers: readonly { lift: number; value: number }[],
+  multipliers: readonly { lift: number; value: number; lane?: number }[],
 ): SweepRow[] {
   const none = scaleContext(params, { lift: 0, value: 0 });
   const plain = features.map((f) => decisionLikelihood(f, none, config).top);
@@ -259,6 +274,7 @@ function unpack(theta: readonly number[], roles: readonly Role[], start: FitPara
   const analyticWeight = { ...start.analyticWeight } as Record<Role, number>;
   const contextWeight = { ...start.contextWeight } as Record<Role, number>;
   const affordWeight = { ...start.affordWeight } as Record<Role, number>;
+  const laneValueWeight = { ...start.laneValueWeight } as Record<Role, number>;
   for (const role of roles) {
     const raw = VALUE_TERMS.map(() => Math.exp(next()));
     const scale = VALUE_TERMS.length / raw.reduce((s, v) => s + v, 0);
@@ -268,12 +284,14 @@ function unpack(theta: readonly number[], roles: readonly Role[], start: FitPara
     analyticWeight[role] = Math.exp(next());
     contextWeight[role] = Math.exp(next());
     affordWeight[role] = Math.exp(next());
+    laneValueWeight[role] = Math.exp(next());
   }
   return {
     termWeights,
     analyticWeight,
     contextWeight,
     affordWeight,
+    laneValueWeight,
     liftWeight: { profile: Math.exp(next()), team: Math.exp(next()), me: Math.exp(next()) },
     priorStrength: { role: Math.exp(next()), klass: Math.exp(next()), champion: Math.exp(next()) },
     analyticTemperature: Math.exp(next()),
@@ -287,6 +305,7 @@ function pack(params: FitParams, roles: readonly Role[]): number[] {
     theta.push(Math.log(Math.max(params.analyticWeight[role], 1e-3)));
     theta.push(Math.log(Math.max(params.contextWeight[role], 1e-3)));
     theta.push(Math.log(Math.max(params.affordWeight[role], 1e-3)));
+    theta.push(Math.log(Math.max(params.laneValueWeight[role], 1e-3)));
   }
   theta.push(
     Math.log(Math.max(params.liftWeight.profile, 1e-3)),
@@ -301,7 +320,7 @@ function pack(params: FitParams, roles: readonly Role[]): number[] {
 }
 
 /** Per-role parameter count in the packed vector (term weights, analytic, context, afford). */
-const ROLE_PARAMS = VALUE_TERMS.length + 3;
+const ROLE_PARAMS = VALUE_TERMS.length + 4;
 
 /**
  * Adam on central finite differences of the mean log-likelihood. A role's
@@ -361,6 +380,7 @@ export function startParams(config: DraftItemConfig = DEFAULT_DRAFT_ITEM_CONFIG)
     analyticWeight: config.analyticWeight,
     contextWeight: config.contextWeight,
     affordWeight: config.affordWeight,
+    laneValueWeight: config.laneValueWeight,
     liftWeight: config.liftWeight,
     priorStrength: config.priorStrength,
     analyticTemperature: config.analyticTemperature,

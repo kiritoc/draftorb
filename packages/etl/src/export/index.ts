@@ -43,6 +43,7 @@ import { defaultManualDataDir, defaultPublicDataDir } from '../config/paths';
 import { loadItemClasses } from '../item-classes';
 import { buildManifest } from './manifest.js';
 import { buildRuneFiles } from './runes.js';
+import { buildItemPriorFiles } from './item-priors.js';
 import { buildBuildFiles } from './builds.js';
 import { buildSummonerFiles, type SummonerCtxRow as SummonerExportRow } from './summoners.js';
 import { buildStarterFiles, type StarterCtxRow as StarterExportRow } from './starters.js';
@@ -419,6 +420,18 @@ export function exportJson(db: Database.Database, options: ExportOptions = {}): 
   } else {
     warnings.push('export: no item classes found; item-classes.json omitted');
   }
+
+  // Observed finished-item order per role (D-177), read from the timelines.
+  const priorResult = buildItemPriorFiles(db, {
+    patchDir: sourcePatchDir,
+    targetPatch,
+    roles: fullLayoutRoles,
+    classes: itemClasses,
+    championTags,
+    config,
+  });
+  filesToWrite.push(...priorResult.files);
+  warnings.push(...priorResult.warnings);
 
   const scaleRows = all<{
     patch: string;

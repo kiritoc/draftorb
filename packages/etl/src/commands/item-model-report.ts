@@ -1,4 +1,7 @@
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+
+import { DEFAULT_DRAFT_ITEM_CONFIG } from '@draftorb/engine';
 
 import { roleSchema, type Role } from '@draftorb/shared';
 
@@ -9,12 +12,12 @@ import { itemModelReport, loadModelData } from '../item-model-report';
 import { log, type Command } from './shared';
 
 const USAGE =
-  'item-model-report [--patch-dir=data/public/16.24] [--harness=data/raw/item-harness] [--train=16.23] [--test=16.24] [--roles=SUPPORT,TOP,JUNGLE] [--per-cell=400]';
+  'item-model-report [--patch-dir=data/public/16.24] [--harness=data/raw/item-harness] [--train=16.23] [--test=16.24] [--roles=SUPPORT,TOP,JUNGLE] [--per-cell=400] [--priors=on|off] [--config=calibration.json]';
 
 async function runReport(args: string[]): Promise<void> {
   const values = new Map<string, string>();
   for (const arg of args) {
-    const match = /^--(patch-dir|harness|train|test|roles|per-cell)=(.+)$/.exec(arg);
+    const match = /^--(patch-dir|harness|train|test|roles|per-cell|priors|config)=(.+)$/.exec(arg);
     if (match?.[1] === undefined || match[2] === undefined) {
       throw new UsageError(`Unknown argument "${arg}".\nUsage: ${USAGE}`);
     }
@@ -33,6 +36,15 @@ async function runReport(args: string[]): Promise<void> {
     trainPatches: list('train', '16.23'),
     testPatches: test,
     roles,
+    withPriors: values.get('priors') !== 'off',
+    ...(values.get('config') !== undefined
+      ? {
+          config: {
+            ...DEFAULT_DRAFT_ITEM_CONFIG,
+            ...(JSON.parse(readFileSync(values.get('config') ?? '', 'utf8')) as object),
+          },
+        }
+      : {}),
     options: { perCell, maxSlot: 5, minChampionDecisions: 30 },
   });
   log.info(`Item model on recorded shop decisions (test ${test.join(',')}):`);

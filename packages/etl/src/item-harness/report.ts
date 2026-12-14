@@ -81,28 +81,39 @@ function sampleKey(record: DecisionRecord): number {
   return h;
 }
 
-/** Reads the legendary decisions of some patches, grouped by role and slot. */
-export async function loadDecisions(
+/** Streams every decision record of some patches. */
+export async function* readDecisions(
   dir: string,
   patches: readonly string[],
-  shop: ItemShop,
-  maxSlot: number,
-): Promise<Map<string, DecisionRecord[]>> {
-  const cells = new Map<string, DecisionRecord[]>();
+): AsyncGenerator<DecisionRecord> {
   for (const patch of patches) {
     const path = join(dir, `decisions-${patch}.jsonl`);
     if (!existsSync(path)) throw new Error(`No decision file ${path}; run pnpm etl item-harness`);
     const lines = createInterface({ input: createReadStream(path), crlfDelay: Infinity });
     for await (const line of lines) {
       if (line.trim() === '') continue;
-      const record = decisionRecordSchema.parse(JSON.parse(line));
-      if (!isLegendaryDecision(record, shop)) continue;
-      const slot = Math.min(maxSlot, legendarySlot(record, shop));
-      const key = `${record.role}|${String(slot)}`;
-      const list = cells.get(key) ?? [];
-      list.push(record);
-      cells.set(key, list);
+      yield decisionRecordSchema.parse(JSON.parse(line));
     }
+  }
+}
+
+/** Reads the legendary decisions of some patches, grouped by role and slot. */
+export async function loadDecisions(
+  dir: string,
+  patches: readonly string[],
+  shop: ItemShop,
+  maxSlot: number,
+  keep: (record: DecisionRecord) => void = () => undefined,
+): Promise<Map<string, DecisionRecord[]>> {
+  const cells = new Map<string, DecisionRecord[]>();
+  for await (const record of readDecisions(dir, patches)) {
+    keep(record);
+    if (!isLegendaryDecision(record, shop)) continue;
+    const slot = Math.min(maxSlot, legendarySlot(record, shop));
+    const key = `${record.role}|${String(slot)}`;
+    const list = cells.get(key) ?? [];
+    list.push(record);
+    cells.set(key, list);
   }
   return cells;
 }
@@ -148,11 +159,15 @@ export function popularity(cells: ReadonlyMap<string, readonly DecisionRecord[]>
 /** Item gold of a list of players (catalog `goldTotal`), for the even filter. */
 export type ItemGold = (items: readonly number[]) => number;
 
-/** Neither the kill gap nor the visible item-gold gap is large. */
+/**
+ * Neither the kill gap (at most 3) nor the visible item-gold gap (at most 8 %
+ * of a team's item gold, and at least 1,000 gold) is large.
+ */
 export function isEven(record: DecisionRecord, itemGold: ItemGold): boolean {
   const mine = [record.state.me, ...record.state.allies].reduce((s, p) => s + itemGold(p.items), 0);
   const theirs = record.state.enemies.reduce((s, p) => s + itemGold(p.items), 0);
-  return Math.abs(record.state.kills ?? 0) <= 2 && Math.abs(mine - theirs) <= 1500;
+  const tolerance = Math.max(1000, 0.08 * ((mine + theirs) / 2));
+  return Math.abs(record.state.kills ?? 0) <= 3 && Math.abs(mine - theirs) <= tolerance;
 }
 
 export function evaluateCell(

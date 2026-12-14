@@ -283,3 +283,21 @@ export async function importStaticData(options: ImportOptions = {}): Promise<Imp
     },
   };
 }
+
+/**
+ * Item-model inputs only (D-177), for a patch whose static catalogs already
+ * exist: the scheduled run calls it when `item-shop.json` is missing, so a
+ * failed wiki fetch retries this step alone instead of the whole import.
+ */
+export async function importItemModelDataForPatch(
+  label: string,
+  fetchFn: typeof fetch = fetch,
+  baseDir: string = defaultPublicDataDir(),
+): Promise<string[]> {
+  const version = await resolveImportVersion(label, fetchFn);
+  return importItemModelData(
+    version,
+    path.join(baseDir, getPatchFromVersion(version), 'items.json'),
+    fetchFn,
+  );
+}

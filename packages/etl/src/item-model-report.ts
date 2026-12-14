@@ -10,7 +10,13 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { performance } from 'node:perf_hooks';
 
-import { DEFAULT_DRAFT_ITEM_CONFIG, recommendDraftItems } from '@draftorb/engine';
+import {
+  DEFAULT_CONFIG,
+  DEFAULT_DRAFT_ITEM_CONFIG,
+  profileOf,
+  recommendDraftItems,
+  type DraftItemConfig,
+} from '@draftorb/engine';
 import {
   championProfilesSchema,
   championTagsMapSchema,
@@ -20,6 +26,7 @@ import {
   type ChampionProfiles,
   type ChampionTagsMap,
   type ItemClassesExport,
+  type ItemPriorsExport,
   type ItemShop,
   type ItemsMap,
   type Role,
@@ -35,6 +42,7 @@ import {
   type ReportOptions,
   type SlotMetrics,
 } from './item-harness/report';
+import { buildItemPriors, engineContextOf } from './item-harness/priors';
 import type { DecisionRecord } from './item-harness/types';
 
 const json = (path: string): unknown => JSON.parse(readFileSync(path, 'utf8')) as unknown;
@@ -66,13 +74,18 @@ function liveState(record: DecisionRecord): DecisionRecord['state'] {
 }
 
 /** The engine's draft item model as a full legendary ranking. */
-export function draftModelRanker(data: ModelData): RankLegendaries {
+export function draftModelRanker(
+  data: ModelData,
+  priors: ReadonlyMap<Role, ItemPriorsExport> = new Map(),
+  config: DraftItemConfig = DEFAULT_DRAFT_ITEM_CONFIG,
+): RankLegendaries {
   const quest = Object.entries(data.itemClasses.items)
     .filter(([, c]) => c.cls === 'quest_line')
     .map(([id]) => Number(id));
-  const config = { ...DEFAULT_DRAFT_ITEM_CONFIG, topItems: 1000 };
-  return (record) =>
-    recommendDraftItems({
+  const full = { ...config, topItems: 1000 };
+  return (record) => {
+    const prior = priors.get(record.role);
+    return recommendDraftItems({
       state: liveState(record),
       shop: data.shop,
       profiles: data.profiles,
@@ -81,9 +94,37 @@ export function draftModelRanker(data: ModelData): RankLegendaries {
       lane: record.lane,
       exclude: quest,
       stage: 'finished',
-      config,
+      config: full,
+      ...(prior !== undefined ? { priors: prior } : {}),
       ...(data.championTags !== undefined ? { championTags: data.championTags } : {}),
     }).picks.map((p) => p.itemId);
+  };
+}
+
+/** Priors per role from the training decisions, as the export builds them. */
+export function trainingPriors(
+  data: ModelData,
+  records: readonly DecisionRecord[],
+  roles: readonly Role[],
+  patches: readonly string[],
+): Map<Role, ItemPriorsExport> {
+  const classOf = (id: number) => profileOf(data.profiles, data.championTags, id).class;
+  return new Map(
+    roles.map((role) => [
+      role,
+      buildItemPriors(records, {
+        shop: data.shop,
+        classOf,
+        contextOf: engineContextOf(data),
+        patch: data.shop.patch,
+        patches,
+        role,
+        cap: DEFAULT_CONFIG.evidencePlayerWeightCap,
+        minPlayers: DEFAULT_CONFIG.evidenceMinDistinctPlayers,
+        expertOnly: process.env.DRAFTORB_PRIOR_ALL !== '1',
+      }),
+    ]),
+  );
 }
 
 export interface ItemModelReport {
@@ -98,14 +139,21 @@ export async function itemModelReport(input: {
   readonly testPatches: readonly string[];
   readonly roles: readonly Role[];
   readonly rank?: RankLegendaries;
+  /** Use the observed order of the training patches as the prior (default true). */
+  readonly withPriors?: boolean;
+  readonly config?: DraftItemConfig;
   readonly options?: ReportOptions;
 }): Promise<ItemModelReport> {
   const options = input.options ?? DEFAULT_REPORT_OPTIONS;
+  const trainRecords: DecisionRecord[] = [];
   const train = await loadDecisions(
     input.harnessDir,
     input.trainPatches,
     input.data.shop,
     options.maxSlot,
+    (r) => {
+      if (input.roles.includes(r.role)) trainRecords.push(r);
+    },
   );
   const test = await loadDecisions(
     input.harnessDir,
@@ -114,7 +162,11 @@ export async function itemModelReport(input: {
     options.maxSlot,
   );
   const popular = popularity(train);
-  const rank = input.rank ?? draftModelRanker(input.data);
+  const priors =
+    input.withPriors === false
+      ? new Map<Role, ItemPriorsExport>()
+      : trainingPriors(input.data, trainRecords, input.roles, input.trainPatches);
+  const rank = input.rank ?? draftModelRanker(input.data, priors, input.config);
   const itemGold = (ids: readonly number[]): number =>
     ids.reduce((s, id) => s + (input.data.items[String(id)]?.goldTotal ?? 0), 0);
   const rows: SlotMetrics[] = [];
@@ -122,7 +174,12 @@ export async function itemModelReport(input: {
   let ms = 0;
   for (const role of input.roles) {
     for (let slot = 1; slot <= options.maxSlot; slot += 1) {
-      const records = sample(test.get(`${role}|${String(slot)}`) ?? [], options.perCell);
+      const records = sample(
+        (test.get(`${role}|${String(slot)}`) ?? []).filter(
+          (r) => process.env.DRAFTORB_TEST_EXPERT !== '1' || r.expert,
+        ),
+        options.perCell,
+      );
       if (records.length === 0) continue;
       const start = performance.now();
       rows.push(

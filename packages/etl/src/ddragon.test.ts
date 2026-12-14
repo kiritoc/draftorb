@@ -367,6 +367,55 @@ describe('importItemModelData keeps the wiki module it built from (D-177)', () =
     }
   });
 
+  it('still writes item-shop.json when the module cannot be kept, and says so', async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'draftorb-wiki-'));
+    try {
+      const itemsPath = path.join(dir, 'public', '16.24', 'items.json');
+      await mkdir(path.dirname(itemsPath), { recursive: true });
+      await writeFile(itemsPath, JSON.stringify(items));
+      // A file where the raw directory should be: the save fails on every OS.
+      const rawWikiDir = path.join(dir, 'not-a-dir');
+      await writeFile(rawWikiDir, '');
+      const notices: string[] = [];
+
+      const warnings = await importItemModelData('16.24.1', itemsPath, wikiFetch(lua), {
+        rawWikiDir,
+        onNotice: (message) => notices.push(message),
+      });
+
+      expect(warnings).toEqual([]);
+      const shop = JSON.parse(
+        await readFile(path.join(dir, 'public', '16.24', 'item-shop.json'), 'utf-8'),
+      ) as { items: Record<string, unknown> };
+      expect(Object.keys(shop.items)).toHaveLength(count);
+      expect(notices).toEqual([expect.stringMatching(/^wiki module not kept: /)]);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('keeps the previous module when the fetched page does not build', async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'draftorb-wiki-'));
+    try {
+      const itemsPath = path.join(dir, 'public', '16.24', 'items.json');
+      await mkdir(path.dirname(itemsPath), { recursive: true });
+      await writeFile(itemsPath, JSON.stringify(items));
+      const rawWikiDir = path.join(dir, 'raw', 'wiki');
+      const kept = path.join(rawWikiDir, '16.24', 'item-data.lua');
+      await mkdir(path.dirname(kept), { recursive: true });
+      await writeFile(kept, lua);
+
+      const warnings = await importItemModelData('16.24.1', itemsPath, wikiFetch('broken'), {
+        rawWikiDir,
+      });
+
+      expect(warnings).toEqual([expect.stringMatching(/^item-shop\.json not updated: /)]);
+      expect(await readFile(kept, 'utf-8')).toBe(lua);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
   it('rebuilds the shop from a saved module without fetching the wiki', async () => {
     const dir = await mkdtemp(path.join(tmpdir(), 'draftorb-wiki-'));
     try {

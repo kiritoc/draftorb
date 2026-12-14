@@ -6,6 +6,7 @@ Severity: S1 blocker, S2 major, S3 minor, S4 cosmetic. Status: OPEN, INVESTIGATI
 
 | ID    | Sev | Area           | Title                                                                                                                                                                                                                                                                  | Status | Found by/date              | Ticket                       |
 | ----- | --- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | -------------------------- | ---------------------------- |
+| B-193 | S3  | etl            | Keeping the wiki module under `data/raw/wiki` ran inside the `item-shop.json` step: a failed save left the shop unwritten and failed `item-model-data` (scheduled import)                                                                                              | FIXED  | owner review/2026-12-14    | feat/draft-item-model        |
 | B-192 | S3  | etl            | Wiki effect parser: the "of your ... movement speed" strip in `readMagnitudes` is lazy across a whole sentence, so a movement speed after an unrelated "of your maximum health" is dropped (Protoplasm Harness Lifeline loses its 10% movement speed)                  | OPEN   | D-177 phase 0/2026-12-14   | feat/draft-item-model        |
 | B-191 | S3  | engine         | Draft item model: an owned uniqueness-group member blocked its own upgrade (owning a Tear hid every Tear upgrade)                                                                                                                                                      | FIXED  | D-177 tests/2026-12-14     | feat/draft-item-model        |
 | B-190 | S4  | docs           | D-177 and B-188 are used twice: the unmerged branch `docs/b-188-item-advice-coverage` gives both ids to a different proposal (coarse lane-phase contexts)                                                                                                              | OPEN   | D-177 rework/2026-12-14    | —                            |
@@ -157,6 +158,12 @@ Review notes that predate the bug log live in [Review history](#review-history) 
 ```
 
 ## Open (details)
+
+### B-193 — A failed copy of the wiki module cost the item shop — FIXED
+
+- Severity / Area: S3 / etl (`packages/etl/src/ddragon.ts`, `importItemModelData`; introduced in 506ecd3, never released).
+- Expected / Actual: `item-shop.json` is written whatever happens to the kept copy; actual the copy was saved before the shop was returned, so a save error (read-only or invalid `data/raw`) skipped the shop and made `pnpm etl item-model-data` exit non-zero.
+- Fix: the shop is written first; the module is kept afterwards and only when the shop was written; a failed copy is a notice (`NOTICE: wiki module not kept: ...`), not a warning. Tests in `packages/etl/src/ddragon.test.ts` ("still writes item-shop.json when the module cannot be kept", "keeps the previous module when the fetched page does not build").
 
 ### B-192 — A movement-speed exclusion swallows a whole sentence — OPEN
 

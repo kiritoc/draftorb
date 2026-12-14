@@ -16,12 +16,10 @@ async function run(args: string[]): Promise<void> {
   }
   const [label] = positionals;
   if (label === undefined || positionals.length > 1) throw new UsageError(USAGE);
-  const warnings = await importItemModelDataForPatch(
-    label,
-    fetch,
-    undefined,
-    wikiModule === undefined ? {} : { wikiModule },
-  );
+  const warnings = await importItemModelDataForPatch(label, fetch, undefined, {
+    onNotice: (message) => log.info(`NOTICE: ${message}`),
+    ...(wikiModule === undefined ? {} : { wikiModule }),
+  });
   for (const warning of warnings) log.info(`WARNING: ${warning}`);
   if (warnings.length > 0) throw new Error('item model data not fully imported');
   log.info(`Item model data for ${label} imported.`);

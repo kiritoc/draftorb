@@ -18,7 +18,10 @@ async function runStatic(args: string[]): Promise<void> {
   log.detail(`Champions: ${result.championsCount} validated -> ${result.outputPaths.champions}`);
   log.detail(`Items: ${result.itemsCount} validated -> ${result.outputPaths.items}`);
   log.detail(`Rune trees: ${result.runeTreesCount} validated -> ${result.outputPaths.runes}`);
-  for (const warning of await importItemModelData(result.version, result.outputPaths.items)) {
+  const notice = (message: string): void => log.info(`NOTICE: ${message}`);
+  for (const warning of await importItemModelData(result.version, result.outputPaths.items, fetch, {
+    onNotice: notice,
+  })) {
     log.info(`WARNING: ${warning}`);
   }
   log.info('Static data import complete.');

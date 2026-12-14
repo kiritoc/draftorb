@@ -200,6 +200,11 @@ export interface ItemModelDataOptions {
   readonly rawWikiDir?: string;
   /** Build from this saved module instead of fetching the wiki. */
   readonly wikiModule?: string;
+  /**
+   * Told when the module could not be kept. Not a warning: the shop is
+   * written anyway, so the scheduled import does not fail over it.
+   */
+  readonly onNotice?: (message: string) => void;
 }
 
 /** Path of the kept wiki module of a patch. */
@@ -219,20 +224,23 @@ export async function importItemModelData(
 ): Promise<string[]> {
   const patchDir = path.dirname(itemsPath);
   const warnings: string[] = [];
-  const attempt = async (file: string, build: () => Promise<unknown>): Promise<void> => {
+  const attempt = async (file: string, build: () => Promise<unknown>): Promise<boolean> => {
     try {
       await writeFile(path.join(patchDir, file), JSON.stringify(await build()), 'utf-8');
+      return true;
     } catch (error) {
       warnings.push(
         `${file} not updated: ${error instanceof Error ? error.message : String(error)}`,
       );
+      return false;
     }
   };
   await attempt('champion-profiles.json', async () =>
     buildChampionProfiles(await fetchRawChampions(version, fetchFn)),
   );
-  await attempt('item-shop.json', async () => {
-    const patch = getPatchFromVersion(version);
+  const patch = getPatchFromVersion(version);
+  let fetched: string | undefined;
+  const shopWritten = await attempt('item-shop.json', async () => {
     const source =
       options.wikiModule === undefined
         ? await fetchWikiItemModule(fetchFn)
@@ -242,17 +250,25 @@ export async function importItemModelData(
       itemsMapSchema.parse(JSON.parse(await readFile(itemsPath, 'utf-8'))),
       patch,
     );
-    // Kept only once it built: a broken page must not replace a good copy.
-    if (options.wikiModule === undefined) {
-      const kept = wikiModulePath(
-        options.rawWikiDir ?? path.join(defaultDataDir(), 'raw', 'wiki'),
-        patch,
-      );
-      await mkdir(path.dirname(kept), { recursive: true });
-      await writeFile(kept, source, 'utf-8');
-    }
+    if (options.wikiModule === undefined) fetched = source;
     return shop;
   });
+  // Kept only once the shop is written: a broken page must not replace a good
+  // copy, and a failed copy must not cost the shop.
+  if (shopWritten && fetched !== undefined) {
+    const kept = wikiModulePath(
+      options.rawWikiDir ?? path.join(defaultDataDir(), 'raw', 'wiki'),
+      patch,
+    );
+    try {
+      await mkdir(path.dirname(kept), { recursive: true });
+      await writeFile(kept, fetched, 'utf-8');
+    } catch (error) {
+      options.onNotice?.(
+        `wiki module not kept: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  }
   return warnings;
 }
 

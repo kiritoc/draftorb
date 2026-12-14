@@ -462,7 +462,8 @@ export function exportJson(db: Database.Database, options: ExportOptions = {}): 
   // Carry over static catalogs from `pnpm etl static` so publishing does not
   // delete them, and list them in the manifest.
   const staticCatalogs = readStaticCatalogs(targetDir);
-  if (staticCatalogs.length < STATIC_CATALOG_FILES.length) {
+  const required = new Set<string>(STATIC_CATALOG_FILES);
+  if (staticCatalogs.filter((f) => required.has(f.relativePath)).length < required.size) {
     warnings.push(
       `export: missing static catalog(s) in ${targetDir}; run \`pnpm etl static ${targetPatch}\``,
     );

@@ -11,7 +11,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 
-import type { Role } from '@draftorb/shared';
+import type { ChampionId, Role } from '@draftorb/shared';
 
 import { GameBoard, type GameAdviceState } from '../components/GameBoard';
 import { loadChampionIconVersion } from '../data/champion-icons';
@@ -141,16 +141,26 @@ export function GameScreen({
     };
   }, [role, meChampionId, dataReadyNonce]);
 
+  // Champions highlighted by the player; a highlight from a past game is inert
+  // unless the same champion is in this one.
+  const [focus, setFocus] = useState<ReadonlySet<ChampionId>>(new Set());
+  const toggleFocus = (championId: ChampionId): void => {
+    setFocus((previous) => {
+      const next = new Set(previous);
+      if (!next.delete(championId)) next.add(championId);
+      return next;
+    });
+  };
   const load = itemLoad !== null && itemLoad.key === itemKey ? itemLoad.load : null;
   const advice = useMemo((): GameAdviceState => {
     if (snapshot === null || snapshot.gameState === null) return { kind: 'waitingForYou' };
     if (load === null) return { kind: 'loading' };
     if (load.kind !== 'ready') return load;
-    const view = adviseItems(snapshot, role, load.data);
+    const view = adviseItems(snapshot, role, load.data, [...focus]);
     if (view === null) return { kind: 'waitingForYou' };
     const sell = adviseSells(snapshot, role, load.data);
     return { kind: 'ready', view, ...(sell === null ? {} : { sell }) };
-  }, [snapshot, role, load]);
+  }, [snapshot, role, load, focus]);
 
   return (
     <GameBoard
@@ -162,6 +172,8 @@ export function GameScreen({
       advice={advice}
       chosenIndex={choice?.index ?? null}
       onChoose={setChoice}
+      focus={focus}
+      onToggleFocus={toggleFocus}
     />
   );
 }

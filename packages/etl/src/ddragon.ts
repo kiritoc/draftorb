@@ -2,13 +2,13 @@
  * Data Dragon importer for champions, items, and runes.
  */
 
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import { defaultPublicDataDir } from './config/paths';
 import { PATCH_LABEL_PATTERN, resolvePatchVersions } from './patches';
 import { invalidateManifest } from './public-data';
-import { type ChampionsMap, type ItemsMap, type RuneTrees } from '@draftorb/shared';
+import { itemsMapSchema, type ChampionsMap, type ItemsMap, type RuneTrees } from '@draftorb/shared';
 
 import {
   getPatchFromVersion,
@@ -26,6 +26,9 @@ export {
   transformItems,
   transformRunes,
 } from './ddragon-transform';
+
+import { buildChampionProfiles, type RawProfileChampion } from './champion-profiles';
+import { fetchItemShop } from './wiki/item-shop';
 
 const DDRAGON_BASE = 'https://ddragon.leagueoflegends.com';
 
@@ -174,6 +177,53 @@ export async function fetchRunes(version: string, fetchFn = fetch): Promise<Rune
  * newest matching versions.json entry (B-136); anything else goes through
  * `fetchLatestVersion`.
  */
+/** Raw champion records, for the fields the profiles need. */
+export async function fetchRawChampions(
+  version: string,
+  fetchFn = fetch,
+): Promise<Record<string, RawProfileChampion>> {
+  const url = `${DDRAGON_BASE}/cdn/${version}/data/en_US/champion.json`;
+  const res = await fetchFn(url);
+  if (!res.ok) {
+    throw new Error(`Failed to fetch champions from ${url}: HTTP ${res.status} ${res.statusText}`);
+  }
+  const json = (await res.json()) as { data: Record<string, RawProfileChampion> };
+  return json.data ?? {};
+}
+
+/**
+ * Writes the item model's two inputs beside the static catalogs. Each is
+ * independent and non-fatal: on failure the previous file is kept.
+ */
+export async function importItemModelData(
+  version: string,
+  itemsPath: string,
+  fetchFn = fetch,
+): Promise<string[]> {
+  const patchDir = path.dirname(itemsPath);
+  const warnings: string[] = [];
+  const attempt = async (file: string, build: () => Promise<unknown>): Promise<void> => {
+    try {
+      await writeFile(path.join(patchDir, file), JSON.stringify(await build()), 'utf-8');
+    } catch (error) {
+      warnings.push(
+        `${file} not updated: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  };
+  await attempt('champion-profiles.json', async () =>
+    buildChampionProfiles(await fetchRawChampions(version, fetchFn)),
+  );
+  await attempt('item-shop.json', async () =>
+    fetchItemShop(
+      itemsMapSchema.parse(JSON.parse(await readFile(itemsPath, 'utf-8'))),
+      getPatchFromVersion(version),
+      fetchFn,
+    ),
+  );
+  return warnings;
+}
+
 async function resolveImportVersion(
   requested: string | undefined,
   fetchFn: typeof fetch,

@@ -19,6 +19,9 @@ import type {
   ItemsMap,
   Role,
   StateScaleExport,
+  ChampionId,
+  ChampionProfiles,
+  ItemShop,
 } from '@draftorb/shared';
 import {
   ITEM_QUEST_SLOT_IDX,
@@ -30,6 +33,7 @@ import {
 import type { LcdGameSnapshot } from '../live-client/live-client-map';
 import { formatPercent } from '../setup/format';
 import { strings } from '../strings';
+import { draftAdvice, type DraftAdviceView } from './draft-advice';
 
 /** Everything `recommendItems` reads, loaded by `data/game-items.ts`. */
 export interface GameItemData {
@@ -40,6 +44,9 @@ export interface GameItemData {
   /** `roles/<ROLE>/builds/<championId>.json`; absent means analytic rules only. */
   readonly build?: ItemBuildExport;
   readonly championTags?: ChampionTagsMap;
+  /** Both present: the draft item model replaces the plain rules (D-177). */
+  readonly shop?: ItemShop;
+  readonly profiles?: ChampionProfiles;
 }
 
 export interface ItemOptionView {
@@ -69,6 +76,7 @@ export type ItemAdviceView =
       readonly options: readonly ItemOptionView[];
       readonly skip: readonly ItemRefView[];
     }
+  | { readonly kind: 'draft'; readonly role: Role; readonly draft: DraftAdviceView }
   /** The next completed-item slot would be past the inventory. */
   | { readonly kind: 'full'; readonly role: Role }
   /** No candidate scored (no data and no rule result). */
@@ -140,6 +148,7 @@ export function adviseItems(
   snapshot: LcdGameSnapshot,
   role: Role,
   data: GameItemData,
+  focus: readonly ChampionId[] = [],
 ): ItemAdviceView | null {
   const state = snapshot.gameState;
   if (state === null) return null;
@@ -155,6 +164,8 @@ export function adviseItems(
     ...(lane !== undefined ? { lane } : {}),
   });
   if (result.slotIdx >= ITEM_QUEST_SLOT_IDX) return { kind: 'full', role };
+  const draft = draftAdvice(snapshot, role, result.slotIdx, data, focus, lane);
+  if (draft !== null) return { kind: 'draft', role, draft };
   if (result.picks.length === 0) return { kind: 'none', role };
   const several = result.picks.length >= 2;
   return {

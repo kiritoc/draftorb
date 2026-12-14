@@ -5,7 +5,7 @@
  * `screens/GameScreen.tsx` owns the poller and the data loads.
  */
 
-import type { Champion } from '@draftorb/shared';
+import type { Champion, ChampionId } from '@draftorb/shared';
 
 import type { ItemIconInfo } from '../data/items';
 import type { GameStatusView } from '../game/game-status';
@@ -46,6 +46,8 @@ export interface GameBoardProps {
   /** The player's own "which champion are you?" answer (index into players). */
   chosenIndex: number | null;
   onChoose: (option: LocalChoiceOption | null) => void;
+  focus?: ReadonlySet<ChampionId>;
+  onToggleFocus?: (championId: ChampionId) => void;
 }
 
 function AdviceBlock({
@@ -89,6 +91,8 @@ export function GameBoard({
   advice,
   chosenIndex,
   onChoose,
+  focus,
+  onToggleFocus,
 }: GameBoardProps) {
   const showChoice = snapshot !== null && (!snapshot.localPlayerIdentified || chosenIndex !== null);
   return (
@@ -122,6 +126,8 @@ export function GameBoard({
               champions={champions}
               items={items}
               iconVersion={iconVersion}
+              {...(focus !== undefined ? { focus } : {})}
+              {...(onToggleFocus !== undefined ? { onToggleFocus } : {})}
             />
           )}
         </>

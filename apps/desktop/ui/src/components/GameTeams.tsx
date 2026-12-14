@@ -20,6 +20,9 @@ export interface GameTeamsProps {
   champions: readonly Champion[];
   items: ReadonlyMap<number, ItemIconInfo>;
   iconVersion: string | null;
+  /** Champions the player highlighted for the item model. */
+  focus?: ReadonlySet<ChampionId>;
+  onToggleFocus?: (championId: ChampionId) => void;
 }
 
 function PlayerRow({
@@ -27,7 +30,11 @@ function PlayerRow({
   iconFor,
   items,
   iconVersion,
+  focus,
+  onToggleFocus,
 }: {
+  focus?: ReadonlySet<ChampionId> | undefined;
+  onToggleFocus?: ((championId: ChampionId) => void) | undefined;
   row: GamePlayerRow;
   iconFor: (id: ChampionId | null) => string | null;
   items: ReadonlyMap<number, ItemIconInfo>;
@@ -64,6 +71,19 @@ function PlayerRow({
         </p>
         <p className="text-sm text-slate-600 dark:text-slate-300">{stats}</p>
       </div>
+      {onToggleFocus !== undefined && row.championId !== null && !row.isMe && (
+        <button
+          type="button"
+          aria-pressed={focus?.has(row.championId) === true}
+          aria-label={strings.gameFocusLabel(row.championName)}
+          onClick={() => {
+            if (row.championId !== null) onToggleFocus(row.championId);
+          }}
+          className="rounded-lg border border-slate-300 px-3 py-2 text-sm aria-pressed:border-amber-500 aria-pressed:bg-amber-100 aria-pressed:text-amber-900 dark:border-slate-600"
+        >
+          {strings.gameFocus}
+        </button>
+      )}
       <div className="flex flex-wrap gap-1">
         {row.items.length === 0 ? (
           <span className="text-xs text-slate-500 dark:text-slate-400">{strings.gameNoItems}</span>
@@ -82,7 +102,14 @@ function PlayerRow({
   );
 }
 
-export function GameTeams({ teams, champions, items, iconVersion }: GameTeamsProps) {
+export function GameTeams({
+  teams,
+  champions,
+  items,
+  iconVersion,
+  focus,
+  onToggleFocus,
+}: GameTeamsProps) {
   const icons = new Map(champions.map((c) => [c.id, c.icon]));
   const iconFor = (id: ChampionId | null): string | null => {
     const icon = id === null ? undefined : icons.get(id);
@@ -101,6 +128,8 @@ export function GameTeams({ teams, champions, items, iconVersion }: GameTeamsPro
                 iconFor={iconFor}
                 items={items}
                 iconVersion={iconVersion}
+                focus={focus}
+                onToggleFocus={onToggleFocus}
               />
             ))}
           </ul>

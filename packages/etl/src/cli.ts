@@ -16,6 +16,7 @@
  */
 import { RiotAuthError } from './riot';
 import { CliError, EXIT, UsageError } from './cli-args';
+import { itemModelReportCommand } from './commands/item-model-report';
 import { staticCommand } from './commands/static';
 import { backtestCommand } from './commands/backtest';
 import { tunePriorsCommand } from './commands/tune-priors';
@@ -49,6 +50,7 @@ import { log, type Command, findCommand, formatHelp, isHelpFlag } from './comman
 
 const COMMANDS: readonly Command[] = [
   staticCommand,
+  itemModelReportCommand,
   backtestCommand,
   tunePriorsCommand,
   validateTagsCommand,

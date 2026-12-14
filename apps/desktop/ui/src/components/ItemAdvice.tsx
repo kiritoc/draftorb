@@ -10,6 +10,7 @@
 import type { ItemIconInfo } from '../data/items';
 import type { ItemAdviceView, ItemOptionView } from '../game/item-advice';
 import { strings } from '../strings';
+import { DraftAdvice } from './DraftAdvice';
 import { ItemIcon } from './ItemIcon';
 
 export interface ItemAdviceProps {
@@ -58,6 +59,14 @@ function OptionCard({
 }
 
 export function ItemAdvice({ advice, iconVersion }: ItemAdviceProps) {
+  if (advice.kind === 'draft') {
+    return (
+      <section aria-label={strings.gameAdviceTitle} className="space-y-3">
+        <h2 className="text-lg font-semibold">{strings.gameAdviceTitle}</h2>
+        <DraftAdvice draft={advice.draft} iconVersion={iconVersion} />
+      </section>
+    );
+  }
   return (
     <section aria-label={strings.gameAdviceTitle} className="space-y-3">
       <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">

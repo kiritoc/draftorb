@@ -16,7 +16,9 @@ import {
   championsMapSchema,
   enemyPairTableSchema,
   itemBuildExportSchema,
+  championProfilesSchema,
   itemClassesExportSchema,
+  itemShopSchema,
   itemsMapSchema,
   laneFullTableSchema,
   laneVsTableSchema,
@@ -104,6 +106,8 @@ const PICK_DATA_FILE_SCHEMAS: Readonly<Record<string, z.ZodType>> = {
   'pick-rate.json': pickRateSchema,
   'pick-rate-samples.json': pickRateSamplesSchema,
   'item-classes.json': itemClassesExportSchema,
+  'item-shop.json': itemShopSchema,
+  'champion-profiles.json': championProfilesSchema,
   'state-scale.json': stateScaleExportSchema,
   'patch-meta.json': patchMetaSchema,
 };

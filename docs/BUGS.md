@@ -6,6 +6,7 @@ Severity: S1 blocker, S2 major, S3 minor, S4 cosmetic. Status: OPEN, INVESTIGATI
 
 | ID    | Sev | Area           | Title                                                                                                                                                                                                                                                                  | Status | Found by/date              | Ticket                       |
 | ----- | --- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | -------------------------- | ---------------------------- |
+| B-188 | S2  | engine+etl     | Rule item advice ignores the champion and proposes mode items (Guardian's Orb/Blade)                                                                                                                                                                                   | FIXED  | owner/2026-12-13           | feat/draft-item-model        |
 | B-187 | S2  | etl            | Mode-exclusive items (Arena, Doom Bots) flagged only on Data Dragon map `11` were classified `starter`/`completed` and proposed by the game screen's item advice (e.g. "Atma's Reckoning" 663039, "Gambler's Blade" 667101) — they do not exist in ranked SR 5v5       | FIXED  | owner/2026-12-12           | fix/b-185-item-mode-variants |
 | B-186 | S3  | etl            | `classifyItem` recognizes quest rewards by a fixed id list: a new support reward would be classed `completed`                                                                                                                                                          | OPEN   | BL-046/2026-12-12          | —                            |
 | B-185 | S4  | desktop        | The game-screen test fixtures class item 3850 as a `starter` named "World Atlas"; in 16.22 World Atlas is 3865 (`quest_line`) and 3850 is `excluded`                                                                                                                   | OPEN   | BL-046/2026-12-12          | —                            |
@@ -189,6 +190,14 @@ Review notes that predate the bug log live in [Review history](#review-history) 
 - Fix (commit/ticket): none yet.
 
 ## Fixed
+
+### B-188 — Rule item advice ignores the champion and proposes mode items — FIXED
+
+- Severity / Area: S2 / engine+etl+desktop (`recommendItems` analytic fallback).
+- Steps to reproduce: open the Game screen at 0:00 as a support on patch 16.24.
+- Expected / Actual: expected World Atlas; actual Atma's Reckoning and Guardian's items, World Atlas under "Did less well here"; later slots suggest ability-power items to a tank.
+- Suspected cause: B-187 keeps items flagged on several maps, and the analytic score has no champion input.
+- Fix: D-177. Takes effect once the static import and export have run.
 
 ### B-187 — Mode-exclusive items leaked into item advice via the lone map-11 flag — FIXED
 

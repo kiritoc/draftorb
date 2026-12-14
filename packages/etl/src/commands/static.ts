@@ -1,6 +1,6 @@
 import { performance } from 'node:perf_hooks';
 
-import { importStaticData } from '../ddragon';
+import { importItemModelData, importStaticData } from '../ddragon';
 import { log, parsePositionals, parseVersion, type Command } from './shared';
 
 async function runStatic(args: string[]): Promise<void> {
@@ -18,6 +18,9 @@ async function runStatic(args: string[]): Promise<void> {
   log.detail(`Champions: ${result.championsCount} validated -> ${result.outputPaths.champions}`);
   log.detail(`Items: ${result.itemsCount} validated -> ${result.outputPaths.items}`);
   log.detail(`Rune trees: ${result.runeTreesCount} validated -> ${result.outputPaths.runes}`);
+  for (const warning of await importItemModelData(result.version, result.outputPaths.items)) {
+    log.info(`WARNING: ${warning}`);
+  }
   log.info('Static data import complete.');
 }
 

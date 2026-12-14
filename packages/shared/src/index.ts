@@ -338,3 +338,5 @@ export {
   poolConfigSchema,
 } from './schemas/pool-config.js';
 export type { PoolConfigEntry, PoolConfig } from './schemas/pool-config.js';
+
+export * from './schemas/shop.js';

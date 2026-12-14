@@ -240,7 +240,7 @@ export const strings = {
   aboutDescription:
     'DraftOrb is a free, personal League of Legends draft companion. It is not affiliated with Riot Games.',
   aboutDataSources:
-    'Match statistics come from the Riot Games API. Champion, item and rune data and images come from Data Dragon.',
+    'Match statistics come from the Riot Games API. Champion, item and rune data and images come from Data Dragon. Shop availability and item effects come from the League of Legends Wiki (CC BY-SA 3.0).',
   legalNotice:
     'DraftOrb is not endorsed by Riot Games and does not reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games and all associated properties are trademarks or registered trademarks of Riot Games, Inc.',
   themeSettingLabel: 'Theme',
@@ -319,6 +319,48 @@ export const strings = {
   gameAdviceNoData: 'No item data is cached yet — the header shows why; restart DraftOrb to retry.',
   gameAdviceLoadFailed: (detail: string) => `Item data could not be loaded: ${detail}`,
   gameSellTitle: 'Items you could sell',
+  draftCalculated: 'Calculated for this draft',
+  draftMostBought: 'Most bought',
+  draftNoCalculated: 'Nothing to compare at this stage.',
+  draftNoPopular: 'No match data for this champion and slot.',
+  draftDisclaimer:
+    'Calculated picks are a theoretical score from item stats and effect types, not a win rate.',
+  draftLead: { ahead: 'You are ahead', even: 'Even game', behind: 'You are behind' },
+  draftContext: (lead: string, physical: string) =>
+    `${lead} (estimated from kills and items) · enemy damage ${physical} physical`,
+  draftFed: (enemies: string, allies: string) =>
+    [
+      enemies ? `Enemy threats counted: ${enemies}` : '',
+      allies ? `Fed allies counted: ${allies}` : '',
+    ]
+      .filter(Boolean)
+      .join(' · '),
+  draftDurability: (gain: string) => `+${gain} effective health against this draft`,
+  draftDamage: (gain: string) => `+${gain} damage against their resistances`,
+  draftUtility: 'Haste, movement or healing power',
+  draftTraits: {
+    antiHeal: 'Cuts their healing',
+    antiShield: 'Cuts their shields',
+    armorShred: 'Shreds armor for your physical damage',
+    magicShred: 'Shreds magic resist for your magic damage',
+    damageAmp: 'Raises your damage',
+    allySupport: 'Helps your allies',
+    damageReduction: 'Reduces damage taken',
+    spellShield: 'Blocks a spell',
+    selfShield: 'Gives you a shield',
+  },
+  draftUnmodeled: 'Passive not evaluated: scored on stats only',
+  draftSupportQuest: 'Support quest item (a rule of the role)',
+  draftTeam: (gain: string) => `Your team deals about ${gain} more damage`,
+  draftLifeline: (health: number) => `Saves you once: about ${health} extra health`,
+  draftTiming: (minutes: number) => `Finished in about ${minutes} min at your role’s income`,
+  draftFirstStep: (name: string, minutes: number) => `Buy first: ${name} (about ${minutes} min)`,
+  draftIfAhead: 'If you are ahead:',
+  draftIfBehind: 'If you are behind:',
+  draftPopular: (share: string, win: string, games: number) =>
+    `${share} of players · ${win} win rate · n≈${games}`,
+  gameFocus: 'Focus',
+  gameFocusLabel: (name: string) => `Count ${name} as a priority`,
   gameSellDisclaimer: 'Candidates if you are short a slot. Options, not orders: you decide.',
   gameSellFeatured: 'Top candidate',
   gameSellRoomLeft: 'You still have room, so no sell candidate is needed yet.',

@@ -17,6 +17,8 @@ import {
   itemClassesExportSchema,
   itemsMapSchema,
   stateScaleExportSchema,
+  championProfilesSchema,
+  itemShopSchema,
   type ChampionId,
   type Role,
 } from '@draftorb/shared';
@@ -49,12 +51,15 @@ export async function loadGameItemData(
   const { manifest } = release;
   const patch = release.latest.patch;
   const buildPath = `roles/${role}/builds/${championId}.json`;
-  const [itemsRaw, classesRaw, scaleRaw, buildRaw, tagsRaw] = await Promise.all([
+  const [itemsRaw, classesRaw, scaleRaw, buildRaw, tagsRaw, shopRaw, profilesRaw] =
+    await Promise.all([
     readListed(manifest, patch, 'items.json'),
     readListed(manifest, patch, 'item-classes.json'),
     readListed(manifest, patch, 'state-scale.json'),
     readListed(manifest, patch, buildPath),
     cacheRead('champion-tags.json'),
+    readListed(manifest, patch, 'item-shop.json'),
+    readListed(manifest, patch, 'champion-profiles.json'),
   ]);
   if (itemsRaw === undefined || classesRaw === undefined) return null;
   const build = buildRaw === undefined ? undefined : itemBuildExportSchema.parse(buildRaw);
@@ -70,5 +75,7 @@ export async function loadGameItemData(
     ...(tagsRaw !== null
       ? { championTags: championTagsMapSchema.parse(JSON.parse(tagsRaw)) }
       : {}),
+    ...(shopRaw !== undefined ? { shop: itemShopSchema.parse(shopRaw) } : {}),
+    ...(profilesRaw !== undefined ? { profiles: championProfilesSchema.parse(profilesRaw) } : {}),
   };
 }

@@ -202,7 +202,7 @@ jobs:
           ')
           if [ -z "$label" ]; then
             echo "No stored patch; skipping"
-          elif [ -f "data/public/$label/champions.json" ]; then
+          elif [ -f "data/public/$label/item-shop.json" ]; then
             echo "Static catalogs for $label already imported"
           else
             pnpm etl static "$label" || echo "::warning::static import for patch $label failed"

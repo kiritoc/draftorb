@@ -1,20 +1,48 @@
-import { itemModelReport } from '../item-model-report';
-import { log, parsePositionals, type Command } from './shared';
+import { join } from 'node:path';
 
-function runReport(args: string[]): Promise<void> {
-  const [patchDir] = parsePositionals(args, 1, 'item-model-report <export patch dir>');
-  if (patchDir === undefined) throw new Error('Give the export directory, e.g. data/public/16.24');
-  for (const row of itemModelReport(patchDir)) {
-    log.info(
-      `${row.role}: ${(row.agreement * 100).toFixed(0)}% of the model's top 3 are among the 5 most bought (${String(row.champions)} champions)`,
-    );
+import { roleSchema, type Role } from '@draftorb/shared';
+
+import { UsageError } from '../cli-args';
+import { defaultPublicDataDir, resolveRepoRoot } from '../config/paths';
+import { formatMetrics } from '../item-harness/report';
+import { itemModelReport, loadModelData } from '../item-model-report';
+import { log, type Command } from './shared';
+
+const USAGE =
+  'item-model-report [--patch-dir=data/public/16.24] [--harness=data/raw/item-harness] [--train=16.23] [--test=16.24] [--roles=SUPPORT,TOP,JUNGLE] [--per-cell=400]';
+
+async function runReport(args: string[]): Promise<void> {
+  const values = new Map<string, string>();
+  for (const arg of args) {
+    const match = /^--(patch-dir|harness|train|test|roles|per-cell)=(.+)$/.exec(arg);
+    if (match?.[1] === undefined || match[2] === undefined) {
+      throw new UsageError(`Unknown argument "${arg}".\nUsage: ${USAGE}`);
+    }
+    values.set(match[1], match[2]);
   }
-  return Promise.resolve();
+  const list = (key: string, fallback: string): string[] =>
+    (values.get(key) ?? fallback).split(',').filter((v) => v !== '');
+  const roles: Role[] = list('roles', 'SUPPORT,TOP,JUNGLE').map((r) => roleSchema.parse(r));
+  const test = list('test', '16.24');
+  const patchDir = values.get('patch-dir') ?? join(defaultPublicDataDir(), test[0] ?? '16.24');
+  const perCell = Number(values.get('per-cell') ?? 400);
+  if (!Number.isInteger(perCell) || perCell <= 0) throw new UsageError(USAGE);
+  const report = await itemModelReport({
+    data: loadModelData(patchDir, join(defaultPublicDataDir(), 'champion-tags.json')),
+    harnessDir: values.get('harness') ?? join(resolveRepoRoot(), 'data', 'raw', 'item-harness'),
+    trainPatches: list('train', '16.23'),
+    testPatches: test,
+    roles,
+    options: { perCell, maxSlot: 5, minChampionDecisions: 30 },
+  });
+  log.info(`Item model on recorded shop decisions (test ${test.join(',')}):`);
+  for (const line of formatMetrics(report.rows).split('\n')) log.detail(line);
+  log.info(`${report.msPerDecision.toFixed(1)} ms per decision`);
 }
 
 export const itemModelReportCommand: Command = {
   name: 'item-model-report',
-  usage: 'item-model-report <export patch dir>',
-  description: 'Compare the draft item model with observed builds',
+  usage: USAGE,
+  description: 'Compare the draft item model with recorded shop decisions, per role and slot',
   run: runReport,
 };

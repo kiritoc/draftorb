@@ -73,6 +73,10 @@ export interface HarnessSnapshotRow {
   participant_id: number;
   minute: number;
   level: number | null;
+  /**
+   * Total gold earned. Rows stored before B-120 (no `position`) hold the
+   * unspent `currentGold` instead, so `createMatchReader` nulls their gold.
+   */
   gold: number | null;
   cs: number | null;
 }
@@ -460,7 +464,10 @@ export function createMatchReader(db: Database.Database): {
     'SELECT t_ms, killer_pid, victim_pid, assist_mask FROM kill_events WHERE match_id = ? ORDER BY t_ms, seq',
   );
   const snapshots = db.prepare(
-    'SELECT participant_id, minute, level, gold, cs FROM lane_snapshots WHERE match_id = ?',
+    // Pre-B-120 rows (position NULL) stored currentGold: never read as earned gold.
+    `SELECT participant_id, minute, level,
+            CASE WHEN position IS NULL THEN NULL ELSE gold END AS gold, cs
+     FROM lane_snapshots WHERE match_id = ?`,
   );
   return {
     listMatches: (patches) => list.all(JSON.stringify(patches)) as HarnessMatchRow[],

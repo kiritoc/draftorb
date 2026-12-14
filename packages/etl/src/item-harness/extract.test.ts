@@ -8,7 +8,7 @@ import type { ItemClassEntry, Role } from '@draftorb/shared';
 
 import { migrate, openDb } from '../db';
 import { seedPatches } from '../patches.test-helpers';
-import { interpolateSnapshot, runItemHarness } from './extract';
+import { createMatchReader, interpolateSnapshot, runItemHarness } from './extract';
 import { decisionRecordSchema, type DecisionRecord } from './types';
 
 const PATCH = '16.24';
@@ -157,7 +157,7 @@ function seed(db: ReturnType<typeof openDb>): void {
   KILLS.forEach((k, i) => insertKill.run(MATCH_ID, i, k.t, k.killer, k.victim, k.mask));
   const insertSnap = db.prepare(
     `INSERT INTO lane_snapshots (match_id, participant_id, minute, ts_ms, position, level, gold, xp, cs)
-     VALUES (?, ?, ?, ?, NULL, ?, ?, 0, ?)`,
+     VALUES (?, ?, ?, ?, '100,200', ?, ?, 0, ?)`,
   );
   for (const s of SNAPSHOTS) {
     insertSnap.run(MATCH_ID, s.pid, s.minute, s.minute * 60_000, s.level, s.gold, s.cs);
@@ -278,6 +278,25 @@ describe('item harness extractor', () => {
     expect(first?.state.me).toMatchObject({ level: 6, cs: 20 });
     expect(first?.state.allies[0]).toMatchObject({ level: 5, cs: 40 });
     expect(first?.state.enemies[0]).not.toHaveProperty('level');
+  });
+
+  it('never reads pre-B-120 snapshot gold (no position, currentGold) as earned gold', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'draftorb-harness-old-'));
+    const db = openDb(join(dir, 'test.sqlite'));
+    try {
+      migrate(db);
+      seed(db);
+      db.prepare('UPDATE lane_snapshots SET position = NULL').run();
+      const row = createMatchReader(db).listMatches([PATCH])[0];
+      expect(row).toBeDefined();
+      if (row === undefined) return;
+      const snapshots = createMatchReader(db).read(row).snapshots;
+      expect(snapshots.length).toBeGreaterThan(0);
+      expect(snapshots.every((s) => s.gold === null && s.level !== null)).toBe(true);
+    } finally {
+      db.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('interpolateSnapshot starts from game-start values and extends the last slope', () => {

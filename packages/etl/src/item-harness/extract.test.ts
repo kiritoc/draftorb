@@ -280,7 +280,7 @@ describe('item harness extractor', () => {
     expect(first?.state.enemies[0]).not.toHaveProperty('level');
   });
 
-  it('never reads pre-B-120 snapshot gold (no position, currentGold) as earned gold', () => {
+  it('never reads pre-B-120 snapshot gold (currentGold) or cs (lane minions only)', () => {
     const dir = mkdtempSync(join(tmpdir(), 'draftorb-harness-old-'));
     const db = openDb(join(dir, 'test.sqlite'));
     try {
@@ -292,7 +292,9 @@ describe('item harness extractor', () => {
       if (row === undefined) return;
       const snapshots = createMatchReader(db).read(row).snapshots;
       expect(snapshots.length).toBeGreaterThan(0);
-      expect(snapshots.every((s) => s.gold === null && s.level !== null)).toBe(true);
+      expect(snapshots.every((s) => s.gold === null && s.cs === null && s.level !== null)).toBe(
+        true,
+      );
     } finally {
       db.close();
       rmSync(dir, { recursive: true, force: true });

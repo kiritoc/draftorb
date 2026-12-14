@@ -107,6 +107,8 @@ export function trainingPriors(
   records: readonly DecisionRecord[],
   roles: readonly Role[],
   patches: readonly string[],
+  /** D-022 expert rule (the export's setting); false = all players, same D-102 gate. */
+  expertOnly = true,
 ): Map<Role, ItemPriorsExport> {
   const classOf = (id: number) => profileOf(data.profiles, data.championTags, id).class;
   return new Map(
@@ -121,7 +123,7 @@ export function trainingPriors(
         role,
         cap: DEFAULT_CONFIG.evidencePlayerWeightCap,
         minPlayers: DEFAULT_CONFIG.evidenceMinDistinctPlayers,
-        expertOnly: process.env.DRAFTORB_PRIOR_ALL !== '1',
+        expertOnly,
       }),
     ]),
   );
@@ -141,6 +143,10 @@ export async function itemModelReport(input: {
   readonly rank?: RankLegendaries;
   /** Use the observed order of the training patches as the prior (default true). */
   readonly withPriors?: boolean;
+  /** Priors from all players instead of experts only (owner question, D-177). */
+  readonly allPlayerPriors?: boolean;
+  /** Score only the decisions of experts. */
+  readonly expertTestOnly?: boolean;
   readonly config?: DraftItemConfig;
   readonly options?: ReportOptions;
 }): Promise<ItemModelReport> {
@@ -165,7 +171,13 @@ export async function itemModelReport(input: {
   const priors =
     input.withPriors === false
       ? new Map<Role, ItemPriorsExport>()
-      : trainingPriors(input.data, trainRecords, input.roles, input.trainPatches);
+      : trainingPriors(
+          input.data,
+          trainRecords,
+          input.roles,
+          input.trainPatches,
+          input.allPlayerPriors !== true,
+        );
   const rank = input.rank ?? draftModelRanker(input.data, priors, input.config);
   const itemGold = (ids: readonly number[]): number =>
     ids.reduce((s, id) => s + (input.data.items[String(id)]?.goldTotal ?? 0), 0);
@@ -176,7 +188,7 @@ export async function itemModelReport(input: {
     for (let slot = 1; slot <= options.maxSlot; slot += 1) {
       const records = sample(
         (test.get(`${role}|${String(slot)}`) ?? []).filter(
-          (r) => process.env.DRAFTORB_TEST_EXPERT !== '1' || r.expert,
+          (r) => !(input.expertTestOnly ?? false) || r.expert,
         ),
         options.perCell,
       );

@@ -234,9 +234,11 @@ function loadout(
       c.outOfCombat === true;
     active.push({ effect, m, uptime: partial ? config.conditionalUptime : 1 });
   }
-  for (const { m } of active) {
+  // Stats an effect grants count for the share of the fight it is up (a
+  // stacking or takedown bonus is not there from the purchase on).
+  for (const { m, uptime } of active) {
     for (const [key, value] of Object.entries(m.stats ?? {}) as [ItemStatKey, number][]) {
-      stats[key] = (stats[key] ?? 0) + value;
+      stats[key] = (stats[key] ?? 0) + value * uptime;
     }
   }
   return {
@@ -341,9 +343,13 @@ function raw(
     if (m.selfShield !== undefined) selfShield += k * scaledAt(m.selfShield, level);
     if (m.damageReduction !== undefined) reduction *= 1 - m.damageReduction * uptime;
     if (m.regenMaxHealthPerSecond !== undefined) {
-      // Out-of-combat regeneration: worth something between fights in lane only.
+      // Out-of-combat regeneration: health back between fights (about 10 s
+      // of it), worth most in lane and half as much once fights are grouped.
       regen +=
-        m.regenMaxHealthPerSecond * (atLevel(me.hp, level) + (s.hp ?? 0)) * 10 * ctx.laneFocus;
+        m.regenMaxHealthPerSecond *
+        (atLevel(me.hp, level) + (s.hp ?? 0)) *
+        10 *
+        (0.5 + 0.5 * ctx.laneFocus);
     }
     const reach =
       effect.conditions.area === true ? ctx.alliesInFight : Math.min(1, ctx.alliesInFight);

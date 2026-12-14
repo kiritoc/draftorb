@@ -149,7 +149,13 @@ Implemented:
 
 ```
 pnpm etl migrate [db-path]     # create/upgrade SQLite (also: pnpm migrate)
-pnpm etl static [version]      # Data Dragon import -> data/public/<patch>/
+pnpm etl static [version]      # Data Dragon import -> data/public/<patch>/ (also the wiki item shop and champion profiles, D-177)
+pnpm etl item-model-data <patch>  # only item-shop.json + champion-profiles.json, for a patch already imported (D-177)
+pnpm etl item-harness [--patches=16.23,16.24]   # recorded shop decisions -> data/raw/item-harness/ (needs the DB; D-177)
+pnpm etl item-model-report [--train=16.23] [--test=16.24]  # draft item model vs recorded decisions, per role and slot
+pnpm etl item-model-calibrate [--train=16.23] [--test=16.24]  # fit the model weights (writes data/raw/reports/)
+pnpm etl item-model-scenarios  # named real-data scenarios (owner's pool)
+pnpm etl item-model-fixture    # regenerate packages/engine/test/fixtures/item-model/
 pnpm etl validate-tags         # validate data/manual/champion-tags.json (also: pnpm validate:tags)
 pnpm etl check-key [platform]  # test the Riot API key (default: euw1)
 pnpm etl players [platform]    # discover players by tier (--tiers, --quota, --reset)

@@ -167,7 +167,9 @@ async function runCalibrate(args: string[]): Promise<void> {
     fitFeatures,
     contextParams,
     config,
-    [1, 2, 4, 8, 16, 32].map((lane) => ({ lift: 1, value: 1, lane })),
+    // Reported only: the lane value keeps its fitted weight (a larger one
+    // promotes cheap items that are affordable now over what players buy).
+    [1, 2, 4].map((lane) => ({ lift: 1, value: 1, lane })),
   );
   const laneBase = laneSweep[0];
   const laneChosen =
@@ -182,12 +184,10 @@ async function runCalibrate(args: string[]): Promise<void> {
       `lane x${String(r.lane)}: fit ll ${r.ll.toFixed(4)} top3 ${(r.top3 * 100).toFixed(1)}%`,
     );
   }
-  log.info(`chosen lane multiplier: x${String(laneChosen?.lane ?? 1)}`);
-  const chosenParams = scaleContext(contextParams, {
-    lift: 1,
-    value: 1,
-    lane: laneChosen?.lane ?? 1,
-  });
+  log.info(
+    `lane multiplier admissible up to x${String(laneChosen?.lane ?? 1)}; kept at x1 (fitted)`,
+  );
+  const chosenParams = contextParams;
   const chosenValidation = meanLikelihood(validation, chosenParams, config);
   log.info(
     `validation with the chosen weights: ll ${chosenValidation.ll.toFixed(4)} top3 ${(chosenValidation.top3 * 100).toFixed(1)}%`,

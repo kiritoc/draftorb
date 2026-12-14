@@ -57,6 +57,7 @@ function pick(itemId: number, over: Partial<DraftPick> = {}): DraftPick {
     firstStep: null,
     prior: null,
     gains: NO_GAINS,
+    afterLane: false,
     ...over,
   };
 }
@@ -97,6 +98,13 @@ function openingSnapshot() {
 }
 
 const nameOf = (id: number): string => ITEMS[String(id)]?.name ?? `Item ${id}`;
+
+describe('draftPickCaveats', () => {
+  it('says when a first item is finished only after the lane phase', () => {
+    expect(draftPickCaveats(pick(3083, { afterLane: true }))).toContain(strings.draftAfterLane);
+    expect(draftPickCaveats(pick(3190))).toEqual([]);
+  });
+});
 
 describe('draftReasonLine', () => {
   it('phrases the observed share as an observation at its level, never a win rate', () => {

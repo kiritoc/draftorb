@@ -464,9 +464,11 @@ export function createMatchReader(db: Database.Database): {
     'SELECT t_ms, killer_pid, victim_pid, assist_mask FROM kill_events WHERE match_id = ? ORDER BY t_ms, seq',
   );
   const snapshots = db.prepare(
-    // Pre-B-120 rows (position NULL) stored currentGold: never read as earned gold.
+    // Pre-B-120 rows (position NULL) stored currentGold and lane minions only:
+    // never read them as earned gold or as the game's creep score (B-189).
     `SELECT participant_id, minute, level,
-            CASE WHEN position IS NULL THEN NULL ELSE gold END AS gold, cs
+            CASE WHEN position IS NULL THEN NULL ELSE gold END AS gold,
+            CASE WHEN position IS NULL THEN NULL ELSE cs END AS cs
      FROM lane_snapshots WHERE match_id = ?`,
   );
   return {

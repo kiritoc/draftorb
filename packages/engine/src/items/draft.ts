@@ -114,6 +114,8 @@ export interface DraftPick {
   readonly prior: PriorShare | null;
   /** Term gains of the finished inventory over the current one. */
   readonly gains: Terms;
+  /** First item that cannot be finished before the lane phase ends (D-020). */
+  readonly afterLane: boolean;
 }
 
 export interface DraftItemResult {
@@ -408,6 +410,18 @@ export function recommendDraftItems(input: DraftItemInput): DraftItemResult {
           });
 
   const slotKey = String(Math.min(ctx.slot, 5));
+  // The first item is a lane item (D-177): one that cannot be finished
+  // before the lane phase ends (D-020 laneEndSeconds) at this role's income
+  // and the estimated gold in hand ranks after those that can, as long as
+  // enough of them remain to fill the picks. Later slots are not affected.
+  const laneEnd = DEFAULT_ITEM_CONTEXT_CONFIG.laneEndSeconds;
+  const firstItem = ctx.slot === 1 && input.stage !== 'starter' && state.time < laneEnd;
+  const afterLane = (p: Planned): boolean => firstItem && state.time + p.seconds > laneEnd;
+  const laneFirst = (scored: readonly Scored[]): Scored[] => {
+    const inLane = scored.filter((x) => !afterLane(x.planned));
+    if (!firstItem || inLane.length < config.topItems) return [...scored];
+    return [...inLane, ...scored.filter((x) => afterLane(x.planned))];
+  };
   const waitScale = ctx.baseHorizonSeconds / Math.max(ctx.horizonSeconds, 1);
   const toPick = (s: Scored, all: readonly Scored[], sd: number, w: TermWeights): DraftPick => {
     const p = s.planned;
@@ -478,6 +492,7 @@ export function recommendDraftItems(input: DraftItemInput): DraftItemResult {
       firstStep: p.firstStep,
       prior: s.prior,
       gains,
+      afterLane: afterLane(p),
     };
   };
 
@@ -504,7 +519,8 @@ export function recommendDraftItems(input: DraftItemInput): DraftItemResult {
 
   const mainKind: Kind = input.stage === 'starter' ? 'starter' : 'legendary';
   const mainPlanned = plan(mainKind);
-  const main = rank(mainKind, slotKey, weights, mainPlanned);
+  const ranked = rank(mainKind, slotKey, weights, mainPlanned);
+  const main = { ...ranked, scored: laneFirst(ranked.scored) };
   const picks = main.scored
     .slice(0, config.topItems)
     .map((s) => toPick(s, main.scored, main.sd, weights));
@@ -526,8 +542,8 @@ export function recommendDraftItems(input: DraftItemInput): DraftItemResult {
             // The observed lifts follow the forced lead too, not the real one.
             const label = leadLabel(v, config);
             const keys = { ...contextKeys, team: `team:${label}`, me: `me:${label}` };
-            return rank(mainKind, slotKey, w, mainPlanned, keys)
-              .scored.slice(0, config.topItems)
+            return laneFirst(rank(mainKind, slotKey, w, mainPlanned, keys).scored)
+              .slice(0, config.topItems)
               .map((s) => s.planned.itemId);
           };
           return { ahead: forced(1), behind: forced(-1) };

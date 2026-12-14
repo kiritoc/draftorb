@@ -10,8 +10,9 @@
  *   bought by this champion's class in this role at this slot (test patch,
  *   the scenario's own game excluded);
  * - conditions: no top-3 item has an effect the engine reports inactive;
- * - affordable: the top pick is finished within the slot's horizon at the
- *   estimated gold in hand and role income.
+ * - affordable: the first item's top pick is finished before the lane ends
+ *   (D-020), a later one within the slot's horizon, at the estimated gold in
+ *   hand and the role's measured income.
  */
 
 import {
@@ -144,7 +145,13 @@ export function runScenarios(input: {
       bought: name(record.bought),
       observed: top3.some((p) => observedTop5.includes(p.itemId)),
       conditions: inactive.length === 0,
-      affordable: (top3[0]?.seconds ?? Infinity) <= horizon,
+      // First item: finished before the lane ends (the engine's lane-first
+      // rule); later items: within the slot's horizon.
+      affordable:
+        spec.slot === 1
+          ? record.decisionAt + (top3[0]?.seconds ?? Infinity) <=
+            DEFAULT_ITEM_CONTEXT_CONFIG.laneEndSeconds
+          : (top3[0]?.seconds ?? Infinity) <= horizon,
       inactive,
       firstSeconds: top3[0]?.seconds ?? 0,
       horizonSeconds: horizon,

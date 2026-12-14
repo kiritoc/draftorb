@@ -369,6 +369,7 @@ export const strings = {
   draftSoon: (minutes: number) => `Finished in about ${minutes} min`,
   draftNotValued: (names: string) => `Not valued: ${names}`,
   draftInactive: (names: string) => `Inactive now: ${names}`,
+  draftAfterLane: 'Finished only after the laning phase at your role’s income',
   draftSupportQuest: 'Support quest item (a rule of the role)',
   draftTiming: (minutes: number) => `Finished in about ${minutes} min at your role’s income`,
   draftAffordableNow: 'Affordable now with your estimated gold',

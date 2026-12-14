@@ -126,6 +126,7 @@ export function draftPickCaveats(pick: DraftPick): string[] {
   return [
     ...(pick.unvalued.length > 0 ? [strings.draftNotValued(pick.unvalued.join(', '))] : []),
     ...(pick.inactive.length > 0 ? [strings.draftInactive(pick.inactive.join(', '))] : []),
+    ...(pick.afterLane ? [strings.draftAfterLane] : []),
   ];
 }
 

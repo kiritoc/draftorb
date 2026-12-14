@@ -69,6 +69,14 @@ export interface DraftItemConfig {
   readonly goldCurve: Readonly<Record<Role, Curve>>;
   /** Measured: average level by minute, per role (16.24 timelines). */
   readonly levelCurve: Readonly<Record<Role, Curve>>;
+  /**
+   * Measured: share of the income that goes to the next finished item, per
+   * role and slot 1..5 (wards, consumables, boots and components of other
+   * items take the rest). Fitted as predicted / actual time from the shop
+   * decision to the purchase on 16.24 decisions (`item-harness`); slots 4-5
+   * reuse slot 3; MID and ADC reuse TOP (not measured, minimal roles).
+   */
+  readonly incomeShare: Readonly<Record<Role, readonly number[]>>;
   /** Game values used to adjust earned gold for kills, assists and minions. */
   readonly goldPer: { readonly kill: number; readonly assist: number; readonly minion: number };
   /** Measured: average kills, assists and minions per minute per role, the curve's own share. */
@@ -125,30 +133,30 @@ const DEFAULTS: DraftItemConfig = {
   // 16.24). MID and ADC are not calibrated (D-097: minimal roles): priors.
   termWeights: {
     TOP: {
-      durability: 1.78,
-      damage: 1.05,
-      allyProtect: 0.000105,
+      durability: 1.74,
+      damage: 1.03,
+      allyProtect: 0.000104,
       teamAmp: 0.000119,
-      counter: 3.17,
-      utility: 0.000103,
+      counter: 3.23,
+      utility: 0.000102,
     },
     JUNGLE: {
-      durability: 1.43,
-      damage: 1.63,
-      allyProtect: 1.66,
-      teamAmp: 0.000124,
-      counter: 1.27,
-      utility: 0.0001,
+      durability: 1.29,
+      damage: 1.45,
+      allyProtect: 1.7,
+      teamAmp: 0.000121,
+      counter: 1.56,
+      utility: 0.000101,
     },
     MID: { durability: 0.7, damage: 1.2, allyProtect: 0.3, teamAmp: 0.6, counter: 1, utility: 1 },
     ADC: { durability: 0.5, damage: 1.3, allyProtect: 0.2, teamAmp: 0.4, counter: 1, utility: 0.8 },
     SUPPORT: {
-      durability: 0.622,
+      durability: 0.657,
       damage: 0.661,
-      allyProtect: 3.62,
-      teamAmp: 0.744,
-      counter: 0.121,
-      utility: 0.228,
+      allyProtect: 4.07,
+      teamAmp: 0.378,
+      counter: 0.00586,
+      utility: 0.226,
     },
   },
   classScale: {
@@ -159,18 +167,19 @@ const DEFAULTS: DraftItemConfig = {
     marksman: { ...flat(1), durability: 0.5, damage: 1.3 },
     enchanter: { ...flat(1), durability: 0.6, damage: 0.6, allyProtect: 1.4 },
   },
-  // Calibrated together with termWeights (run `calibration-final3`): the
-  // fitted lift, context and lane weights were then multiplied by 32, 4 and
-  // 2 by the D-177 rule (largest multipliers keeping top-3 agreement on the
-  // fit decisions within 1 point and log-likelihood within 0.1).
-  analyticWeight: { TOP: 0.337, JUNGLE: 0.432, MID: 0.3, ADC: 0.3, SUPPORT: 0.00129 },
-  contextWeight: { TOP: 0.00288, JUNGLE: 0.00444, MID: 0.1, ADC: 0.1, SUPPORT: 1.67 },
-  liftWeight: { profile: 0.291, team: 0.171, me: 0.217 },
+  // Calibrated together with termWeights (run `calibration-final4`): the
+  // fitted lift and context weights were then multiplied by 32 and 4 by the
+  // D-177 rule (the admissible pair that changes the top pick most often,
+  // admissible = top-3 agreement on the fit decisions within 1 point and
+  // log-likelihood within 0.1 of the fit). The lane weight is the fitted one.
+  analyticWeight: { TOP: 0.343, JUNGLE: 0.442, MID: 0.3, ADC: 0.3, SUPPORT: 0.00446 },
+  contextWeight: { TOP: 0.000461, JUNGLE: 0.000525, MID: 0.1, ADC: 0.1, SUPPORT: 1.48 },
+  liftWeight: { profile: 0.204, team: 0.0837, me: 0.122 },
   liftStrength: 150,
-  affordWeight: { TOP: 0.193, JUNGLE: 0.218, MID: 0.2, ADC: 0.2, SUPPORT: 0.0567 },
-  laneValueWeight: { TOP: 14.3, JUNGLE: 12.1, MID: 6, ADC: 6, SUPPORT: 5.81 },
-  priorStrength: { role: 186, klass: 194, champion: 10.9 },
-  analyticTemperature: 0.393,
+  affordWeight: { TOP: 0.109, JUNGLE: 0.0551, MID: 0.2, ADC: 0.2, SUPPORT: 0.0196 },
+  laneValueWeight: { TOP: 8.31, JUNGLE: 6.79, MID: 3, ADC: 3, SUPPORT: 3.42 },
+  priorStrength: { role: 195, klass: 196, champion: 11.0 },
+  analyticTemperature: 0.37,
   laneFocus: [0.65, 0.35, 0.15, 0, 0],
   horizonSeconds: [480, 600, 720, 900, 900],
   timingHorizonScale: 0.25,
@@ -257,6 +266,13 @@ const DEFAULTS: DraftItemConfig = {
       [20, 11.5],
       [25, 13.5],
     ],
+  },
+  incomeShare: {
+    SUPPORT: [0.79, 0.43, 0.4, 0.4, 0.4],
+    TOP: [0.96, 0.81, 0.76, 0.76, 0.76],
+    JUNGLE: [0.89, 0.71, 0.42, 0.42, 0.42],
+    MID: [0.96, 0.81, 0.76, 0.76, 0.76],
+    ADC: [0.96, 0.81, 0.76, 0.76, 0.76],
   },
   goldPer: { kill: 300, assist: 150, minion: 21 },
   expectedPerMinute: {

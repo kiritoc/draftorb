@@ -6,10 +6,13 @@ Severity: S1 blocker, S2 major, S3 minor, S4 cosmetic. Status: OPEN, INVESTIGATI
 
 | ID    | Sev | Area           | Title                                                                                                                                                                                                                                                                  | Status | Found by/date              | Ticket                       |
 | ----- | --- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | -------------------------- | ---------------------------- |
-| B-188 | S2  | engine+etl     | Rule item advice ignores the champion and proposes mode items (Guardian's Orb/Blade)                                                                                                                                                                                   | FIXED  | owner/2026-12-13           | feat/draft-item-model        |
+| B-191 | S3  | engine         | Draft item model: an owned uniqueness-group member blocked its own upgrade (owning a Tear hid every Tear upgrade)                                                                                                                                                      | FIXED  | D-177 tests/2026-12-14     | feat/draft-item-model        |
+| B-190 | S4  | docs           | D-177 and B-188 are used twice: the unmerged branch `docs/b-188-item-advice-coverage` gives both ids to a different proposal (coarse lane-phase contexts)                                                                                                              | OPEN   | D-177 rework/2026-12-14    | —                            |
+| B-189 | S3  | etl            | `lane_snapshots.gold` mixes two meanings: rows stored before B-120 (no `position`, 4,800 of the 6,400 16.23 timelines) hold `currentGold`, newer rows `totalGold`                                                                                                      | OPEN   | D-177 rework/2026-12-14    | —                            |
+| B-188 | S2  | engine+etl     | Rule item advice ignores the champion and proposes mode items (Guardian's Orb/Blade); the first draft model then ranked Warmog's Armor first for Shen SUPPORT                                                                                                          | OPEN   | owner/2026-12-13           | feat/draft-item-model        |
 | B-187 | S2  | etl            | Mode-exclusive items (Arena, Doom Bots) flagged only on Data Dragon map `11` were classified `starter`/`completed` and proposed by the game screen's item advice (e.g. "Atma's Reckoning" 663039, "Gambler's Blade" 667101) — they do not exist in ranked SR 5v5       | FIXED  | owner/2026-12-12           | fix/b-185-item-mode-variants |
 | B-186 | S3  | etl            | `classifyItem` recognizes quest rewards by a fixed id list: a new support reward would be classed `completed`                                                                                                                                                          | OPEN   | BL-046/2026-12-12          | —                            |
-| B-185 | S4  | desktop        | The game-screen test fixtures class item 3850 as a `starter` named "World Atlas"; in 16.22 World Atlas is 3865 (`quest_line`) and 3850 is `excluded`                                                                                                                   | OPEN   | BL-046/2026-12-12          | —                            |
+| B-185 | S4  | desktop        | The game-screen test fixtures class item 3850 as a `starter` named "World Atlas"; in 16.22 World Atlas is 3865 (`quest_line`) and 3850 is `excluded`                                                                                                                   | FIXED  | BL-046/2026-12-12          | feat/draft-item-model        |
 | B-184 | S3  | engine+etl     | `backtest draft` rebuilt every lookup table index inside each `recommend()` call, so the scheduled run exceeded its 30-minute bound on every ETL workflow run (holdout eval ~66 ms/match, validation eval ~39 ms/match)                                                | FIXED  | profiling/2026-12-12       | fix/b-184-backtest-indexes   |
 | B-183 | S2  | etl            | `publish-public` refused any publishable file above its 8 MiB scan cap, so the scheduled "Build public aggregates archive" step failed on `16.24/roles/TOP/enemy-pairs.json` and the `data-latest` asset was never updated                                             | FIXED  | ETL run/2026-12-11         | fix/b-183-publish-scan-cap   |
 | B-182 | S3  | etl            | The frozen `backtest draft` report (run by every scheduled ETL since BL-078) trained on and evaluated sealed holdout matches, which D-161 item 2 keeps out of every training step and every scheduled evaluation                                                       | FIXED  | code review/2026-12-11     | feat/d161-rolling-harness    |
@@ -154,13 +157,41 @@ Review notes that predate the bug log live in [Review history](#review-history) 
 
 ## Open (details)
 
-### B-185 — Game-screen fixtures mislabel World Atlas — OPEN
+### B-191 — An owned group member blocked its own upgrade — FIXED
+
+- Severity / Area: S3 / engine (`packages/engine/src/items/draft.ts` `prepareDraft`).
+- Steps to reproduce: own Tear of the Goddess (group `Manaflow`) and rank the next item with the draft item model.
+- Expected / Actual: the items built from the Tear stay candidates; actual every item of the group was dropped, the Tear's upgrades included.
+- Fix: a group blocks a candidate only when the owned member is not one of its own components (recipe tree). Regression test in `packages/engine/test/draft-items.test.ts` ("still proposes the upgrade of an owned group member it is built from").
+
+### B-190 — D-177 and B-188 ids used twice — OPEN
+
+- Severity / Area: S4 / docs (`docs/DECISIONS.md`, `docs/BUGS.md`).
+- Evidence: the unmerged branch `origin/docs/b-188-item-advice-coverage` (commit 9272a4e) records "D-177 — Preserve coarse lane-phase item contexts" and "B-188 — Early item advice recommends raw-stat items for Nami SUPPORT", while this branch uses D-177 for the draft item model and B-188 for the rule-advice bug.
+- Fix: none yet; the owner chooses which branch keeps the ids. Its Nami SUPPORT case is covered by the D-177 scenarios (see D-177 amendment).
+
+### B-189 — `lane_snapshots.gold` has two meanings — OPEN
+
+- Severity / Area: S3 / etl (`packages/etl/src/timeline-snapshots.ts`, table `lane_snapshots`).
+- Evidence (local database, 2026-12-14): on 16.23, 48,000 of 64,000 rows have no `position`; their mean `gold` at minute 10 is 1,360 while rows with a position average 3,664, and item value alone already exceeds 1,360 by then. The pre-B-120 extractor stored the unspent `currentGold`; the current one stores `totalGold` (falling back to `currentGold`).
+- Impact: any reader of `gold` mixes both. The item harness (`packages/etl/src/item-harness/extract.ts`) reads gold only from rows with a position; the D-177 gold curves were measured on those rows only.
+- Fix: none yet (a backfill from stored timelines, or a column for the meaning).
+
+### B-188 — Rule item advice ignores the champion and proposes mode items — OPEN
+
+- Severity / Area: S2 / engine+etl+desktop (`recommendItems` analytic fallback; then the D-177 draft item model).
+- Steps to reproduce: open the Game screen at 0:00 as a support on patch 16.24; later, with the first D-177 draft model, open it as Shen SUPPORT with no finished item.
+- Expected / Actual: expected World Atlas, then a first item a support finishes in lane; actual Atma's Reckoning and Guardian's items, then Warmog's Armor first (3,100 gold; its Heart needs 2,000 bonus health, which the item alone does not reach).
+- Cause of the Warmog case (measured on the patch as received): see the D-177 amendment, "Diagnosis".
+- Fix (branch `feat/draft-item-model`, not released): the reworked D-177 model; on the recorded 16.24 Shen SUPPORT first-item decision its top 3 is Locket of the Iron Solari, Zeke's Convergence and Knight's Vow; Warmog's Armor (and Heartsteel) cannot be finished before the lane ends at a support's income and rank after them. Status stays OPEN until the owner accepts D-177 and a release ships `item-shop.json` version 2 and `roles/<ROLE>/item-priors.json`; without them the app keeps the previous advice.
+
+### B-185 — Game-screen fixtures mislabel World Atlas — FIXED
 
 - Severity / Area: S4 / desktop tests (`apps/desktop/ui/src/game/test-fixtures.ts`)
 - Steps to reproduce: compare `ITEMS['3850']` and `CLASSES` there with `data/item-classes.generated.json`.
 - Expected / Actual: World Atlas is 3865, class `quest_line`; the fixture uses 3850, class `starter`.
 - Impact: no product behavior. A test reusing these fixtures for quest-item cases would check the wrong class; the BL-046 tests use the real ids.
-- Fix (commit/ticket): none yet (outside BL-046).
+- Fix (commit/ticket): `feat/draft-item-model` — the fixtures use World Atlas 3865 (`quest_line`) and 16.24 stats; the tests no longer rely on 3850.
 
 ### B-186 — New quest rewards would be classed `completed` — OPEN
 
@@ -190,14 +221,6 @@ Review notes that predate the bug log live in [Review history](#review-history) 
 - Fix (commit/ticket): none yet.
 
 ## Fixed
-
-### B-188 — Rule item advice ignores the champion and proposes mode items — FIXED
-
-- Severity / Area: S2 / engine+etl+desktop (`recommendItems` analytic fallback).
-- Steps to reproduce: open the Game screen at 0:00 as a support on patch 16.24.
-- Expected / Actual: expected World Atlas; actual Atma's Reckoning and Guardian's items, World Atlas under "Did less well here"; later slots suggest ability-power items to a tank.
-- Suspected cause: B-187 keeps items flagged on several maps, and the analytic score has no champion input.
-- Fix: D-177. Takes effect once the static import and export have run.
 
 ### B-187 — Mode-exclusive items leaked into item advice via the lone map-11 flag — FIXED
 

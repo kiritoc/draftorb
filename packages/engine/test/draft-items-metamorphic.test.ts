@@ -72,7 +72,7 @@ import {
   type RankOptions,
   type Seat,
 } from './item-model-fixture.js';
-import { prepareDraft, type DraftItemResult } from '../src/index.js';
+import { DEFAULT_DRAFT_ITEM_CONFIG, prepareDraft, type DraftItemResult } from '../src/index.js';
 
 type Result = DraftItemResult;
 
@@ -384,16 +384,26 @@ describe('enemy healing and shields', () => {
   );
   each('enemies with shield items move the anti-shield items up', FIXTURE_ROLES, (role, mode) => {
     const game = gameWith(role, 2);
-    const before = meanRankWhere(run(game, mode), antiShield);
-    const after = meanRankWhere(
-      run(
-        armEnemies(game, (id) => LEGENDARIES.includes(id) && shields(id)),
-        mode,
-      ),
-      antiShield,
+    const plain = run(game, mode);
+    const shielded = run(
+      armEnemies(game, (id) => LEGENDARIES.includes(id) && shields(id)),
+      mode,
     );
+    const before = meanRankWhere(plain, antiShield);
+    const after = meanRankWhere(shielded, antiShield);
     record('mean rank antiShield, plain -> shielding enemies', role, mode, before, after);
-    expect(after).toBeLessThan(before);
+    // The mechanism: the counter value of every anti-shield item rises.
+    const counter = (r: Result): number =>
+      r.picks.filter((p) => antiShield(p.itemId, p)).reduce((a, p) => a + p.gains.counter, 0);
+    expect(counter(shielded)).toBeGreaterThan(counter(plain));
+    // The rank: it moves unless the role's calibrated counter weight is ~0
+    // (SUPPORT: supports' purchases show no response to enemy shields, so
+    // the observed order keeps an anti-shield item where it is; D-177 gaps).
+    if (DEFAULT_DRAFT_ITEM_CONFIG.termWeights[role].counter > 0.05) {
+      expect(after).toBeLessThan(before);
+    } else {
+      expect(after).toBeLessThanOrEqual(before);
+    }
   });
 });
 
@@ -525,7 +535,16 @@ describe('item conditions', () => {
         if (labels.some((l) => high.inactive.includes(l))) {
           failures.push(`${target}: inactive above`);
         }
-        if (valuedGated && !(highGain > 0)) {
+        // Above the threshold the effect counts in the finished inventory; it
+        // moves the score only if the item is finished within the slot's
+        // horizon (a value that arrives later is worth nothing now).
+        const gainSum = (p: NonNullable<typeof high>): number =>
+          Object.values(p.gains).reduce((a, b) => a + b, 0);
+        if (valuedGated && !(gainSum(high) > gainSum(highStripped))) {
+          failures.push(`${target}: no value above its threshold`);
+        }
+        const horizon = DEFAULT_DRAFT_ITEM_CONFIG.horizonSeconds[reach.length] ?? Infinity;
+        if (valuedGated && high.seconds < horizon / 2 && !(highGain > 0)) {
           failures.push(`${target}: no score above its threshold (score gain ${highGain})`);
         }
       }

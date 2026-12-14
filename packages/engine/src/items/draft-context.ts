@@ -223,7 +223,9 @@ export function buildContext(input: ContextInput, config: DraftItemConfig): Game
   const lvl = levels(state.me, state.time, role, config, horizonSeconds / 2);
   const income = config.goldCurve[role ?? 'TOP'];
   const minutes = state.time / 60;
-  const goldPerSecond = (curveAt(income, minutes + 1) - curveAt(income, minutes)) / 60;
+  const goldPerSecond =
+    ((curveAt(income, minutes + 1) - curveAt(income, minutes)) / 60) *
+    at(config.incomeShare[role ?? 'TOP']);
 
   // Roles from the game client: lane opponents and junglers.
   const roleOf = new Map<ChampionId, Role>();

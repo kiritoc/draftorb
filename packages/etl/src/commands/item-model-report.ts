@@ -12,12 +12,15 @@ import { itemModelReport, loadModelData } from '../item-model-report';
 import { log, type Command } from './shared';
 
 const USAGE =
-  'item-model-report [--patch-dir=data/public/16.24] [--harness=data/raw/item-harness] [--train=16.23] [--test=16.24] [--roles=SUPPORT,TOP,JUNGLE] [--per-cell=400] [--priors=on|off] [--config=calibration.json]';
+  'item-model-report [--patch-dir=data/public/16.24] [--harness=data/raw/item-harness] [--train=16.23] [--test=16.24] [--roles=SUPPORT,TOP,JUNGLE] [--per-cell=400] [--priors=on|off] [--config=calibration.json] [--prior-players=experts|all] [--test-players=all|experts]';
 
 async function runReport(args: string[]): Promise<void> {
   const values = new Map<string, string>();
   for (const arg of args) {
-    const match = /^--(patch-dir|harness|train|test|roles|per-cell|priors|config)=(.+)$/.exec(arg);
+    const match =
+      /^--(patch-dir|harness|train|test|roles|per-cell|priors|config|prior-players|test-players)=(.+)$/.exec(
+        arg,
+      );
     if (match?.[1] === undefined || match[2] === undefined) {
       throw new UsageError(`Unknown argument "${arg}".\nUsage: ${USAGE}`);
     }
@@ -37,6 +40,8 @@ async function runReport(args: string[]): Promise<void> {
     testPatches: test,
     roles,
     withPriors: values.get('priors') !== 'off',
+    allPlayerPriors: values.get('prior-players') === 'all',
+    expertTestOnly: values.get('test-players') === 'experts',
     ...(values.get('config') !== undefined
       ? {
           config: {

@@ -114,6 +114,8 @@ export interface GameContext {
   /** 0..1: how much the next item is for the lane rather than the whole team. */
   readonly laneFocus: number;
   readonly horizonSeconds: number;
+  /** The slot's horizon before composition timing moved it. */
+  readonly baseHorizonSeconds: number;
   readonly goldInHand: number;
   readonly goldPerSecond: number;
   readonly enemies: readonly Fighter[];
@@ -338,6 +340,7 @@ export function buildContext(input: ContextInput, config: DraftItemConfig): Game
     slot,
     laneFocus,
     horizonSeconds,
+    baseHorizonSeconds: at(config.horizonSeconds),
     goldInHand: estimateGoldInHand(state.me, state.time, role, items, config),
     goldPerSecond,
     enemies: state.enemies.map((p, i) => fighter(p, enemyWeights.weights[i] ?? 0)),

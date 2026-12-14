@@ -1,20 +1,29 @@
-import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+
+import { DEFAULT_CONFIG, profileOf } from '@draftorb/engine';
 
 import {
   championProfilesSchema,
+  championTagsMapSchema,
   itemClassesExportSchema,
   itemShopSchema,
   itemsMapSchema,
   type ItemsMap,
+  type Role,
 } from '@draftorb/shared';
 
 import { UsageError } from '../cli-args';
 import { defaultPublicDataDir, resolveRepoRoot } from '../config/paths';
+import { createPriorAccumulator, engineContextOf } from '../item-harness/priors';
+import { readDecisions } from '../item-harness/report';
 import { log, type Command } from './shared';
 
+/** Full roles (D-097): the engine tests use their priors. */
+const PRIOR_ROLES: readonly Role[] = ['SUPPORT', 'TOP', 'JUNGLE'];
+
 const USAGE =
-  'item-model-fixture [--patch-dir=data/public/16.24] [--out=packages/engine/test/fixtures/item-model]';
+  'item-model-fixture [--patch-dir=data/public/16.24] [--out=packages/engine/test/fixtures/item-model] [--train=16.23] [--harness=data/raw/item-harness]';
 
 type TrimmedItem = Pick<
   ItemsMap[string],
@@ -58,10 +67,10 @@ function readJson(path: string): unknown {
   return JSON.parse(readFileSync(path, 'utf-8'));
 }
 
-function runFixture(args: string[]): Promise<void> {
+async function runFixture(args: string[]): Promise<void> {
   const values = new Map<string, string>();
   for (const arg of args) {
-    const match = /^--(patch-dir|out)=(.+)$/.exec(arg);
+    const match = /^--(patch-dir|out|train|harness)=(.+)$/.exec(arg);
     if (match?.[1] === undefined || match[2] === undefined) {
       throw new UsageError(`Unknown argument "${arg}".\nUsage: ${USAGE}`);
     }
@@ -92,11 +101,39 @@ function runFixture(args: string[]): Promise<void> {
     writeFileSync(join(outDir, file), `${JSON.stringify(value)}\n`, 'utf-8');
   }
   copyFileSync(classesPath, join(outDir, 'item-classes.json'));
+
+  // Item priors from the training patches' recorded decisions, built exactly
+  // as the export builds them (D-022 experts, D-102 cap and distinct players).
+  const train = (values.get('train') ?? '16.23').split(',');
+  const harness = values.get('harness') ?? join(resolveRepoRoot(), 'data', 'raw', 'item-harness');
+  const tagsPath = join(defaultPublicDataDir(), 'champion-tags.json');
+  const championTags = existsSync(tagsPath)
+    ? championTagsMapSchema.parse(readJson(tagsPath))
+    : undefined;
+  const data = { shop, profiles, items, ...(championTags !== undefined ? { championTags } : {}) };
+  const accumulator = createPriorAccumulator({
+    shop,
+    classOf: (id) => profileOf(profiles, championTags, id).class,
+    contextOf: engineContextOf(data),
+    patch: shop.patch,
+    patches: train,
+    cap: DEFAULT_CONFIG.evidencePlayerWeightCap,
+    minPlayers: DEFAULT_CONFIG.evidenceMinDistinctPlayers,
+    expertOnly: true,
+  });
+  for await (const record of readDecisions(harness, train)) accumulator.add(record);
+  for (const role of PRIOR_ROLES) {
+    writeFileSync(
+      join(outDir, `item-priors-${role}.json`),
+      `${JSON.stringify(accumulator.finish(role))}\n`,
+      'utf-8',
+    );
+  }
   log.info(
     `Wrote the item model fixture to ${outDir}: ${String(Object.keys(shop.items).length)} shop items, ` +
-      `${String(Object.keys(trimmed).length)} catalog items, ${String(Object.keys(profiles).length)} champions.`,
+      `${String(Object.keys(trimmed).length)} catalog items, ${String(Object.keys(profiles).length)} champions, ` +
+      `item priors from ${train.join(',')} for ${PRIOR_ROLES.join(', ')}.`,
   );
-  return Promise.resolve();
 }
 
 export const itemModelFixtureCommand: Command = {

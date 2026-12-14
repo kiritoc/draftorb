@@ -38,6 +38,8 @@ export interface PriorShare {
   readonly share: number;
   /** Purchases counted at that level. */
   readonly n: number;
+  /** Distinct players behind that level (D-102); 0 at the model level. */
+  readonly players: number;
   /** Log context lift per kind (0 = players buy it as often here as overall). */
   readonly lift: Readonly<Record<ContextKind, number>>;
 }
@@ -189,6 +191,14 @@ export function priorShares(input: {
           ? 0
           : (deepest.counts?.[String(id)] ?? 0) / total(deepest.counts, candidates),
       n: deepest === undefined ? 0 : total(deepest.counts, candidates),
+      players:
+        deepest === undefined || slot === undefined
+          ? 0
+          : deepest.level === 'champion'
+            ? (slot.championPlayers?.[String(input.championId)] ?? 0)
+            : deepest.level === 'class'
+              ? (slot.classPlayers?.[input.championClass] ?? 0)
+              : slot.players,
       lift: lifts.get(id) ?? { profile: 0, team: 0, me: 0 },
     });
   }

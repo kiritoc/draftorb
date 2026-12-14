@@ -42,6 +42,9 @@ export const itemPriorSlotSchema = z
     contexts: z.record(z.string(), itemPriorContextSchema),
     /** Distinct players behind the `role` counts. */
     players: z.number().int().nonnegative(),
+    /** Distinct players behind each class's and champion's counts (D-102). */
+    classPlayers: z.partialRecord(championClassSchema, z.number().int().nonnegative()),
+    championPlayers: z.record(z.string(), z.number().int().nonnegative()),
   })
   .strict();
 export type ItemPriorSlot = z.infer<typeof itemPriorSlotSchema>;

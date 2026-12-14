@@ -10,8 +10,14 @@
  *    class, the weights moved by my lead, my team's lead and what my team
  *    lacks; then standardised over the candidates (z);
  * 2. its prior: how often players of this champion, class and role bought
- *    it as this finished item (`draft-prior.ts`), backed off to the value;
- * 3. score = log prior + analyticWeight[role] x z.
+ *    it as this finished item (`draft-prior.ts`), backed off to the value,
+ *    and the observed context lifts (enemy damage, team lead, my lead);
+ * 3. score = log prior + lifts + analyticWeight x z + contextWeight x zc
+ *    (the part of the value this game adds over an average enemy team)
+ *    - affordWeight x minutes to finish + laneValueWeight x lane share
+ *    (`combineScore`). Several channels see the same game fact (a lead
+ *    moves the value weights and its observed lift); the weights are fitted
+ *    jointly, which is what keeps that from counting twice.
  *
  * The score is a ranking, never a win rate. Reasons name the parts that
  * moved this item above the average candidate. Pure and deterministic.
@@ -82,6 +88,8 @@ export type DraftReason =
       readonly kind: 'observed';
       readonly share: number;
       readonly n: number;
+      /** Distinct players behind the share (D-102). */
+      readonly players: number;
       readonly level: Exclude<PriorLevel, 'model'>;
       readonly slot: number;
     }
@@ -253,6 +261,8 @@ function score(
   config: DraftItemConfig,
   now: number,
   laneFocus: number,
+  /** Slot horizon / timing-adjusted horizon: a scaling team waits more easily. */
+  waitScale: number,
 ): { scored: Scored[]; sd: number } {
   const temperature = config.analyticTemperature;
   const { z, zc, sd } = standardise(
@@ -279,7 +289,7 @@ function score(
         prior?.lift ?? null,
         zi,
         zci,
-        p.seconds / 60,
+        (p.seconds / 60) * waitScale,
         laneShare(now, p.seconds, laneFocus),
         role,
         config,
@@ -382,7 +392,7 @@ export function recommendDraftItems(input: DraftItemInput): DraftItemResult {
   const contextKeys = priorContextKeys(ctx, config);
 
   const priorsFor =
-    (slotKey: string, planned: readonly Planned[]) =>
+    (slotKey: string, planned: readonly Planned[], keys = contextKeys) =>
     (modelShare: ReadonlyMap<ItemId, number>): Map<ItemId, PriorShare> | null =>
       input.priors === undefined || input.priors.myRole !== input.role
         ? null
@@ -393,11 +403,12 @@ export function recommendDraftItems(input: DraftItemInput): DraftItemResult {
             championClass: ctx.me.class,
             candidates: planned.map((p) => p.itemId),
             modelShare,
-            contextKeys,
+            contextKeys: keys,
             config,
           });
 
   const slotKey = String(Math.min(ctx.slot, 5));
+  const waitScale = ctx.baseHorizonSeconds / Math.max(ctx.horizonSeconds, 1);
   const toPick = (s: Scored, all: readonly Scored[], sd: number, w: TermWeights): DraftPick => {
     const p = s.planned;
     const reasons: { weight: number; reason: DraftReason }[] = [];
@@ -412,6 +423,7 @@ export function recommendDraftItems(input: DraftItemInput): DraftItemResult {
             kind: 'observed',
             share: s.prior.share,
             n: s.prior.n,
+            players: s.prior.players,
             level: s.prior.level,
             slot: Math.min(ctx.slot, 5),
           },
@@ -424,9 +436,12 @@ export function recommendDraftItems(input: DraftItemInput): DraftItemResult {
         reasons.push({ weight: lift, reason: { kind: 'context', context: contextKeys[kind] } });
       }
     });
-    const meanMinutes =
-      all.reduce((acc, x) => acc + x.planned.seconds / 60, 0) / Math.max(all.length, 1);
-    const sooner = config.affordWeight[role] * (meanMinutes - p.seconds / 60);
+    // Finishing soon and while the lane lasts: both timing parts of the score.
+    const timing = (x: Planned): number =>
+      config.laneValueWeight[role] * laneShare(state.time, x.seconds, ctx.laneFocus) -
+      config.affordWeight[role] * (x.seconds / 60) * waitScale;
+    const meanTiming = all.reduce((acc, x) => acc + timing(x.planned), 0) / Math.max(all.length, 1);
+    const sooner = timing(p) - meanTiming;
     if (sooner > 0.3)
       reasons.push({ weight: sooner, reason: { kind: 'soon', seconds: p.seconds } });
     // Each term's share of this item's lead over the average candidate.
@@ -466,16 +481,23 @@ export function recommendDraftItems(input: DraftItemInput): DraftItemResult {
     };
   };
 
-  const rank = (kind: Kind, key: string, w: TermWeights, planned: readonly Planned[]) => {
+  const rank = (
+    kind: Kind,
+    key: string,
+    w: TermWeights,
+    planned: readonly Planned[],
+    keys = contextKeys,
+  ) => {
     const { scored, sd } = score(
       planned,
       w,
       base,
-      priorsFor(key, planned),
+      priorsFor(key, planned, keys),
       role,
       config,
       state.time,
       ctx.laneFocus,
+      waitScale,
     );
     return { scored, sd };
   };
@@ -501,7 +523,10 @@ export function recommendDraftItems(input: DraftItemInput): DraftItemResult {
           const forced = (sign: number): ItemId[] => {
             const v = sign * config.lead.scenario;
             const w = gameWeights(base, v, v, ctx.frontlineNeed, config);
-            return rank(mainKind, slotKey, w, mainPlanned)
+            // The observed lifts follow the forced lead too, not the real one.
+            const label = leadLabel(v, config);
+            const keys = { ...contextKeys, team: `team:${label}`, me: `me:${label}` };
+            return rank(mainKind, slotKey, w, mainPlanned, keys)
               .scored.slice(0, config.topItems)
               .map((s) => s.planned.itemId);
           };

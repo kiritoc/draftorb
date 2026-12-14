@@ -221,10 +221,17 @@ function loadout(
       (k) => k === 'antiHeal' || k === 'antiShield' || k === 'spellShield',
     );
     if (!effect.valued && !counter) {
-      if (effect.kinds.length > 0) unvalued.push(effectLabel(entry, effect));
+      unvalued.push(effectLabel(entry, effect));
       continue;
     }
-    const partial = c.healthBelow !== undefined || c.stacks === true || c.onDamageTaken === true;
+    // Effects that need a moment (low health, stacks, being hit, a takedown,
+    // being out of combat) are up for part of a fight only.
+    const partial =
+      c.healthBelow !== undefined ||
+      c.stacks === true ||
+      c.onDamageTaken === true ||
+      c.onTakedown === true ||
+      c.outOfCombat === true;
     active.push({ effect, m, uptime: partial ? config.conditionalUptime : 1 });
   }
   for (const { m } of active) {

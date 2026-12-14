@@ -342,12 +342,12 @@ export const strings = {
     class: 'players of this champion class',
     role: 'players in this role',
   },
-  draftObservedSlot: (share: string, who: string, slot: number, n: number) =>
+  draftObservedSlot: (share: string, who: string, slot: number, n: number, players: number) =>
     // Share of the purchases among the items still buyable; n counts purchases.
-    `${share} of item ${slot >= 5 ? '5+' : String(slot)} purchases by ${who} ` +
-    `(n≈${Math.round(n)} purchases)`,
-  draftObservedBoots: (share: string, who: string, n: number) =>
-    `${share} of boots purchases by ${who} (n≈${Math.round(n)} purchases)`,
+    `${share} of item ${slot >= 5 ? '5+' : String(slot)} purchases by ${who}, ` +
+    `among items you can still buy (n≈${Math.round(n)} purchases, ${players} players)`,
+  draftObservedBoots: (share: string, who: string, n: number, players: number) =>
+    `${share} of boots purchases by ${who} (n≈${Math.round(n)} purchases, ${players} players)`,
   /** Context keys of the item priors (`profile:`, `team:`, `me:`). */
   draftContextReasons: {
     'profile:AD': 'Bought more often against AD-heavy teams',

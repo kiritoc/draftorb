@@ -70,10 +70,15 @@ export function createPriorAccumulator(options: Omit<PriorOptions, 'role'>): {
       if (options.expertOnly && !r.expert) return;
       const slot = priorSlotKey(r, options.shop);
       if (slot === null) return;
-      const playersKey = `${r.role}|${slot}`;
-      const players = slotPlayers.get(playersKey) ?? new Set<number>();
-      players.add(r.player);
-      slotPlayers.set(playersKey, players);
+      for (const playersKey of [
+        `${r.role}|${slot}`,
+        `${r.role}|${slot}|class|${options.classOf(r.champ)}`,
+        `${r.role}|${slot}|champion|${String(r.champ)}`,
+      ]) {
+        const players = slotPlayers.get(playersKey) ?? new Set<number>();
+        players.add(r.player);
+        slotPlayers.set(playersKey, players);
+      }
       add(`${r.role}|${slot}|role||${String(r.bought)}`, r.player);
       add(`${r.role}|${slot}|class|${options.classOf(r.champ)}|${String(r.bought)}`, r.player);
       add(`${r.role}|${slot}|champion|${String(r.champ)}|${String(r.bought)}`, r.player);
@@ -97,11 +102,19 @@ export function createPriorAccumulator(options: Omit<PriorOptions, 'role'>): {
           champions: {},
           contexts: {},
           players: slotPlayers.get(`${role}|${slot}`)?.size ?? 0,
+          classPlayers: {},
+          championPlayers: {},
         });
         if (level === 'role') entry.role[item] = count;
-        else if (level === 'class') (entry.classes[group as ChampionClass] ??= {})[item] = count;
-        else if (level === 'champion') (entry.champions[group] ??= {})[item] = count;
-        else if (level === 'ctxrole') {
+        else if (level === 'class') {
+          (entry.classes[group as ChampionClass] ??= {})[item] = count;
+          entry.classPlayers[group as ChampionClass] =
+            slotPlayers.get(`${role}|${slot}|class|${group}`)?.size ?? 0;
+        } else if (level === 'champion') {
+          (entry.champions[group] ??= {})[item] = count;
+          entry.championPlayers[group] =
+            slotPlayers.get(`${role}|${slot}|champion|${group}`)?.size ?? 0;
+        } else if (level === 'ctxrole') {
           (entry.contexts[group] ??= { role: {}, classes: {} }).role[item] = count;
         } else {
           const [context = '', klass = ''] = group.split('#');

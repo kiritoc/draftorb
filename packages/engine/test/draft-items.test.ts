@@ -27,10 +27,13 @@ import {
 import {
   DEFAULT_DRAFT_ITEM_CONFIG,
   buildContext,
+  combineScore,
   estimateGoldInHand,
+  laneShare,
   planPurchase,
   priorShares,
   recommendDraftItems,
+  standardise,
   type DraftItemInput,
   type DraftItemResult,
 } from '../src/index.js';
@@ -677,7 +680,18 @@ describe('prior back-off', () => {
       patch: '16.24',
       myRole: 'TOP',
       patches: ['16.24'],
-      slots: { '1': { role: {}, classes: {}, champions: {}, contexts: {}, players: 0, ...slot } },
+      slots: {
+        '1': {
+          role: {},
+          classes: {},
+          champions: {},
+          contexts: {},
+          players: 0,
+          classPlayers: {},
+          championPlayers: {},
+          ...slot,
+        },
+      },
     });
   const shares = (p: ItemPriorsExport | undefined) =>
     priorShares({
@@ -713,6 +727,7 @@ describe('prior back-off', () => {
       level: 'model',
       share: 0,
       n: 0,
+      players: 0,
       lift: { profile: 0, team: 0, me: 0 },
     });
   });
@@ -782,6 +797,8 @@ describe('context lifts', () => {
         classes: {},
         champions: {},
         players: 40,
+        classPlayers: {},
+        championPlayers: {},
         contexts: {
           'profile:AP': { role: { [MR_ITEM]: 40, [ARMOR_ITEM]: 10 }, classes: {} },
           'profile:AD': { role: { [MR_ITEM]: 10, [ARMOR_ITEM]: 40 }, classes: {} },
@@ -841,5 +858,41 @@ describe('context lifts', () => {
       }).get(MR_ITEM)?.lift.profile ?? 0;
     expect(weak).toBeGreaterThan(0);
     expect(weak).toBeLessThan(strong);
+  });
+});
+
+// --- Score parts -----------------------------------------------------------------------------
+describe('score parts', () => {
+  it('laneShare: the share of the lane phase left when finished, times the lane focus', () => {
+    // 840 s lane end (D-020): at 240 s, 600 s of lane left.
+    expect(laneShare(240, 300, 1, 840)).toBeCloseTo(0.5);
+    expect(laneShare(240, 300, 0.65, 840)).toBeCloseTo(0.325);
+    expect(laneShare(240, 700, 1, 840)).toBe(0);
+    expect(laneShare(900, 10, 1, 840)).toBe(0);
+    expect(laneShare(240, 300, 0, 840)).toBe(0);
+  });
+  it('combineScore adds every part with its weight', () => {
+    const config = {
+      ...CONFIG,
+      liftWeight: { profile: 1, team: 2, me: 3 },
+      analyticWeight: perRole(0.5),
+      contextWeight: perRole(0.25),
+      affordWeight: perRole(0.1),
+      laneValueWeight: perRole(2),
+    };
+    const lift = { profile: 0.1, team: 0.2, me: 0.3 };
+    // -1 + (0.1 + 0.4 + 0.9) + 0.5*2 + 0.25*4 - 0.1*5 + 2*0.5
+    expect(combineScore(-1, lift, 2, 4, 5, 0.5, 'TOP', config)).toBeCloseTo(2.9);
+    expect(combineScore(-1, null, 0, 0, 0, 0, 'TOP', config)).toBe(-1);
+  });
+  it('standardise: z over the candidates, zc on the same scale from the matchup part', () => {
+    const { z, zc, sd } = standardise([1, 2, 3], [1, 1, 1]);
+    expect(sd).toBeCloseTo(Math.sqrt(2 / 3));
+    expect(z.reduce((a, b) => a + b, 0)).toBeCloseTo(0);
+    expect(zc[2]).toBeGreaterThan(zc[0] ?? 0);
+    // No matchup part: zc is 0 everywhere.
+    expect(standardise([1, 2, 3], [1, 2, 3]).zc).toEqual([0, 0, 0]);
+    // Equal values do not divide by zero.
+    expect(standardise([2, 2], [2, 2]).z).toEqual([0, 0]);
   });
 });

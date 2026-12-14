@@ -270,6 +270,8 @@ export const PRIORS: ItemPriorsExport = {
       champions: { '40': { '6617': 12, '3107': 6, '3504': 2 } },
       contexts: { 'profile:AD': { role: { '3190': 30, '3107': 10 }, classes: {} } },
       players: 60,
+      classPlayers: { enchanter: 25 },
+      championPlayers: { '40': 8 },
     },
   },
 };

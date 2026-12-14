@@ -104,21 +104,22 @@ describe('draftReasonLine', () => {
       kind: 'observed',
       share: 0.412,
       n: 350,
+      players: 41,
       level,
       slot,
     });
     expect(draftReasonLine(observed('champion', 2), false)).toBe(
-      '41.2% of item 2 purchases by players of this champion (n≈350 purchases)',
+      '41.2% of item 2 purchases by players of this champion, among items you can still buy (n≈350 purchases, 41 players)',
     );
     expect(draftReasonLine(observed('class', 1), false)).toBe(
-      '41.2% of item 1 purchases by players of this champion class (n≈350 purchases)',
+      '41.2% of item 1 purchases by players of this champion class, among items you can still buy (n≈350 purchases, 41 players)',
     );
     // Slot "5" of the export also holds later slots.
     expect(draftReasonLine(observed('role', 5), false)).toBe(
-      '41.2% of item 5+ purchases by players in this role (n≈350 purchases)',
+      '41.2% of item 5+ purchases by players in this role, among items you can still buy (n≈350 purchases, 41 players)',
     );
     expect(draftReasonLine(observed('role', 2), true)).toBe(
-      '41.2% of boots purchases by players in this role (n≈350 purchases)',
+      '41.2% of boots purchases by players in this role (n≈350 purchases, 41 players)',
     );
     expect(draftReasonLine(observed('champion', 2), false)).not.toMatch(/won|win/);
   });
@@ -152,7 +153,7 @@ describe('draftReasonLine', () => {
 describe('draftPickLines', () => {
   const reasons: DraftReason[] = [
     { kind: 'term', term: 'allyProtect', gain: 0.06 },
-    { kind: 'observed', share: 0.3, n: 80, level: 'class', slot: 1 },
+    { kind: 'observed', share: 0.3, n: 80, players: 12, level: 'class', slot: 1 },
     { kind: 'context', context: 'profile:AD' },
     { kind: 'term', term: 'utility', gain: 0.2 },
   ];
@@ -160,7 +161,7 @@ describe('draftPickLines', () => {
   it('keeps the engine order, at most three reasons, then the timing line', () => {
     expect(draftPickLines(pick(3190, { reasons, seconds: 250 }), nameOf)).toEqual([
       'Shields or heals allies (≈6.0% of an ally’s health)',
-      '30.0% of item 1 purchases by players of this champion class (n≈80 purchases)',
+      '30.0% of item 1 purchases by players of this champion class, among items you can still buy (n≈80 purchases, 12 players)',
       'Bought more often against AD-heavy teams',
       strings.draftTiming(5),
     ]);
@@ -236,7 +237,7 @@ describe('adviseItems with the draft item model (D-177)', () => {
         picks: [
           pick(6617, {
             reasons: [
-              { kind: 'observed', share: 0.6, n: 20, level: 'champion', slot: 1 },
+              { kind: 'observed', share: 0.6, n: 20, players: 5, level: 'champion', slot: 1 },
               { kind: 'term', term: 'allyProtect', gain: 0.072 },
               { kind: 'context', context: 'team:behind' },
             ],
@@ -255,7 +256,7 @@ describe('adviseItems with the draft item model (D-177)', () => {
       icon: '6617.png',
       highlighted: true,
       lines: [
-        '60.0% of item 1 purchases by players of this champion (n≈20 purchases)',
+        '60.0% of item 1 purchases by players of this champion, among items you can still buy (n≈20 purchases, 5 players)',
         'Shields or heals allies (≈7.2% of an ally’s health)',
         'Bought more often when the team is behind',
         'Finished in about 3 min at your role’s income',

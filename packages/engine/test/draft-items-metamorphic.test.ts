@@ -798,7 +798,12 @@ describe('my lead and my team lead', () => {
       // observed order does the opposite (players behind buy fewer ally-protect
       // items at these slots: team:behind lift about -0.18 for SUPPORT and
       // -0.15 for JUNGLE, measured), so with priors only durability is asserted.
-      if (mode === 'no priors') expect(protect[1]).toBeLessThan(protect[0]);
+      // Durability and ally protection rise together and compete with each
+      // other, so without priors the defensive group as a whole is asserted.
+      if (mode === 'no priors') {
+        const defensive: GroupTest = (id, p) => durable(id, p) || allyProtect(id, p);
+        expect(meanRankWhere(behind, defensive)).toBeLessThan(meanRankWhere(base, defensive));
+      }
     },
   );
   each(

@@ -63,8 +63,14 @@ export function draftReasonLine(reason: DraftReason, boots: boolean): string | n
     case 'observed': {
       const who = strings.draftObservedWho[reason.level];
       return boots
-        ? strings.draftObservedBoots(percent(reason.share), who, reason.n)
-        : strings.draftObservedSlot(percent(reason.share), who, reason.slot, reason.n);
+        ? strings.draftObservedBoots(percent(reason.share), who, reason.n, reason.players)
+        : strings.draftObservedSlot(
+            percent(reason.share),
+            who,
+            reason.slot,
+            reason.n,
+            reason.players,
+          );
     }
     case 'context':
       return strings.draftContextReasons[reason.context] ?? null;
@@ -213,7 +219,10 @@ export function draftAdvice(
       lines: [strings.draftSupportQuest],
       caveats: [],
     }));
-  } else if (slotIdx === 0 && role === 'JUNGLE') {
+  } else if (slotIdx === 0) {
+    // Starting items have no observed-order prior (the export covers finished
+    // items and boots only), and the value model alone is not shown (D-177):
+    // the observed column stands alone. Junglers also choose a pet.
     ranked = false;
     calculated = [];
   } else {

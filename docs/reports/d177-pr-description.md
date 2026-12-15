@@ -108,7 +108,7 @@ Reports: `d177-phase0-baseline.md`, `d177-phase1-parser.md`, `d177-phase2-engine
 
 ## Tracking
 
-- Issues/project board: not updated in these sessions (no `gh` access); the owner updates the issue and board.
+- Issue #275 (BL-079), on the Draftorb project board. The D-178 stand-out pick commits ship in the stacked BL-080 pull request (#276).
 
 ## Notes for reviewers
 

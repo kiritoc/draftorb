@@ -78,7 +78,7 @@ Needed: yes. D-177 stays PROPOSED; accepting it is the owner's decision. Owner q
 | `c8aec68` | Phase 4: recalibrated weights (run `calibration-phase4`); calibrate writes its arguments and fit sweep                                                                                 |
 | `822cbe2` | Phase 4 documents: D-177 amendment, calibration report, metrics, scratch scripts                                                                                                       |
 | `afece35` | This pull request description                                                                                                                                                          |
-| (next)    | Phase 4 follow-ups: anti-shield guard narrowed, caveat test over the full real ranking, probe with priors, value model alone re-run at phase 0, lift grid to x128, JUNGLE slot 5 cause |
+| `7cd31c3` | Phase 4 follow-ups: anti-shield guard narrowed, caveat test over the full real ranking, probe with priors, value model alone re-run at phase 0, lift grid to x128, JUNGLE slot 5 cause |
 
 ## How to reproduce every number
 

@@ -308,12 +308,24 @@ describe('healing and shield counters', () => {
         { ap: 70 },
         {
           effects: [
-            effect({ name: 'Received', magnitudes: { received: { healing: 0.25 } } }),
+            // Only parts on the registry's not-modelled list (D-177 phase 2).
             effect({
-              name: 'Share',
-              kinds: ['selfShield'],
+              name: 'Ally speed',
               magnitudes: {
-                selfShield: { min: 0, max: 0, by: 'none', ratios: { bonusHealth: 0.6 } },
+                buffs: [
+                  {
+                    stats: { moveSpeedPct: { min: 30, max: 30, by: 'none' } },
+                    seconds: 4,
+                    to: 'allies',
+                  },
+                ],
+              },
+            }),
+            effect({
+              name: 'Ally damage heal',
+              kinds: ['selfHeal'],
+              magnitudes: {
+                selfHeal: { min: 0, max: 0, by: 'none', ratios: { allyDamageDealt: 0.12 } },
               },
             }),
             effect({
@@ -326,7 +338,7 @@ describe('healing and shield counters', () => {
       ),
     });
     const pick = run(state(player(MAGE), [player(AD)]), { shop: parsedOnly }).picks[0];
-    expect(pick?.unvalued).toEqual(['Received', 'Share']);
+    expect(pick?.unvalued).toEqual(['Ally speed', 'Ally damage heal']);
   });
 });
 

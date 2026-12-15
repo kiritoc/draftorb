@@ -52,6 +52,8 @@ function pick(itemId: number, over: Partial<DraftPick> = {}): DraftPick {
     score: 0,
     reasons: [],
     unvalued: [],
+    partlyValued: [],
+    unreadCounts: [],
     inactive: [],
     seconds: 240,
     firstStep: null,

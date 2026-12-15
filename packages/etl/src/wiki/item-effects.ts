@@ -6,7 +6,7 @@
 
 import type { EffectMagnitudes, ItemEffect } from '@draftorb/shared';
 
-import { familyOf } from './effect-family';
+import { familyOf, isCount } from './effect-family';
 import { Ledger, type EffectLedger } from './effect-ledger';
 import { readMagnitudes } from './effect-magnitudes';
 import { sentencesOf } from './effect-patterns';
@@ -81,7 +81,11 @@ export function auditItemEffects(raw: readonly RawEffect[]): AuditedEffect[] {
     const finished = ledger.finish();
     const unread = finished.tokens
       .filter((token) => token.status === 'unread')
-      .map((token) => ({ token: token.raw, family: familyOf(finished.text, token) }));
+      .map((token) => ({
+        token: token.raw,
+        family: familyOf(finished.text, token),
+        kind: isCount(finished.text, token) ? ('count' as const) : ('amount' as const),
+      }));
     return {
       effect: {
         slot: effect.slot,

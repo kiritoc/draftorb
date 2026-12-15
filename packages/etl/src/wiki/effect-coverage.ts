@@ -8,7 +8,7 @@
 
 import type { ItemEffectKind } from '@draftorb/shared';
 
-import { familyOf } from './effect-family';
+import { familyOf, isCount } from './effect-family';
 import { coverageOf, type EffectCoverage, type TokenStatus } from './effect-ledger';
 import { mutationCheck, type MutationVerdict } from './effect-mutation';
 import type { AuditedShopItem } from './item-shop';
@@ -27,7 +27,12 @@ export interface CoverageEffect {
   readonly coverage: EffectCoverage;
   /** A counter kind the engine values without a parsed number. */
   readonly counter: boolean;
-  readonly unread: readonly { readonly raw: string; readonly family: string }[];
+  readonly unread: readonly {
+    readonly raw: string;
+    readonly family: string;
+    /** Counts stacks, times, charges or targets rather than an amount. */
+    readonly count: boolean;
+  }[];
 }
 
 export interface CoverageFamily {
@@ -57,7 +62,12 @@ export interface CoverageReport {
     /** No value but a counter kind: the engine values it, so it is not shown as "Not valued". */
     readonly noneCounter: number;
     readonly partial: number;
+    /** Partly valued with at least one unread amount (not only counts). */
+    readonly partialAmount: number;
     readonly full: number;
+    /** Unread numbers that are counts, and the others (amounts). */
+    readonly unreadCounts: number;
+    readonly unreadAmounts: number;
   };
   readonly tokens: Readonly<Record<TokenStatus, number>>;
   readonly families: readonly CoverageFamily[];
@@ -110,7 +120,11 @@ export function coverageReport(items: readonly AuditedShopItem[]): CoverageRepor
         counter: effect.kinds.some((kind) => COUNTER_KINDS.includes(kind)),
         unread: ledger.tokens
           .filter((token) => token.status === 'unread')
-          .map((token) => ({ raw: token.raw, family: familyOf(ledger.text, token) })),
+          .map((token) => ({
+            raw: token.raw,
+            family: familyOf(ledger.text, token),
+            count: isCount(ledger.text, token),
+          })),
       });
     }
   }
@@ -143,7 +157,12 @@ export function coverageReport(items: readonly AuditedShopItem[]): CoverageRepor
       noneWithUnread: effects.filter((e) => e.coverage === 'none' && e.unread.length > 0).length,
       noneCounter: effects.filter((e) => e.coverage === 'none' && e.counter).length,
       partial: count('partial'),
+      partialAmount: effects.filter(
+        (e) => e.coverage === 'partial' && e.unread.some((u) => !u.count),
+      ).length,
       full: count('full'),
+      unreadCounts: effects.reduce((s, e) => s + e.unread.filter((u) => u.count).length, 0),
+      unreadAmounts: effects.reduce((s, e) => s + e.unread.filter((u) => !u.count).length, 0),
     },
     tokens,
     families,
@@ -181,6 +200,8 @@ export function formatCoverageReport(
     `| of which a counter kind the engine values with a constant | ${String(counts.noneCounter)} |`,
     `| of which shown as "Not valued" by the engine | ${String(counts.none - counts.noneCounter)} |`,
     `| Partly valued (a value, numbers left unread) | ${String(counts.partial)} |`,
+    `| of which with an unread amount | ${String(counts.partialAmount)} |`,
+    `| of which with only unread counts | ${String(counts.partial - counts.partialAmount)} |`,
     `| Fully valued | ${String(counts.full)} |`,
     `| Total | ${String(counts.total)} |`,
     '',
@@ -191,6 +212,8 @@ export function formatCoverageReport(
     ...(Object.keys(tokens) as TokenStatus[]).map(
       (status) => `| ${status} | ${String(tokens[status])} |`,
     ),
+    `| of the unread: counts | ${String(counts.unreadCounts)} |`,
+    `| of the unread: amounts | ${String(counts.unreadAmounts)} |`,
     '',
     '## Mutation check',
     '',

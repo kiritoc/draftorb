@@ -5,9 +5,9 @@
  *
  * - Low-health heal or shield (selected by parsed property): enemies all
  *   burst classes (assassin, mage) against no burst class.
- * - Attack-speed reduction on enemies: enemies all basic-attack classes
+ * - Attack-speed reduction on enemies (parsed `attackSpeedSlow`): enemies all basic-attack classes
  *   (marksman, fighter) against all casters (mage, enchanter).
- * - Healing and shielding received: allies all enchanters against none.
+ * - Healing and shielding received (parsed `received`): allies all enchanters against none.
  *
  * Teams follow the fixture's seat rule (lowest champion id of the seat's
  * classes and damage type) restricted to the classes above. Run:
@@ -64,21 +64,10 @@ const withMagnitude = (test: (m: ItemEffect['magnitudes']) => boolean): ItemId[]
         (e.kind === 'legendary' || e.kind === 'boots') && e.effects.some((f) => test(f.magnitudes)),
     )
     .map(([id]) => Number(id));
-// Selected by the property shop schema v3 parses; the items the phase 0 report
-// named (no parsed property marked them then) stay in, so before and after
-// compare the same rows.
-const PHASE0_ATTACK_SPEED: readonly ItemId[] = [3110];
-const PHASE0_RECEIVED: readonly ItemId[] = [3065, 3168];
-const union = (a: readonly ItemId[], b: readonly ItemId[]): ItemId[] => [...new Set([...a, ...b])];
-const ATTACK_SPEED_REDUCTION = union(
-  withMagnitude((m) => m.attackSpeedSlow !== undefined),
-  PHASE0_ATTACK_SPEED,
-);
-const HEALING_RECEIVED = union(
-  withMagnitude((m) => m.received !== undefined),
-  PHASE0_RECEIVED,
-);
-
+// Selected by the property shop schema v3 parses (Immortal Path's healing is
+// not stated as received and stays unread, D-177 phase 1 question a).
+const ATTACK_SPEED_REDUCTION = withMagnitude((m) => m.attackSpeedSlow !== undefined);
+const HEALING_RECEIVED = withMagnitude((m) => m.received !== undefined);
 type Classes = readonly ChampionProfile['class'][];
 const ofClass =
   (classes: Classes) =>
@@ -160,8 +149,8 @@ for (const c of CASES) {
     '',
   );
   lines.push(
-    `| Role | Priors | Game | Team (role:champion id) | Item | Rank | ${TERMS.join(' | ')} | Not valued | Inactive |`,
-    `| --- | --- | --- | --- | --- | ---: | ${TERMS.map(() => '---:').join(' | ')} | --- | --- |`,
+    `| Role | Priors | Game | Team (role:champion id) | Item | Rank | Score | Gap above | ${TERMS.join(' | ')} | Not valued | Partly valued | Inactive |`,
+    `| --- | --- | --- | --- | --- | ---: | ---: | ---: | ${TERMS.map(() => '---:').join(' | ')} | --- | --- | --- |`,
   );
   for (const role of FIXTURE_ROLES) {
     const owned = followedItems(role, baseLineup(role), SLOT - 1);
@@ -191,8 +180,13 @@ for (const c of CASES) {
           const team = names(lineup, c.name.startsWith('Healing') ? 'allies' : 'enemies');
           const cells =
             pick === undefined ? TERMS.map(() => '-') : TERMS.map((term) => fmt(pick.gains[term]));
+          // Score distance to the candidate ranked just above (what a rank move needs).
+          const above = !boots && at > 0 ? result.picks[at - 1] : undefined;
+          const score = pick === undefined ? '-' : pick.score.toFixed(3);
+          const gap =
+            above === undefined || pick === undefined ? '-' : (above.score - pick.score).toFixed(3);
           lines.push(
-            `| ${role} | ${priors ? 'on' : 'off'} | ${game.label} | ${team} | ${entryOf(id)?.name ?? String(id)} | ${where} | ${cells.join(' | ')} | ${pick?.unvalued.join('; ') ?? ''} | ${pick?.inactive.join('; ') ?? ''} |`,
+            `| ${role} | ${priors ? 'on' : 'off'} | ${game.label} | ${team} | ${entryOf(id)?.name ?? String(id)} | ${where} | ${score} | ${gap} | ${cells.join(' | ')} | ${pick?.unvalued.join('; ') ?? ''} | ${pick?.partlyValued?.join('; ') ?? ''} | ${pick?.inactive.join('; ') ?? ''} |`,
           );
         }
       }

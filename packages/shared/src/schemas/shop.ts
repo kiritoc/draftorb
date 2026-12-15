@@ -105,8 +105,9 @@ export type Scaled = z.infer<typeof scaledSchema>;
 
 /**
  * What an amount scales with, as written in its ratio groups ("(+ 175% bonus
- * armor)"): my stats unless the key names someone else. A ratio is per point
- * of the stat (175 % bonus armor = 1.75; "1.5 per 1 lethality" = 1.5).
+ * armor)"): my stats unless the key names someone else. Unit: amount per
+ * point of the stat, a plain number (175 % bonus armor = 1.75; "1.5 per 1
+ * lethality" = 1.5; 12 % of an ally's damage = 0.12).
  */
 export const RATIO_KEYS = [
   'ap',
@@ -131,8 +132,9 @@ export const ratiosSchema = z.partialRecord(z.enum(RATIO_KEYS), z.number());
 export type Ratios = z.infer<typeof ratiosSchema>;
 
 /**
- * A heal or a shield: the flat part as a level curve (`min`..`max`, 0 when
- * the amount is only a ratio), plus the ratio terms read with it.
+ * A heal or a shield, in health points: the flat part as a level curve
+ * (`min`..`max`, 0 when the amount is only a ratio), plus the ratio terms
+ * read with it (see `RATIO_KEYS` for their unit).
  */
 export const amountSchema = scaledSchema
   .extend({
@@ -144,10 +146,12 @@ export const amountSchema = scaledSchema
 export type Amount = z.infer<typeof amountSchema>;
 
 /**
- * Stats granted for a stated time: a duration in seconds or until combat
- * ends. Values are level curves (temporary bonus health from a level table).
- * My own percent movement speed stays in `moveSpeed`; a buff's
- * `moveSpeedPct` is for allies only.
+ * Stats granted for a stated time: `seconds` (seconds) or until combat ends.
+ * Values are level curves in the units of the item `stats` record (flat
+ * points for health, AP, lethality...; percent points for attack speed,
+ * omnivamp, tenacity, `moveSpeedPct`: 30 = 30 %). My own percent movement
+ * speed stays in `moveSpeed` (a fraction); a buff's `moveSpeedPct` is for
+ * allies only, so the holder never counts both.
  */
 export const buffSchema = z
   .object({
@@ -177,7 +181,12 @@ export const STAT_SOURCES = [
   'manaRegenPct',
 ] as const;
 
-/** `stat` += `ratio` x my `of` ("ability power equal to 2% bonus health": ap, 0.02, bonusHealth). */
+/**
+ * `stat` += `ratio` x my `of`, in the units of the item `stats` record
+ * ("ability power equal to 2% bonus health": ap, 0.02, bonusHealth; "2% heal
+ * and shield power for every 100% base mana regeneration": healShieldPower,
+ * 0.02 percent point per percent point, manaRegenPct).
+ */
 export const statRatioSchema = z
   .object({
     stat: z.enum(ITEM_STAT_KEYS),
@@ -187,27 +196,38 @@ export const statRatioSchema = z
   .strict();
 export type StatRatio = z.infer<typeof statRatioSchema>;
 
-/** A number the parser found in the effect text and did not read, with its phrasing family. */
+/**
+ * A number the parser found in the effect text and did not read, with its
+ * phrasing family. `count`: stacks, times, charges, targets or a stack cap
+ * (the mechanism of a stacking effect); `amount`: anything else (health,
+ * damage, a stat, a share), a value the model is missing.
+ */
 export const unreadNumberSchema = z
-  .object({ token: z.string().min(1), family: z.string().min(1) })
+  .object({
+    token: z.string().min(1),
+    family: z.string().min(1),
+    kind: z.enum(['count', 'amount']),
+  })
   .strict();
 export type UnreadNumber = z.infer<typeof unreadNumberSchema>;
 
 export const effectMagnitudesSchema = z
   .object({
-    /** Shield on an ally (or allies, see `area`). */
+    /** Shield on an ally (or allies, see `area`), health points. */
     allyShield: amountSchema.optional(),
-    /** Heal on an ally (or allies, see `area`). */
+    /** Heal on an ally (or allies, see `area`), health points. */
     allyHeal: amountSchema.optional(),
+    /** Shield on me, health points. */
     selfShield: amountSchema.optional(),
+    /** Heal on me, health points. */
     selfHeal: amountSchema.optional(),
     /** Fraction of damage I take that is removed (0.1 = 10 %). */
     damageReduction: z.number().optional(),
-    /** Fraction of basic-attack damage I take that is removed. */
+    /** Fraction of basic-attack damage I take that is removed (0.1 = 10 %). */
     basicDamageReduction: z.number().optional(),
-    /** Fraction of critical-strike damage I take that is removed. */
+    /** Fraction of critical-strike damage I take that is removed (0.3 = 30 %). */
     critDamageReduction: z.number().optional(),
-    /** Healing, shielding and health regeneration I receive, increased by these fractions. */
+    /** Healing, shielding and health regeneration I receive, increased by these fractions (0.25 = 25 %). */
     received: z
       .object({
         healing: z.number().optional(),
@@ -217,14 +237,15 @@ export const effectMagnitudesSchema = z
       .strict()
       .optional(),
     /**
-     * Fraction of the damage an allied champion takes that I take instead;
-     * `healthAbove`: only while my health is above this fraction.
+     * Fraction of the damage an allied champion takes that I take instead
+     * (0.14 = 14 %); `healthAbove`: only while my health is above this
+     * fraction of my maximum health.
      */
     redirect: z
       .object({ value: z.number(), healthAbove: z.number().optional() })
       .strict()
       .optional(),
-    /** Fraction of enemy attack speed removed. */
+    /** Fraction of enemy attack speed removed (0.2 = 20 %). */
     attackSpeedSlow: z.number().optional(),
     /** Fraction of extra damage enemies take; `school` says from which damage. */
     damageTaken: z
@@ -253,9 +274,9 @@ export const effectMagnitudesSchema = z
         targetMaxHealthRatio: z.number(),
         /** Ratio of my maximum (or bonus) health. */
         healthRatio: z.number(),
-        /** Ratio of the target's current health. */
+        /** Fraction of the target's current health (0.09 = 9 %). */
         targetCurrentHealthRatio: z.number().optional(),
-        /** Ratio terms the four fields above do not hold (bonus AD, base AD, lethality...). */
+        /** Ratio terms the four fields above do not hold (bonus AD, base AD, lethality...; unit as `RATIO_KEYS`). */
         ratios: ratiosSchema.optional(),
       })
       .strict()
@@ -264,15 +285,15 @@ export const effectMagnitudesSchema = z
     bonusHealthFromItems: z.number().optional(),
     /** Fraction of maximum health regenerated per second while active. */
     regenMaxHealthPerSecond: z.number().optional(),
-    /** My movement speed as a fraction (0.2 = 20 %), for a while. */
+    /** My movement speed for a while, a fraction (0.2 = 20 %); never in percent points. */
     moveSpeed: z.number().optional(),
     /** Slow as a fraction. */
     slow: z.number().optional(),
     /** Stats granted by the effect itself (passive stats). */
     stats: statsSchema.optional(),
-    /** Stats granted for a stated time (see `buffSchema`). */
+    /** Stats granted for a stated time (see `buffSchema` for units). */
     buffs: z.array(buffSchema).optional(),
-    /** Stats granted as a share of another of my stats. */
+    /** Stats granted as a share of another of my stats (see `statRatioSchema` for units). */
     statRatios: z.array(statRatioSchema).optional(),
   })
   .strict();

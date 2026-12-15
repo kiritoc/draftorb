@@ -52,6 +52,18 @@ const numbersAsN = (text: string): string =>
 
 const COUNT = /^ (?:[a-z-]+ ){0,2}?(times|stacks?|charges?|targets?|enemies|rockets|attacks)\b/;
 
+/**
+ * The token counts something (stacks, times, charges, targets, attacks) or
+ * caps a stack count ("generates energize stacks, up to 100"), rather than
+ * being an amount of health, damage or a stat. Counts are the mechanism of a
+ * stacking effect; an unread count leaves no value missing on its own.
+ */
+export function isCount(text: string, token: LedgerToken): boolean {
+  // A number inside a ratio group ("(+ 3 per stack)") is an amount per stack.
+  if (/^(?:\[non-level table\] )?count: /.test(familyOf(text, token))) return true;
+  return /\bstacks?,? up to $/.test(text.slice(Math.max(0, token.start - 40), token.start));
+}
+
 /** A phrasing family of an unread token: the local wording around it, numbers as N. */
 export function familyOf(text: string, token: LedgerToken): string {
   const prefix = token.table === 'other' ? '[non-level table] ' : '';

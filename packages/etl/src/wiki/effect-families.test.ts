@@ -308,6 +308,8 @@ describe('buffs: stats granted for a stated time', () => {
       { stats: { ad: { min: 15, max: 15, by: 'none' } }, seconds: 90, to: 'self' },
     ]);
     expect(unread(W.EMINENCE)).toEqual(['3']);
+    // Look-alike of a count: "(+ 3 per stack)" is an amount per stack.
+    expect(parse(W.EMINENCE).unread[0]?.kind).toBe('amount');
   });
 
   // Look-alikes: a grant while out of combat, the next attacks' attack speed,
@@ -405,7 +407,22 @@ describe('B-192: a share of movement speed no longer swallows the sentence', () 
 
 describe('per-effect unread numbers', () => {
   it('lists the numbers left unread with their phrasing family', () => {
-    expect(parse(W.LICH_BANE).unread).toEqual([{ token: '50%', family: 'N% bonus attack speed' }]);
+    expect(parse(W.LICH_BANE).unread).toEqual([
+      { token: '50%', family: 'N% bonus attack speed', kind: 'amount' },
+    ]);
     expect(parse(W.FROZEN_HEART).unread).toEqual([]);
+  });
+
+  it('tells a count (charges, stacks, a stack cap) from an amount', () => {
+    expect(parse(W.MANAFLOW).unread).toEqual([
+      { token: '5', family: 'count: N charges', kind: 'count' },
+    ]);
+    expect(parse(W.SEETHING_STRIKE).unread.map((u) => u.kind)).toEqual(['count', 'count']);
+    const energized = parse('Moving and basic attacking generates energize stacks, up to 100.');
+    expect(energized.unread).toEqual([{ token: '100', family: 'up to N', kind: 'count' }]);
+    // Look-alike: a cap on an amount against monsters is an amount.
+    expect(parse(W.MISTS_EDGE).unread).toEqual([
+      { token: '100', family: 'maximum of N', kind: 'amount' },
+    ]);
   });
 });

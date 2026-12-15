@@ -115,7 +115,10 @@ describe('coverageReport', () => {
       noneWithUnread: 1,
       noneCounter: 1,
       partial: 1,
+      partialAmount: 1,
       full: 1,
+      unreadCounts: 0,
+      unreadAmounts: report.tokens.unread,
     });
   });
 

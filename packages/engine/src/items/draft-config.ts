@@ -112,8 +112,44 @@ export interface DraftItemConfig {
   readonly baseAbilityPower: number;
   /** Length of a fight, for heals, shields and procs per fight. */
   readonly fightSeconds: number;
-  /** Share of a fight an effect with a condition is up (stacks, low health...). */
+  /** Share of a fight an effect with a condition is up (stacks, being hit, a takedown...). */
   readonly conditionalUptime: number;
+  /**
+   * Prior: share of a fight an effect gated on my low health (`healthBelow`)
+   * is up, `base + perBurst x enemy burst` (0..1). Burst brings me below a
+   * threshold more often; at the neutral burst (0.35) it is about the old
+   * flat `conditionalUptime`. Its complement is the share above a threshold.
+   */
+  readonly lowHealthUptime: { readonly base: number; readonly perBurst: number };
+  /** Prior: share of my maximum health missing when a missing-health heal lands. */
+  readonly missingHealthShare: number;
+  /** Prior: share of its maximum health a target still has when current-health damage lands. */
+  readonly targetHealthShare: number;
+  /**
+   * Prior: seconds between two fights. An effect with a cooldown longer than
+   * this is up in that share of the fights (the same 30 s the use count of
+   * a cooldown assumed before).
+   */
+  readonly fightIntervalSeconds: number;
+  /**
+   * Prior: heals and shields per fight an enchanter's kit gives, `base +
+   * perLevel x level` health (the formula the enchanter's own heal and shield
+   * power already used). Healing and shielding received scales the share of
+   * it that reaches me.
+   */
+  readonly supportKit: { readonly base: number; readonly perLevel: number };
+  /**
+   * Priors: the average game of `neutralField` for the signals added with
+   * shop schema 3 (0..1): share of enemy damage from basic attacks, share
+   * from critical strikes, heals and shields my team gives (as the enemy
+   * neutral healing 0.3 and shields 0.2).
+   */
+  readonly neutralSignals: {
+    readonly autoReliance: number;
+    readonly critShare: number;
+    readonly allyHealing: number;
+    readonly allyShielding: number;
+  };
   /** Game constant: Grievous Wounds reduces healing by 40 % (wiki, "Grievous Wounds"). */
   readonly grievousWounds: number;
   readonly topItems: number;
@@ -298,6 +334,13 @@ const DEFAULTS: DraftItemConfig = {
   baseAbilityPower: 100,
   fightSeconds: 6,
   conditionalUptime: 0.4,
+  // Priors (D-177 phase 2), see the interface comments.
+  lowHealthUptime: { base: 0.3, perBurst: 0.3 },
+  missingHealthShare: 0.5,
+  targetHealthShare: 0.6,
+  fightIntervalSeconds: 30,
+  supportKit: { base: 100, perLevel: 25 },
+  neutralSignals: { autoReliance: 0.4, critShare: 0.05, allyHealing: 0.3, allyShielding: 0.2 },
   grievousWounds: 0.4,
   topItems: 3,
 };

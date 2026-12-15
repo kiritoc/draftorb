@@ -6,6 +6,8 @@ Severity: S1 blocker, S2 major, S3 minor, S4 cosmetic. Status: OPEN, INVESTIGATI
 
 | ID    | Sev | Area           | Title                                                                                                                                                                                                                                                                  | Status | Found by/date              | Ticket                       |
 | ----- | --- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ | -------------------------- | ---------------------------- |
+| B-196 | S3  | engine         | Draft item model: health granted by an item effect (Rod of Ages' stacked health, timed bonus health) cancelled out of the effective-health pool                                                                                                                        | FIXED  | D-177 phase 2/2026-12-15   | feat/draft-item-model        |
+| B-195 | S3  | etl+engine     | The seven tier-3 boots obtained only from the Midlane Quest (free-text `req`, no structured field) are ranked as boots for every role                                                                                                                                  | OPEN   | D-177 phase 2/2026-12-15   | feat/draft-item-model        |
 | B-194 | S3  | etl            | Wiki effect parser: damage dealt only to a turret or epic monster ("your next basic attack against a turret or epic monster ... to deal 300 bonus true damage") was read as champion damage (Bastionbreaker Sabotage valued as a 300 proc)                             | FIXED  | D-177 phase 1/2026-12-15   | feat/draft-item-model        |
 | B-193 | S3  | etl            | Keeping the wiki module under `data/raw/wiki` ran inside the `item-shop.json` step: a failed save left the shop unwritten and failed `item-model-data` (scheduled import)                                                                                              | FIXED  | owner review/2026-12-14    | feat/draft-item-model        |
 | B-192 | S3  | etl            | Wiki effect parser: the "of your ... movement speed" strip in `readMagnitudes` is lazy across a whole sentence, so a movement speed after an unrelated "of your maximum health" is dropped (Protoplasm Harness Lifeline loses its 10% movement speed)                  | FIXED  | D-177 phase 0/2026-12-14   | feat/draft-item-model        |
@@ -159,6 +161,18 @@ Review notes that predate the bug log live in [Review history](#review-history) 
 ```
 
 ## Open (details)
+
+### B-196 — Health granted by an item effect was dropped from durability — FIXED
+
+- Severity / Area: S3 / engine (`packages/engine/src/items/draft-value.ts`, `raw`).
+- Evidence: the effective-health pool was `level health + stats.hp + (item health - stats.hp)`, where `item health` was taken before effect stats were added, so health an effect grants (Rod of Ages' 100 bonus health, a timed bonus-health buff) cancelled out.
+- Fix (D-177 phase 2): effect-granted health is added on top of the item health. Test "counts health an effect grants in durability" in `draft-items.test.ts`.
+
+### B-195 — Midlane Quest reward boots are boots candidates for every role — OPEN
+
+- Severity / Area: S3 / etl + engine (`item-shop.json`, `prepareDraft` boots ranking).
+- Evidence: the seven tier-3 boots obtained only by completing the Midlane Quest (wiki `req` free text, `buy` redirected to their tier-2 boots) are in the shop and ranked as boots for SUPPORT, TOP and JUNGLE; the phase 1 probe proposed one as best boots for a SUPPORT game.
+- Fix: none; no module field identifies quest rewards. Proposal and question in the D-177 note "Quest reward boots" (PROPOSED).
 
 ### B-194 — Damage dealt only to turrets or epic monsters was read as champion damage — FIXED
 

@@ -11,19 +11,23 @@ Source: `data/raw/wiki/16.24/item-data.lua`. Legendary and boots effects of the 
 | of which a counter kind the engine values with a constant |       6 |
 | of which shown as "Not valued" by the engine              |      48 |
 | Partly valued (a value, numbers left unread)              |      39 |
+| of which with an unread amount                            |      25 |
+| of which with only unread counts                          |      14 |
 | Fully valued                                              |      79 |
 | Total                                                     |     172 |
 
 ## Numbers
 
-| Status   | Numbers |
-| -------- | ------: |
-| read     |     226 |
-| range    |      30 |
-| duration |      93 |
-| cooldown |      16 |
-| gold     |       1 |
-| unread   |     145 |
+| Status                 | Numbers |
+| ---------------------- | ------: |
+| read                   |     226 |
+| range                  |      30 |
+| duration               |      93 |
+| cooldown               |      16 |
+| gold                   |       1 |
+| unread                 |     145 |
+| of the unread: counts  |      41 |
+| of the unread: amounts |     104 |
 
 ## Mutation check
 

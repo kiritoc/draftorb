@@ -104,8 +104,15 @@ export interface DraftPick {
   readonly score: number;
   /** Most important first; only parts that lifted this item above the average. */
   readonly reasons: readonly DraftReason[];
-  /** Effects with no parsed magnitude: given no value. */
+  /** Effects with no magnitude the model reads: given no value. */
   readonly unvalued: readonly string[];
+  /**
+   * Valued effects with an amount left unread or a part the model does not
+   * value (an ally's share of a buff...): their value is a lower bound.
+   */
+  readonly partlyValued: readonly string[];
+  /** Valued effects whose only unread numbers are counts (stacks, charges). */
+  readonly unreadCounts: readonly string[];
   /** Effects whose condition this inventory does not meet: given no value. */
   readonly inactive: readonly string[];
   /** Seconds until finished, from the estimated gold in hand and income. */
@@ -487,6 +494,8 @@ export function recommendDraftItems(input: DraftItemInput): DraftItemResult {
       score: s.score,
       reasons: reasons.slice(0, 3).map((r) => r.reason),
       unvalued: own(status.unvalued),
+      partlyValued: own(status.partlyValued),
+      unreadCounts: own(status.unreadCounts),
       inactive: own(status.inactive),
       seconds: p.seconds,
       firstStep: p.firstStep,

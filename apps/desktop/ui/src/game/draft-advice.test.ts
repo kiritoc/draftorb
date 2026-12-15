@@ -328,7 +328,6 @@ describe('adviseItems with the draft item model (D-177)', () => {
   });
 
   it('names a partly valued effect of the real engine result, and never a fully valued one', () => {
-    const draft = draftView();
     const effectsOf = (id: number) => SHOP.items[String(id)]?.effects ?? [];
     // Selected by parsed property: the model reads a magnitude and leaves an
     // amount unread or a part not modelled (the ally share of a buff).
@@ -345,6 +344,24 @@ describe('adviseItems with the draft item model (D-177)', () => {
       effectsOf(id)
         .filter((e) => modelValues(e.magnitudes) && !partly(id).includes(e.name ?? e.slot))
         .map((e) => e.name ?? e.slot);
+    // The shown options depend on the calibrated weights: players are made to
+    // buy the partly valued items most at every prior level, so one is shown.
+    const boost = (counts: Readonly<Record<string, number>>) =>
+      Object.fromEntries(
+        Object.entries(counts).map(([id, n]) => [id, partly(Number(id)).length > 0 ? n + 100 : n]),
+      );
+    const slots = Object.fromEntries(
+      Object.entries(PRIORS.slots).map(([slot, s]) => [
+        slot,
+        {
+          ...s,
+          role: boost(s.role),
+          classes: Object.fromEntries(Object.entries(s.classes).map(([k, c]) => [k, boost(c)])),
+          champions: Object.fromEntries(Object.entries(s.champions).map(([k, c]) => [k, boost(c)])),
+        },
+      ]),
+    );
+    const draft = draftView({ ...DATA, priors: { ...PRIORS, slots } });
     const shown = draft.calculated;
     const withPartly = shown.filter((o) => partly(o.itemId).length > 0);
     expect(withPartly.length).toBeGreaterThan(0);

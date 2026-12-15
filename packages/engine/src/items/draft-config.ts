@@ -169,34 +169,38 @@ const flat = (v: number): TermWeights => ({
 });
 
 const DEFAULTS: DraftItemConfig = {
-  // Calibrated (D-177, `pnpm etl item-model-calibrate`, fit on 16.23, checked on
-  // 16.24). MID and ADC are not calibrated (D-097: minimal roles): priors.
+  // Calibrated (D-177, `pnpm etl item-model-calibrate`, run `calibration-phase4`,
+  // 2026-12-15): fit on 4,197 decisions of the odd 16.23 matches (up to 300 per
+  // role and slot), priors from the 78,386 records of the even ones, two rounds
+  // of 60 steps from the previous weights (run `calibration-final4`); checked on
+  // 3,910 decisions of 16.24. Copied from the run's output at 4 significant
+  // figures. MID and ADC are not calibrated (D-097: minimal roles): priors.
   termWeights: {
     TOP: {
-      durability: 1.74,
-      damage: 1.03,
-      allyProtect: 0.000104,
-      teamAmp: 0.000119,
-      counter: 3.23,
-      utility: 0.000102,
+      durability: 1.936,
+      damage: 1.264,
+      allyProtect: 0.00006577,
+      teamAmp: 0.00008515,
+      counter: 2.8,
+      utility: 0.00006244,
     },
     JUNGLE: {
-      durability: 1.29,
-      damage: 1.45,
-      allyProtect: 1.7,
-      teamAmp: 0.000121,
-      counter: 1.56,
-      utility: 0.000101,
+      durability: 1.297,
+      damage: 1.501,
+      allyProtect: 1.795,
+      teamAmp: 0.00008621,
+      counter: 1.407,
+      utility: 0.00006313,
     },
     MID: { durability: 0.7, damage: 1.2, allyProtect: 0.3, teamAmp: 0.6, counter: 1, utility: 1 },
     ADC: { durability: 0.5, damage: 1.3, allyProtect: 0.2, teamAmp: 0.4, counter: 1, utility: 0.8 },
     SUPPORT: {
-      durability: 0.657,
-      damage: 0.661,
-      allyProtect: 4.07,
-      teamAmp: 0.378,
-      counter: 0.00586,
-      utility: 0.226,
+      durability: 0.7921,
+      damage: 0.9078,
+      allyProtect: 2.049,
+      teamAmp: 1.502,
+      counter: 0.2593,
+      utility: 0.4894,
     },
   },
   classScale: {
@@ -207,19 +211,19 @@ const DEFAULTS: DraftItemConfig = {
     marksman: { ...flat(1), durability: 0.5, damage: 1.3 },
     enchanter: { ...flat(1), durability: 0.6, damage: 0.6, allyProtect: 1.4 },
   },
-  // Calibrated together with termWeights (run `calibration-final4`): the
+  // Calibrated together with termWeights (run `calibration-phase4`): the
   // fitted lift and context weights were then multiplied by 32 and 4 by the
   // D-177 rule (the admissible pair that changes the top pick most often,
   // admissible = top-3 agreement on the fit decisions within 1 point and
   // log-likelihood within 0.1 of the fit). The lane weight is the fitted one.
-  analyticWeight: { TOP: 0.343, JUNGLE: 0.442, MID: 0.3, ADC: 0.3, SUPPORT: 0.00446 },
-  contextWeight: { TOP: 0.000461, JUNGLE: 0.000525, MID: 0.1, ADC: 0.1, SUPPORT: 1.48 },
-  liftWeight: { profile: 0.204, team: 0.0837, me: 0.122 },
+  analyticWeight: { TOP: 0.4636, JUNGLE: 0.5211, MID: 0.3, ADC: 0.3, SUPPORT: 0.1691 },
+  contextWeight: { TOP: 0.0002609, JUNGLE: 0.0002991, MID: 0.1, ADC: 0.1, SUPPORT: 0.9894 },
+  liftWeight: { profile: 0.05994, team: 0.01504, me: 0.02705 },
   liftStrength: 150,
-  affordWeight: { TOP: 0.109, JUNGLE: 0.0551, MID: 0.2, ADC: 0.2, SUPPORT: 0.0196 },
-  laneValueWeight: { TOP: 8.31, JUNGLE: 6.79, MID: 3, ADC: 3, SUPPORT: 3.42 },
-  priorStrength: { role: 195, klass: 196, champion: 11.0 },
-  analyticTemperature: 0.37,
+  affordWeight: { TOP: 0.1539, JUNGLE: 0.09518, MID: 0.2, ADC: 0.2, SUPPORT: 0.01905 },
+  laneValueWeight: { TOP: 8.743, JUNGLE: 7.249, MID: 3, ADC: 3, SUPPORT: 3.597 },
+  priorStrength: { role: 172.3, klass: 232.7, champion: 11.45 },
+  analyticTemperature: 0.3396,
   laneFocus: [0.65, 0.35, 0.15, 0, 0],
   horizonSeconds: [480, 600, 720, 900, 900],
   timingHorizonScale: 0.25,

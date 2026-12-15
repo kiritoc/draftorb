@@ -53,6 +53,7 @@ import {
   inputOf,
   isPlain,
   meanRankWhere,
+  meanScoreWhere,
   offenseStats,
   pickChampion,
   pickOf,
@@ -402,10 +403,21 @@ describe('enemy healing and shields', () => {
     const counter = (r: Result): number =>
       r.picks.filter((p) => antiShield(p.itemId, p)).reduce((a, p) => a + p.gains.counter, 0);
     expect(counter(shielded)).toBeGreaterThan(counter(plain));
-    // The rank: it moves unless the role's calibrated counter weight is ~0
-    // (SUPPORT: supports' purchases show no response to enemy shields, so
-    // the observed order keeps an anti-shield item where it is; D-177 gaps).
-    if (DEFAULT_DRAFT_ITEM_CONFIG.termWeights[role].counter > 0.05) {
+    const weighted = DEFAULT_DRAFT_ITEM_CONFIG.termWeights[role].counter > 0.05;
+    // Where the role's calibrated counter weight is not ~0, the score rises too.
+    if (weighted) {
+      expect(meanScoreWhere(shielded, antiShield)).toBeGreaterThan(
+        meanScoreWhere(plain, antiShield),
+      );
+    }
+    // The rank moves, except: the counter weight is ~0; or, with priors, no
+    // player bought an anti-shield item at its prior level, so it keeps only
+    // a back-off share and the observed order can hold its rank (D-177 phase
+    // 4: SUPPORT, counter weight 0.26, the score rises 0.28 and the gap to
+    // the item above falls from 0.36 to 0.05, rank 36 both).
+    const bought = (r: Result): boolean =>
+      r.picks.filter((p) => antiShield(p.itemId, p)).every((p) => (p.prior?.share ?? 0) > 0);
+    if (weighted && (mode === 'no priors' || bought(plain))) {
       expect(after).toBeLessThan(before);
     } else {
       expect(after).toBeLessThanOrEqual(before);

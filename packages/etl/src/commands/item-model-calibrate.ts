@@ -150,6 +150,12 @@ async function runCalibrate(args: string[]): Promise<void> {
   // within 1 point, and log-likelihood within 0.1, of the fitted optimum;
   // then report them on the validation patches, never chosen there.
   const fitSweep = sweepContext(fitFeatures, params, config, grid);
+  log.info('fit context multiplier sweep (lift x, value x): ll, top3, top pick changed by context');
+  for (const row of fitSweep) {
+    log.detail(
+      `fit lift x${String(row.lift).padStart(2)} value x${String(row.value).padStart(2)}: ll ${row.ll.toFixed(4)} top3 ${(row.top3 * 100).toFixed(1)}% changed ${(row.changed * 100).toFixed(1)}%`,
+    );
+  }
   const best = fitSweep.find((r) => r.lift === 1 && r.value === 1) ?? fitSweep[0];
   const admissible = fitSweep.filter(
     (r) => best !== undefined && r.top3 >= best.top3 - 0.01 && r.ll >= best.ll - 0.1,
@@ -208,6 +214,28 @@ async function runCalibrate(args: string[]): Promise<void> {
   writeFileSync(
     out.replace(/\.json$/, '.sweep.json'),
     `${JSON.stringify(sweep, null, 2)}\n`,
+    'utf8',
+  );
+  // The sweep the rule chose from (fit decisions) and the run's provenance.
+  writeFileSync(
+    out.replace(/\.json$/, '.fit-sweep.json'),
+    `${JSON.stringify(fitSweep, null, 2)}\n`,
+    'utf8',
+  );
+  writeFileSync(
+    out.replace(/\.json$/, '.run.json'),
+    `${JSON.stringify(
+      {
+        date: new Date().toISOString(),
+        args: { train, test, roles, perCell, steps, lr: 0.08, rounds: 2 },
+        fitDecisions: fitFeatures.length,
+        priorRecords: priorRecords.length,
+        validationDecisions: validation.length,
+        chosen: { lift: chosen?.lift ?? 1, value: chosen?.value ?? 1 },
+      },
+      null,
+      2,
+    )}\n`,
     'utf8',
   );
   writeFileSync(out, `${JSON.stringify(chosenParams, null, 2)}\n`, 'utf8');

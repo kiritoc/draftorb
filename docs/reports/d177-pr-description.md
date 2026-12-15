@@ -1,6 +1,6 @@
 # Pull request: D-177 draft item model over the full ranked shop
 
-Suggested title: `feat(engine): draft item model over the full ranked shop (BL-079)` (branch `feat/bl-079-draft-item-model`, base `main`). The branch `feat/draft-item-model` was split for review: this pull request carries every commit up to `3945621`; the D-178 stand-out pick commits (`64aa501`, `f025faa`) ship in the stacked BL-080 pull request.
+Suggested title: `feat(engine): draft item model over the full ranked shop (BL-080)` (branch `feat/bl-080-draft-item-model`, base `main`). The branch `feat/draft-item-model` was split for review: this pull request carries every commit up to `3945621`; the D-178 stand-out pick commits (`64aa501`, `f025faa`) ship in the stacked BL-081 pull request.
 
 ## Summary
 
@@ -108,7 +108,7 @@ Reports: `d177-phase0-baseline.md`, `d177-phase1-parser.md`, `d177-phase2-engine
 
 ## Tracking
 
-- Issue #275 (BL-079), on the Draftorb project board. The D-178 stand-out pick commits ship in the stacked BL-080 pull request (#276).
+- Issue #275 (BL-080), on the Draftorb project board. The D-178 stand-out pick commits ship in the stacked BL-081 pull request (#276).
 
 ## Notes for reviewers
 

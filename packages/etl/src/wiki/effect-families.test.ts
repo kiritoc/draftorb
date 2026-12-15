@@ -264,8 +264,8 @@ describe('buffs: stats granted for a stated time', () => {
         to: 'self',
       },
     ]);
-    // The size grant is no stat and stays unread.
-    expect(unread(W.PROTOPLASM)).toEqual(['15%']);
+    // The size grant is no stat: classified as a size, not left unread.
+    expect(unread(W.PROTOPLASM)).toEqual([]);
   });
 
   it('reads the duration after the grant, before it, or until combat ends', () => {

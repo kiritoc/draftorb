@@ -1,12 +1,12 @@
 /**
  * Accounts for every number of a rendered effect text (D-177): each plain
  * number or progression-table token is claimed by the reader that stored its
- * meaning, classified as not a value (range, duration, cooldown, gold), or
+ * meaning, classified as not a value (range, duration, cooldown, gold, size), or
  * left unread. Unread numbers are what the parser does not value yet; the
  * ledger only measures, it never changes what the readers store.
  */
 
-export type TokenStatus = 'read' | 'range' | 'duration' | 'cooldown' | 'gold' | 'unread';
+export type TokenStatus = 'read' | 'range' | 'duration' | 'cooldown' | 'gold' | 'size' | 'unread';
 
 export interface LedgerToken {
   /** As written in the lower-cased text: "30%", "1.25", "⟦0⟧", "⁇". */
@@ -40,6 +40,9 @@ const NOT_A_VALUE: readonly (readonly [Exclude<TokenStatus, 'read' | 'unread'>, 
   ['duration', /^(?:-| )?(?:seconds?|minutes?)\b/],
   ['range', /^(?:-| )?(?:units?|radius)\b|^ range\b|^ \(\+[^()]*\) units?\b/],
   ['gold', /^ gold\b/],
+  // The champion's size ("15% increased size", "(+ 100% bonus size)"): changes
+  // the model, never a value the engine reads.
+  ['size', /^ (?:increased|bonus) size\b/],
 ];
 
 export class Ledger {

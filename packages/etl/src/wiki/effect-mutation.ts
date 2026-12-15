@@ -7,7 +7,7 @@
  *   another reader stored without claiming it (`inert`, `leak`).
  * - A restated number (a per-stack value under a stored total) may leave the
  *   values unchanged, but must not move another reader's value.
- * - A number no reader claims (unread, range, duration, cooldown, gold) must
+ * - A number no reader claims (unread, range, duration, cooldown, gold, size) must
  *   change nothing (`unclaimed`): a value that moves with it was read from it.
  *
  * Tables keyed by something other than a level hold no readable value and

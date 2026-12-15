@@ -32,6 +32,12 @@ const SHRED_STACKS =
   "Dealing damage reduces the target's {{as|armor}} and {{as|magic resistance}} by 3 for 5 seconds, stacking up to 10 times for a total resistances reduction of 30.";
 const EMINENCE =
   "Scoring a {{tip|takedown}} against an enemy champion within 3 seconds of damaging them generates a permanent stack and grants you {{as|{{rd|15|10}}|ad}} (+ {{rd|3|2}} per stack) {{as|'''bonus''' attack damage}} for 90 seconds.";
+const GOLIATH =
+  "Gain {{as|{{pp|key=%|0 to 30 for 11|0 to 10000|type='''maximum''' health}}|hp}} increased size.";
+const BOARDING_PARTY =
+  "Allied {{ui|Blue Siege Minion|link=Siege minion|siege minions}} and {{ui|Blue Super Minion|link=Super minion|super minions}} within {{tip|er|icononly=true}} {{tt|1050|Estimated}} units gain {{rd|70 to 130 for 11|70*0.5 to 130*0.5 for 11|levels=1;9 to 18|pp=true}} {{as|'''bonus''' armor}} and {{as|'''bonus''' magic resistance}}, as well as 10% increased size.";
+const FOCUSED_WILL =
+  "Dealing {{tip|ability damage}} or {{tip|pet damage}} from a non-innate {{tip|ability}} {{tip|cast instance}}, generates a stack of ''Focused Will'' for 6 seconds, stacking up to 4 times. For each stack, your {{tip|ability damage|ability}}, {{tip|proc damage|proc}} and {{tip|pet damage}} originating from your ability {{tip|cast instance|cast instances}} deals 3% increased damage, for a total increase of 12% at '''maximum''' stacks.";
 // Look-alike phrasings: a threshold and a speed after an "of your ... movement speed" clause.
 const GATE = "Grants ''Warmog's Heart'' if you have at least {{as|2000 '''bonus''' health}}.";
 const SPEED =
@@ -50,7 +56,7 @@ const statuses = (markup: string) =>
 
 describe('effect ledger', () => {
   it('claims the numbers a reader stored and leaves the others unread', () => {
-    // The size grant is the only number with no reader (schema v3).
+    // The size grant is the only number with no reader: a size, not a value.
     expect(statuses(LIFELINE)).toEqual([
       ['30%', 'read'],
       ['⟦0⟧', 'read'],
@@ -58,7 +64,7 @@ describe('effect ledger', () => {
       ['⟦1⟧', 'read'],
       ['175%', 'read'],
       ['175%', 'read'],
-      ['15%', 'unread'],
+      ['15%', 'size'],
       ['10%', 'read'],
       ['25%', 'read'],
     ]);
@@ -94,12 +100,12 @@ describe('effect ledger', () => {
       ['25%', 'read'],
       ['1.5', 'cooldown'],
     ]);
-    // A size ratio between the number and its unit: still a range; the ratio stays unread.
+    // A size ratio between the number and its unit: still a range; the ratio is a size.
     expect(statuses(IMMOLATE)).toEqual([
       ['3', 'duration'],
       ['15', 'read'],
       ['325', 'range'],
-      ['100%', 'unread'],
+      ['100%', 'size'],
       ['150%', 'unread'],
       ['200%', 'unread'],
     ]);
@@ -120,7 +126,25 @@ describe('effect ledger', () => {
     ]);
   });
 
-  it('leaves counts unread: they are not one of the four non-value kinds', () => {
+  it('classifies a size grant by its phrasing, never a look-alike amount', () => {
+    // "N increased size" and "N bonus size": the champion's size, not a value.
+    expect(statuses(GOLIATH)).toEqual([['⟦0⟧%', 'size']]);
+    // Same sentence: the armor grant after "bonus" stays an amount.
+    expect(statuses(BOARDING_PARTY)).toEqual([
+      ['1050', 'range'],
+      ['⟦0⟧', 'unread'],
+      ['10%', 'size'],
+    ]);
+    // "N% increased damage" is an amount.
+    expect(statuses(FOCUSED_WILL)).toEqual([
+      ['6', 'duration'],
+      ['4', 'unread'],
+      ['3%', 'unread'],
+      ['12%', 'unread'],
+    ]);
+  });
+
+  it('leaves counts unread: they are not one of the five non-value kinds', () => {
     expect(statuses(GROWTH)).toEqual([
       ['1', 'unread'],
       ['2', 'unread'],
@@ -133,7 +157,8 @@ describe('effect ledger', () => {
       const { effect, ledger } = audit(markup);
       return coverageOf(effect.valued, ledger);
     };
-    expect(coverage(LIFELINE)).toBe('partial');
+    expect(coverage(LIFELINE)).toBe('full');
+    expect(coverage(FOCUSED_WILL)).toBe('none');
     expect(coverage(CURSE)).toBe('full');
     expect(coverage(SPELL_SHIELD)).toBe('none');
     expect(coverage(SAFEGUARD)).toBe('none');

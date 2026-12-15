@@ -86,6 +86,7 @@ export function coverageReport(items: readonly AuditedShopItem[]): CoverageRepor
     duration: 0,
     cooldown: 0,
     gold: 0,
+    size: 0,
     unread: 0,
   };
   const verdicts: Record<MutationVerdict, number> = {

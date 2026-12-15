@@ -108,26 +108,33 @@ describe('coverageReport', () => {
   ]);
 
   // The spell shield has no number but a counter kind the engine values with a constant.
+  // Lifeline's only number without a reader is its size grant: a size, so the effect is full.
   it('counts legendary and boots effects by coverage', () => {
     expect(report.counts).toEqual({
       total: 4,
       none: 2,
       noneWithUnread: 1,
       noneCounter: 1,
-      partial: 1,
-      partialAmount: 1,
-      full: 1,
+      partial: 0,
+      partialAmount: 0,
+      full: 2,
       unreadCounts: 0,
       unreadAmounts: report.tokens.unread,
     });
+    expect(report.tokens.size).toBe(1);
   });
 
   it('ranks unread families by tokens, then lists their effects', () => {
-    const [first] = report.families;
     expect(report.families.reduce((sum, f) => sum + f.tokens, 0)).toBe(report.tokens.unread);
-    expect(first?.tokens).toBeGreaterThanOrEqual(report.families[1]?.tokens ?? 0);
-    const size = report.families.find((f) => f.family === 'N% increased size');
-    expect(size).toMatchObject({ tokens: 1, effects: 1, examples: ['Item 1 / pass0'] });
+    // Only the safeguard's reduction is unread.
+    expect(report.families).toEqual([
+      {
+        family: 'incoming champion damage by N%',
+        tokens: 1,
+        effects: 1,
+        examples: ['Item 2 / pass1'],
+      },
+    ]);
   });
 
   it('runs the mutation check on every number and finds no broken claim', () => {

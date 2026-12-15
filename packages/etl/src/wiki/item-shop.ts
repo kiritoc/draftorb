@@ -22,6 +22,7 @@ import {
   type AuditedEffect,
   type RawEffect,
 } from './item-effects';
+import { obtainedByQuest } from './item-requirements';
 import { parseLuaModule, type LuaTable, type LuaValue } from './lua-table';
 import { renderMarkup } from './wiki-markup';
 
@@ -174,9 +175,18 @@ function shopCandidates(all: LuaTable, items: ItemsMap): ShopCandidate[] {
       .filter(([key, value]) => /^itemlimit\d*$/.test(key) && typeof value === 'string')
       .map(([, value]) => String(value));
 
+    const req = read(all, name, ['req']);
+    const quest = obtainedByQuest(typeof req === 'string' ? req : undefined);
     out.push({
       id,
-      entry: { name, kind, cost: catalog.goldTotal, ...readStats(all, name), groups },
+      entry: {
+        name,
+        kind,
+        cost: catalog.goldTotal,
+        ...readStats(all, name),
+        groups,
+        ...(quest ? { purchasable: false as const } : {}),
+      },
       raw: rawEffects(all, name),
     });
   }

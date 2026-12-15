@@ -369,6 +369,12 @@ export const itemShopEntrySchema = z
     rangedStats: statsSchema.optional(),
     /** Item groups: at most one item of a group can be owned. */
     groups: z.array(z.string()),
+    /**
+     * `false`: obtained by completing a quest (wiki `req`, B-195), never a
+     * purchase candidate; owned, its stats and effects still count. Absent:
+     * bought in the shop.
+     */
+    purchasable: z.literal(false).optional(),
     effects: z.array(itemEffectSchema),
   })
   .strict();

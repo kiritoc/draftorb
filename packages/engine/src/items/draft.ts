@@ -357,6 +357,8 @@ export function prepareDraft(input: DraftItemInput): DraftPreparation {
       .filter(
         ([id, entry]) =>
           entry.kind === kind &&
+          // A quest reward is never bought (B-195); owned, it still counts.
+          entry.purchasable !== false &&
           !owned.includes(Number(id)) &&
           !exclude.has(Number(id)) &&
           !blocked(Number(id), entry) &&

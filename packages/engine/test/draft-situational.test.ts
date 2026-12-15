@@ -140,6 +140,35 @@ const over = (r: DraftItemResult, id: number, plain: number, term: keyof DraftPi
 const PLAIN = 100;
 const flat = (v: number) => ({ min: v, max: v, by: 'none' as const });
 
+describe('items not sold (B-195)', () => {
+  const QUEST_BOOTS = 120;
+  const BOOTS = 121;
+  const QUEST_ITEM = 122;
+  const boots = (name: string, armor: number, extra: Partial<ItemShopEntry> = {}) => ({
+    ...entry(name, [], { armor, moveSpeedFlat: 45 }),
+    kind: 'boots' as const,
+    cost: 1100,
+    ...extra,
+  });
+  const shop = shopOf({
+    [PLAIN]: entry('Plain'),
+    [QUEST_BOOTS]: boots('Quest boots', 80, { purchasable: false }),
+    [BOOTS]: boots('Boots', 20),
+    [QUEST_ITEM]: { ...entry('Quest item', [], { hp: 900 }), purchasable: false },
+  });
+  it('never proposes a quest reward, as a pick or as best boots', () => {
+    const r = run(shop, game([MARKSMAN]));
+    expect(r.picks.map((p) => p.itemId)).not.toContain(QUEST_ITEM);
+    expect(r.boots?.itemId).toBe(BOOTS);
+  });
+  it('still counts a quest reward the player owns', () => {
+    const owned = run(shop, { ...game([MARKSMAN]), me: player(FIGHTER, { items: [QUEST_ITEM] }) });
+    const fresh = run(shop, game([MARKSMAN]));
+    // The owned item's health is in the base: the same plain item gains less.
+    expect(pick(owned, PLAIN).gains.durability).toBeLessThan(pick(fresh, PLAIN).gains.durability);
+  });
+});
+
 describe('effect health (B-196)', () => {
   it('counts health an effect grants in durability, like item health', () => {
     const shop = shopOf({

@@ -449,6 +449,15 @@ describe('buildItemShop', () => {
     });
   });
 
+  // Crimson Lucidity's verbatim `req`: "Requires completion of the {{tip|Midlane
+  // Quest}} to obtain." It stays in the shop (owned, it still counts), marked
+  // as not purchasable (B-195).
+  it('keeps a quest reward in the shop, marked as not purchasable', () => {
+    expect(shop.items['3171']).toMatchObject({ kind: 'boots', purchasable: false });
+    expect(shop.items['3171']?.effects.length).toBeGreaterThan(0);
+    expect(shop.items['3047']?.purchasable).toBeUndefined();
+  });
+
   it('follows redirects to the base item', () => {
     expect(shop.items['3174']).toMatchObject({ kind: 'boots', stats: { armor: 25 } });
     expect(effect(3174, 'pass').kinds).toEqual(['damageReduction']);

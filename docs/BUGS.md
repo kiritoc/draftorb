@@ -168,11 +168,11 @@ Review notes that predate the bug log live in [Review history](#review-history) 
 - Evidence: the effective-health pool was `level health + stats.hp + (item health - stats.hp)`, where `item health` was taken before effect stats were added, so health an effect grants (Rod of Ages' 100 bonus health, a timed bonus-health buff) cancelled out.
 - Fix (D-177 phase 2): effect-granted health is added on top of the item health. Test "counts health an effect grants in durability" in `draft-items.test.ts`.
 
-### B-195 — Midlane Quest reward boots are boots candidates for every role — OPEN
+### B-195 — Midlane Quest reward boots are boots candidates for every role — FIXED
 
 - Severity / Area: S3 / etl + engine (`item-shop.json`, `prepareDraft` boots ranking).
 - Evidence: the seven tier-3 boots obtained only by completing the Midlane Quest (wiki `req` free text, `buy` redirected to their tier-2 boots) are in the shop and ranked as boots for SUPPORT, TOP and JUNGLE; the phase 1 probe proposed one as best boots for a SUPPORT game.
-- Fix: none; no module field identifies quest rewards. Proposal and question in the D-177 note "Quest reward boots" (PROPOSED).
+- Fix (owner decision 2026-12-15): `item-requirements.ts` reads `req` with a phrasing rule ("Requires completion of the ... Quest to obtain"); such items stay in `item-shop.json` with `purchasable: false` (owned, their stats and effects still count) and `prepareDraft` never proposes them, as a pick or as best boots. On 16.24 the rule marks the seven Midlane Quest boots. Tests: verbatim `req` values with level, Smite, augment, currency and support-quest look-alikes (`item-requirements.test.ts`), the shop build (`item-shop.test.ts`), the engine exclusion and an owned reward (`draft-situational.test.ts`).
 
 ### B-194 — Damage dealt only to turrets or epic monsters was read as champion damage — FIXED
 

@@ -30,6 +30,16 @@ import type { DecisionRecord } from '../item-harness/types';
 import { loadModelData, trainingPriors } from '../item-model-report';
 import { log, type Command } from './shared';
 
+/**
+ * Lift multipliers the context-weight rule chooses from. The upper bound x32
+ * is a stated limit (owner decision, D-177, 2026-12-15), not a fitted one:
+ * with the grid extended to x64 and x128, run `calibration-phase4` stayed
+ * admissible at every step and the rule chose x128, the new edge (fit top-3
+ * 53.0 % against 53.6 %, log-likelihood -2.7616 against -2.7504). The choice
+ * follows where the grid ends, so the grid ends at a stated value.
+ */
+const LIFT_MULTIPLIERS = [0, 1, 2, 4, 8, 16, 32] as const;
+
 const USAGE =
   'item-model-calibrate [--train=16.23] [--roles=SUPPORT,TOP,JUNGLE] [--per-cell=250] [--steps=60] [--out=data/raw/reports/calibration.json]';
 
@@ -141,7 +151,7 @@ async function runCalibrate(args: string[]): Promise<void> {
     ),
   );
   log.info(`Validation on ${test.join(',')}: ${validation.length} decisions`);
-  const grid = [0, 1, 2, 4, 8, 16, 32].flatMap((lift) =>
+  const grid = LIFT_MULTIPLIERS.flatMap((lift) =>
     [0, 1, 4, 16, 64].map((value) => ({ lift, value })),
   );
   // Context weight rule (D-177): purchases are mostly habit, so the likelihood

@@ -180,3 +180,24 @@ Every cell with at least 100 decisions stays within 10 points of the popularity 
 ## Scenarios (`pnpm etl item-model-scenarios`)
 
 12 scenarios: 11 overlap the observed top 5 (Shen TOP fourth item still does not), none has an inactive effect in its top 3, every first item finishes before the lane ends. Two top-3s changed: Shen TOP fourth item (Force of Nature, Kaenic Rookern, Warmog's Armor -> Force of Nature, Kaenic Rookern, Jak'Sho) and Nami SUPPORT third item (Redemption, Mikael's Blessing, Knight's Vow -> Redemption, Knight's Vow, Mikael's Blessing).
+
+## Support kit sensitivity (answer e)
+
+`supportKit` (100 + 25 x level heals and shields per fight from one enchanter) is a prior, not data. Below: Spirit Visage (selected by parsed `received`) at slot 2 with the prior halved, as shipped and doubled (`npx tsx packages/engine/test/kit-sensitivity.ts`). All relation tests of `draft-situational-metamorphic.test.ts` run and pass at the three values (69 tests).
+
+| Role    | Priors | Allies       | Item          | kit x0.5: durability, rank | kit x1        | kit x2        |
+| ------- | ------ | ------------ | ------------- | -------------------------- | ------------- | ------------- |
+| SUPPORT | off    | enchanters   | Spirit Visage | 0.518, 3/106               | 0.549, 5/106  | 0.610, 6/106  |
+| SUPPORT | off    | no enchanter | Spirit Visage | 0.489, 34/106              | 0.495, 35/106 | 0.507, 36/106 |
+| SUPPORT | on     | enchanters   | Spirit Visage | 0.518, 35/106              | 0.549, 35/106 | 0.610, 36/106 |
+| SUPPORT | on     | no enchanter | Spirit Visage | 0.489, 38/106              | 0.495, 38/106 | 0.507, 38/106 |
+| TOP     | off    | enchanters   | Spirit Visage | 0.379, 30/106              | 0.400, 27/106 | 0.443, 15/106 |
+| TOP     | off    | no enchanter | Spirit Visage | 0.354, 44/106              | 0.354, 44/106 | 0.354, 44/106 |
+| TOP     | on     | enchanters   | Spirit Visage | 0.379, 38/106              | 0.400, 38/106 | 0.443, 35/106 |
+| TOP     | on     | no enchanter | Spirit Visage | 0.354, 38/106              | 0.354, 38/106 | 0.354, 38/106 |
+| JUNGLE  | off    | enchanters   | Spirit Visage | 0.567, 27/103              | 0.597, 21/103 | 0.655, 9/103  |
+| JUNGLE  | off    | no enchanter | Spirit Visage | 0.532, 40/103              | 0.532, 40/103 | 0.532, 40/103 |
+| JUNGLE  | on     | enchanters   | Spirit Visage | 0.567, 25/103              | 0.597, 23/103 | 0.655, 22/103 |
+| JUNGLE  | on     | no enchanter | Spirit Visage | 0.532, 26/103              | 0.532, 26/103 | 0.532, 26/103 |
+
+Reading: with enchanter allies the gain rises with the kit in every role. Without one it does not move at TOP and JUNGLE. At SUPPORT it still moves (0.489 to 0.507), because my champion is an enchanter and counts in my team's support. The SUPPORT rank without priors falls as the kit grows (3, 5, 6): the same prior also scales what an enchanter's heal and shield power gives allies, so heal and shield power items rise faster than Spirit Visage. With priors, ranks move by at most 3 places.

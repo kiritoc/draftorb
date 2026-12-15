@@ -121,6 +121,9 @@ function raw(
   const level = ctx.levelAhead;
   const out = loadout(entries, ctx, field, config, cache);
   const s = out.stats;
+  // Uses per fight of an effect with a cooldown: fight interval / cooldown,
+  // clamped to 0.5..2. The 0.5 floor is a fixed prior calibration does not
+  // fit (D-177 answer f; phase 4 reports it against no floor).
   const uses = (e: ItemEffect): number =>
     e.cooldown === undefined
       ? 1

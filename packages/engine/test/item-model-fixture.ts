@@ -49,6 +49,7 @@ import {
 
 import {
   DEFAULT_DRAFT_ITEM_CONFIG,
+  type DraftItemConfig,
   curveAt,
   profileOf,
   recommendDraftItems,
@@ -334,6 +335,8 @@ export interface RankOptions {
   readonly items?: ItemsMap;
   /** Ids never proposed, on top of the quest line. */
   readonly exclude?: readonly ItemId[];
+  /** Model parameters; default the shipped ones (always the full ranking). */
+  readonly config?: DraftItemConfig;
 }
 
 export function inputOf(game: Game, options: RankOptions = {}): DraftItemInput {
@@ -348,7 +351,7 @@ export function inputOf(game: Game, options: RankOptions = {}): DraftItemInput {
     ...(options.focus !== undefined ? { focus: options.focus } : {}),
     ...(options.priors !== undefined ? { priors: options.priors } : {}),
     exclude: [...QUEST_LINE, ...(options.exclude ?? [])],
-    config: { ...DEFAULT_DRAFT_ITEM_CONFIG, topItems: 1000 },
+    config: { ...(options.config ?? DEFAULT_DRAFT_ITEM_CONFIG), topItems: 1000 },
   };
 }
 

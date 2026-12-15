@@ -26,6 +26,7 @@ import {
   buildContext,
   valuer,
   type Battlefield,
+  type DraftItemConfig,
   type DraftItemResult,
 } from '../src/index.js';
 import {
@@ -52,6 +53,22 @@ import {
 type Mode = 'no priors' | 'priors';
 const MODES: readonly Mode[] = ['no priors', 'priors'];
 const CONFIG = DEFAULT_DRAFT_ITEM_CONFIG;
+/**
+ * The support kit is a prior (D-177 answer e): every relation must hold with
+ * it halved and doubled too.
+ */
+const KITS: readonly { readonly label: string; readonly config: DraftItemConfig }[] = [
+  0.5, 1, 2,
+].map((k) => ({
+  label: `kit x${String(k)}`,
+  config: {
+    ...CONFIG,
+    supportKit: {
+      base: CONFIG.supportKit.base * k,
+      perLevel: CONFIG.supportKit.perLevel * k,
+    },
+  },
+}));
 const SLOT = 2;
 
 const ROWS: string[] = [];
@@ -97,8 +114,8 @@ function stripped(test: (e: ItemEffect) => boolean): ItemShop {
   return copy;
 }
 
-const withPriors = (role: FixtureRole, mode: Mode) =>
-  mode === 'priors' ? { priors: PRIORS[role] } : {};
+const withPriors = (role: FixtureRole, mode: Mode, config: DraftItemConfig = CONFIG) =>
+  mode === 'priors' ? { priors: PRIORS[role], config } : { config };
 
 type Classes = readonly ChampionProfile['class'][];
 const inClasses = (classes: Classes) => (id: number) => classes.includes(profile(id).class);
@@ -125,9 +142,10 @@ function effectGains(
   g: Game,
   items: readonly ItemId[],
   test: (e: ItemEffect) => boolean,
+  config: DraftItemConfig,
 ): { gains: Map<ItemId, number>; result: DraftItemResult } {
-  const result = rankGame(g, withPriors(role, mode));
-  const without = rankGame(g, { ...withPriors(role, mode), shop: stripped(test) });
+  const result = rankGame(g, withPriors(role, mode, config));
+  const without = rankGame(g, { ...withPriors(role, mode, config), shop: stripped(test) });
   const gains = new Map<ItemId, number>();
   for (const id of items) {
     const a = pickOf(result, id);
@@ -185,33 +203,49 @@ describe('situational signals', () => {
     it(`${relation.name}: the catalog has items to test`, () => {
       expect(items.length).toBeGreaterThan(0);
     });
-    for (const role of FIXTURE_ROLES) {
-      for (const mode of MODES) {
-        it(`${relation.name} [${role}, ${mode}]`, () => {
-          const weak = effectGains(role, mode, relation.weak(role), items, relation.property);
-          const strong = effectGains(role, mode, relation.strong(role), items, relation.property);
-          const falls: string[] = [];
-          let rises = 0;
-          for (const id of items) {
-            const before = weak.gains.get(id) ?? 0;
-            const after = strong.gains.get(id) ?? 0;
-            ROWS.push(
-              `${relation.name} | ${role} | ${mode} | ${entryOf(id)?.name ?? String(id)} | effect gain ${before.toFixed(4)} -> ${after.toFixed(4)}`,
+    for (const { label, config } of KITS) {
+      for (const role of FIXTURE_ROLES) {
+        for (const mode of MODES) {
+          it(`${relation.name} [${role}, ${mode}, ${label}]`, () => {
+            const weak = effectGains(
+              role,
+              mode,
+              relation.weak(role),
+              items,
+              relation.property,
+              config,
             );
-            if (after < before - 1e-9) falls.push(`${String(id)}: ${before} -> ${after}`);
-            if (after > before + 1e-9) rises += 1;
-          }
-          expect(falls).toEqual([]);
-          expect(rises).toBeGreaterThan(0);
-          const rankWeak = meanRank(weak.result, items);
-          const rankStrong = meanRank(strong.result, items);
-          ROWS.push(
-            `${relation.name} | ${role} | ${mode} | mean rank | ${rankWeak.toFixed(2)} -> ${rankStrong.toFixed(2)}`,
-          );
-          // Other candidates move with the team change too; the rank is
-          // asserted only where the durability channel carries real weight.
-          if (durabilityWeight(role) > 0.05) expect(rankStrong).toBeLessThanOrEqual(rankWeak + 1);
-        });
+            const strong = effectGains(
+              role,
+              mode,
+              relation.strong(role),
+              items,
+              relation.property,
+              config,
+            );
+            const falls: string[] = [];
+            let rises = 0;
+            for (const id of items) {
+              const before = weak.gains.get(id) ?? 0;
+              const after = strong.gains.get(id) ?? 0;
+              ROWS.push(
+                `${relation.name} | ${role} | ${mode} | ${label} | ${entryOf(id)?.name ?? String(id)} | effect gain ${before.toFixed(4)} -> ${after.toFixed(4)}`,
+              );
+              if (after < before - 1e-9) falls.push(`${String(id)}: ${before} -> ${after}`);
+              if (after > before + 1e-9) rises += 1;
+            }
+            expect(falls).toEqual([]);
+            expect(rises).toBeGreaterThan(0);
+            const rankWeak = meanRank(weak.result, items);
+            const rankStrong = meanRank(strong.result, items);
+            ROWS.push(
+              `${relation.name} | ${role} | ${mode} | ${label} | mean rank | ${rankWeak.toFixed(2)} -> ${rankStrong.toFixed(2)}`,
+            );
+            // Other candidates move with the team change too; the rank is
+            // asserted only where the durability channel carries real weight.
+            if (durabilityWeight(role) > 0.05) expect(rankStrong).toBeLessThanOrEqual(rankWeak + 1);
+          });
+        }
       }
     }
   }
@@ -250,21 +284,23 @@ describe('situational signals', () => {
     { burst: 0, autoReliance: 0, critShare: 0, allyHealing: 0, allyShielding: 0 },
     { burst: 1, autoReliance: 1, critShare: 0.4, allyHealing: 1, allyShielding: 1 },
   ];
-  for (const role of FIXTURE_ROLES) {
-    it(`an item with none of these properties keeps its gains when only the signals change [${role}]`, () => {
-      const ctx = buildContext(inputOf(game(role, baseLineup(role))), CONFIG);
-      const [low, high] = SIGNALS.map((s) => valuer(ctx, SHOP, [], CONFIG, false, s));
-      const plain = LEGENDARY.filter((id) => !holds(id, situational));
-      const moved = plain.filter(
-        (id) => JSON.stringify(low?.terms([id])) !== JSON.stringify(high?.terms([id])),
-      );
-      expect(plain.length).toBeGreaterThan(50);
-      expect(moved.map((id) => entryOf(id)?.name)).toEqual([]);
-      // And the property items do move.
-      const touched = LEGENDARY.filter((id) => holds(id, situational)).filter(
-        (id) => JSON.stringify(low?.terms([id])) !== JSON.stringify(high?.terms([id])),
-      );
-      expect(touched.length).toBeGreaterThan(0);
-    });
+  for (const { label, config } of KITS) {
+    for (const role of FIXTURE_ROLES) {
+      it(`an item with none of these properties keeps its gains when only the signals change [${role}, ${label}]`, () => {
+        const ctx = buildContext(inputOf(game(role, baseLineup(role))), config);
+        const [low, high] = SIGNALS.map((s) => valuer(ctx, SHOP, [], config, false, s));
+        const plain = LEGENDARY.filter((id) => !holds(id, situational));
+        const moved = plain.filter(
+          (id) => JSON.stringify(low?.terms([id])) !== JSON.stringify(high?.terms([id])),
+        );
+        expect(plain.length).toBeGreaterThan(50);
+        expect(moved.map((id) => entryOf(id)?.name)).toEqual([]);
+        // And the property items do move.
+        const touched = LEGENDARY.filter((id) => holds(id, situational)).filter(
+          (id) => JSON.stringify(low?.terms([id])) !== JSON.stringify(high?.terms([id])),
+        );
+        expect(touched.length).toBeGreaterThan(0);
+      });
+    }
   }
 });

@@ -112,7 +112,10 @@ export interface DraftItemConfig {
   readonly baseAbilityPower: number;
   /** Length of a fight, for heals, shields and procs per fight. */
   readonly fightSeconds: number;
-  /** Share of a fight an effect with a condition is up (stacks, being hit, a takedown...). */
+  /**
+   * Prior, not fitted by calibration: share of a fight an effect with a
+   * condition is up (stacks, being hit, a takedown...).
+   */
   readonly conditionalUptime: number;
   /**
    * Prior: share of a fight an effect gated on my low health (`healthBelow`)
@@ -132,10 +135,11 @@ export interface DraftItemConfig {
    */
   readonly fightIntervalSeconds: number;
   /**
-   * Prior: heals and shields per fight an enchanter's kit gives, `base +
-   * perLevel x level` health (the formula the enchanter's own heal and shield
-   * power already used). Healing and shielding received scales the share of
-   * it that reaches me.
+   * Prior, not data (owner, D-177 answer e): heals and shields per fight an
+   * enchanter's kit gives, `base + perLevel x level` health (the formula the
+   * enchanter's own heal and shield power already used); the data holds no
+   * kit healing. Healing and shielding received scales the share of it that
+   * reaches me. Sensitivity at half and double: phase 2 report.
    */
   readonly supportKit: { readonly base: number; readonly perLevel: number };
   /**

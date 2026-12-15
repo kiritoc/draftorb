@@ -156,7 +156,7 @@ describe('loadGameItemData: draft item model files (D-177)', () => {
       [PRIORS_PATH]: PRIORS,
     });
     const data = await loadGameItemData('SUPPORT', 40);
-    expect(data?.shop?.schemaVersion).toBe(2);
+    expect(data?.shop?.schemaVersion).toBe(3);
     expect(data?.profiles?.['40']?.class).toBe('enchanter');
     expect(data?.priors?.myRole).toBe('SUPPORT');
   });
@@ -171,6 +171,22 @@ describe('loadGameItemData: draft item model files (D-177)', () => {
     const view = adviseItems(snapshotOf(me), 'SUPPORT', data);
     expect(view?.kind).toBe('options');
     expect(view).toEqual(
+      adviseItems(snapshotOf(me), 'SUPPORT', { patch: PATCH, items: ITEMS, itemClasses: CLASSES }),
+    );
+  });
+
+  // Shop schema v3 (D-177): a release still serving a version-2 shop keeps the previous advice.
+  it('treats a version-2 item-shop.json as absent and keeps the previous advice', async () => {
+    seedCache({
+      ...REQUIRED,
+      'item-shop.json': { ...SHOP, schemaVersion: 2 },
+      'champion-profiles.json': PROFILES,
+    });
+    const data = await loadGameItemData('SUPPORT', 40);
+    if (data === null) throw new Error('expected item data');
+    expect(data.shop).toBeUndefined();
+    const me = { localChampionId: 40 };
+    expect(adviseItems(snapshotOf(me), 'SUPPORT', data)).toEqual(
       adviseItems(snapshotOf(me), 'SUPPORT', { patch: PATCH, items: ITEMS, itemClasses: CLASSES }),
     );
   });

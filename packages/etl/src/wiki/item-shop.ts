@@ -8,6 +8,7 @@
  */
 
 import {
+  ITEM_SHOP_SCHEMA_VERSION,
   itemShopSchema,
   type ItemShop,
   type ItemShopEntry,
@@ -201,7 +202,7 @@ export function buildItemShop(
     );
   }
   return itemShopSchema.parse({
-    schemaVersion: 2,
+    schemaVersion: ITEM_SHOP_SCHEMA_VERSION,
     patch,
     source: { url: WIKI_ITEM_MODULE_URL, license: WIKI_LICENSE },
     items: shop,

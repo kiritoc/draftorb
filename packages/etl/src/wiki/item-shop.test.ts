@@ -409,7 +409,7 @@ const effect = (id: number, slot: string) => {
 };
 
 describe('buildItemShop', () => {
-  it('lists ranked-shop items only and parses as schema version 2', () => {
+  it('lists ranked-shop items only and parses as schema version 3', () => {
     expect(Object.keys(shop.items).sort()).toEqual(
       [
         '3047',
@@ -428,7 +428,7 @@ describe('buildItemShop', () => {
         '9002',
       ].sort(),
     );
-    expect(itemShopSchema.parse(shop).schemaVersion).toBe(2);
+    expect(itemShopSchema.parse(shop).schemaVersion).toBe(3);
   });
 
   it('reads stats, groups, and leaves an effect without magnitude unvalued', () => {

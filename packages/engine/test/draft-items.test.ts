@@ -88,6 +88,7 @@ const effect = (extra: Partial<ItemEffect>): ItemEffect => ({
   magnitudes: {},
   conditions: {},
   valued: true,
+  unread: [],
   ...extra,
 });
 
@@ -107,7 +108,7 @@ const entry = (
 
 const shopOf = (items: ItemShop['items']): ItemShop =>
   itemShopSchema.parse({
-    schemaVersion: 2,
+    schemaVersion: 3,
     patch: '16.24',
     source: { url: 'synthetic', license: 'test' },
     items,
@@ -297,6 +298,35 @@ describe('healing and shield counters', () => {
     const pick = run(state(player(MAGE), [player(AD)]), { shop: unvalued }).picks[0];
     expect(pick?.unvalued).toEqual(['Mystery']);
     expect(pick?.inactive).toEqual([]);
+  });
+  // Shop schema v3 stores magnitudes the value model does not use yet (D-177):
+  // an effect holding only those must still read "Not valued", never valued at 0.
+  it('reports an effect whose parsed magnitudes the model does not use as unvalued', () => {
+    const parsedOnly = shopOf({
+      [PLAIN]: entry(
+        'Plain',
+        { ap: 70 },
+        {
+          effects: [
+            effect({ name: 'Received', magnitudes: { received: { healing: 0.25 } } }),
+            effect({
+              name: 'Share',
+              kinds: ['selfShield'],
+              magnitudes: {
+                selfShield: { min: 0, max: 0, by: 'none', ratios: { bonusHealth: 0.6 } },
+              },
+            }),
+            effect({
+              name: 'Flat',
+              kinds: ['selfShield'],
+              magnitudes: { selfShield: { min: 150, max: 150, by: 'none' } },
+            }),
+          ],
+        },
+      ),
+    });
+    const pick = run(state(player(MAGE), [player(AD)]), { shop: parsedOnly }).picks[0];
+    expect(pick?.unvalued).toEqual(['Received', 'Share']);
   });
 });
 

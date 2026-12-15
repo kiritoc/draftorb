@@ -14,7 +14,7 @@
  * `npx tsx packages/engine/test/situational-probe.ts`.
  */
 
-import type { ChampionId, ChampionProfile, ItemId, Role } from '@draftorb/shared';
+import type { ChampionId, ChampionProfile, ItemEffect, ItemId, Role } from '@draftorb/shared';
 
 import {
   FIXTURE_ROLES,
@@ -56,9 +56,28 @@ const LOW_HEALTH: readonly ItemId[] = Object.entries(SHOP.items)
       ),
   )
   .map(([id]) => Number(id));
-// Named for the report only: before the phase 1 parser no parsed property marks them.
-const ATTACK_SPEED_REDUCTION: readonly ItemId[] = [3110];
-const HEALING_RECEIVED: readonly ItemId[] = [3065, 3168];
+/** Legendary and boots items with an effect magnitude matching `test`. */
+const withMagnitude = (test: (m: ItemEffect['magnitudes']) => boolean): ItemId[] =>
+  Object.entries(SHOP.items)
+    .filter(
+      ([, e]) =>
+        (e.kind === 'legendary' || e.kind === 'boots') && e.effects.some((f) => test(f.magnitudes)),
+    )
+    .map(([id]) => Number(id));
+// Selected by the property shop schema v3 parses; the items the phase 0 report
+// named (no parsed property marked them then) stay in, so before and after
+// compare the same rows.
+const PHASE0_ATTACK_SPEED: readonly ItemId[] = [3110];
+const PHASE0_RECEIVED: readonly ItemId[] = [3065, 3168];
+const union = (a: readonly ItemId[], b: readonly ItemId[]): ItemId[] => [...new Set([...a, ...b])];
+const ATTACK_SPEED_REDUCTION = union(
+  withMagnitude((m) => m.attackSpeedSlow !== undefined),
+  PHASE0_ATTACK_SPEED,
+);
+const HEALING_RECEIVED = union(
+  withMagnitude((m) => m.received !== undefined),
+  PHASE0_RECEIVED,
+);
 
 type Classes = readonly ChampionProfile['class'][];
 const ofClass =

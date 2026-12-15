@@ -6,11 +6,12 @@
 
 import type { EffectMagnitudes, ItemEffect } from '@draftorb/shared';
 
+import { familyOf } from './effect-family';
 import { Ledger, type EffectLedger } from './effect-ledger';
 import { readMagnitudes } from './effect-magnitudes';
 import { sentencesOf } from './effect-patterns';
 import { readConditions, readKinds } from './effect-traits';
-import { renderMarkup, type WikiVars } from './wiki-markup';
+import { renderMarkup, type Rendered, type WikiVars } from './wiki-markup';
 
 export interface RawEffect {
   readonly slot: string;
@@ -52,6 +53,8 @@ export interface AuditedEffect {
   readonly effect: ItemEffect;
   /** What happened to each number of the melee text (`effect-ledger.ts`). */
   readonly ledger: EffectLedger;
+  /** The rendered melee text the ledger was built on, with its tables. */
+  readonly melee: Rendered;
 }
 
 /** The structured effects with the ledger of their numbers. */
@@ -75,6 +78,10 @@ export function auditItemEffects(raw: readonly RawEffect[]): AuditedEffect[] {
       kinds,
       ledger.text === melee.text.toLowerCase() ? ledger : undefined,
     );
+    const finished = ledger.finish();
+    const unread = finished.tokens
+      .filter((token) => token.status === 'unread')
+      .map((token) => ({ token: token.raw, family: familyOf(finished.text, token) }));
     return {
       effect: {
         slot: effect.slot,
@@ -87,8 +94,10 @@ export function auditItemEffects(raw: readonly RawEffect[]): AuditedEffect[] {
         conditions,
         ...(cooldown !== undefined ? { cooldown } : {}),
         valued: Object.keys(magnitudes).length > 0,
+        unread,
       },
-      ledger: ledger.finish(),
+      ledger: finished,
+      melee,
     };
   });
   const effects = audited.map((entry) => entry.effect);

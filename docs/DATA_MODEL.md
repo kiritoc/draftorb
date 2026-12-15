@@ -202,7 +202,7 @@ roles/<ROLE>/starters.json           // role/global fallback starter bundles (BL
 roles/<ROLE>/builds/<championId>.json // item build stats (decision_kind='item' rows only; role-quest slots marked questSlot, D-106)
 roles/<ROLE>/build-paths/<championId>.json // path decisions (quest rewards, jungle pet upgrades)
 item-classes.json       // generated+override item taxonomy { patch, items: { id: { cls, laneFamily? } } }
-item-shop.json          // schemaVersion 2: every ranked-shop item with stats (melee/ranged), groups and structured effects (kinds, magnitudes, conditions, cooldown, valued), from the wiki (D-177)
+item-shop.json          // schemaVersion 3: every ranked-shop item with stats (melee/ranged), groups and structured effects (kinds, magnitudes, conditions, cooldown, valued, unread numbers), from the wiki (D-177)
 champion-profiles.json  // class, damage type, base stats, resource, mana, attack range and speed per champion, from Data Dragon (D-177)
 roles/<ROLE>/item-priors.json // observed finished-item order: purchase counts per slot (1..5, boots) at role, class and champion level, split by context (profile:, team:, me:), D-022 experts, D-102 cap and distinct players (D-177)
 state-scale.json        // { patch, buckets: [{ timeBucket, sampleCount, goldSd }] } for time-normalized state buckets

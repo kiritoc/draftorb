@@ -120,12 +120,13 @@ const ally = { requiresAlly: true } as const;
 const noDamage = { min: 0, max: 0, by: 'none' } as const;
 
 /**
- * `item-shop.json` (schema v2) entries for the `ITEMS` ids plus one pair of
+ * `item-shop.json` (schema v3) entries for the `ITEMS` ids plus one pair of
  * boots, copied from the 16.24 shop: Moonstone Renewer's passive has no
- * parsed magnitude (`valued: false`), like in the real file.
+ * parsed magnitude (`valued: false`) and its numbers unread, like in the
+ * real file.
  */
 export const SHOP: ItemShop = {
-  schemaVersion: 2,
+  schemaVersion: 3,
   patch: '16.22',
   source: { url: 'https://wiki.leagueoflegends.com', license: 'CC BY-SA 3.0' },
   items: {
@@ -145,6 +146,7 @@ export const SHOP: ItemShop = {
           magnitudes: {},
           conditions: {},
           valued: false,
+          unread: [{ token: '3', family: 'N wards' }],
         },
       ],
     },
@@ -168,6 +170,7 @@ export const SHOP: ItemShop = {
           conditions: { ...ally, area: true },
           cooldown: 90,
           valued: true,
+          unread: [],
         },
       ],
     },
@@ -197,6 +200,7 @@ export const SHOP: ItemShop = {
           conditions: { ...ally, area: true },
           cooldown: 90,
           valued: true,
+          unread: [],
         },
       ],
     },
@@ -221,9 +225,17 @@ export const SHOP: ItemShop = {
               targetMaxHealthRatio: 0,
               healthRatio: 0,
             },
+            buffs: [
+              {
+                stats: { attackSpeed: { min: 25, max: 25, by: 'none' } },
+                seconds: 6,
+                to: 'selfAndAllies',
+              },
+            ],
           },
           conditions: ally,
           valued: true,
+          unread: [],
         },
       ],
     },
@@ -243,6 +255,12 @@ export const SHOP: ItemShop = {
           magnitudes: {},
           conditions: ally,
           valued: false,
+          unread: [
+            { token: '30%', family: 'N% of the heal' },
+            { token: '35%', family: "N% of the shield's initial strength" },
+            { token: '30%', family: 'N% of the heal' },
+            { token: '35%', family: 'N% of the shield' },
+          ],
         },
       ],
     },

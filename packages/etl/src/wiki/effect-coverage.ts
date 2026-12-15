@@ -1,92 +1,19 @@
 /**
  * Coverage of the legendary and boots effects by the parser (D-177): how
  * many have no value, a partial value (numbers left unread) or a full one,
- * and the unread numbers grouped by phrasing family, most frequent first,
- * so parser work goes where the most numbers are lost. Measurement only.
+ * the unread numbers grouped by phrasing family, most frequent first, so
+ * parser work goes where the most numbers are lost, and the mutation check
+ * of every claim. Measurement only.
  */
 
 import type { ItemEffectKind } from '@draftorb/shared';
 
-import {
-  coverageOf,
-  type EffectCoverage,
-  type LedgerToken,
-  type TokenStatus,
-} from './effect-ledger';
+import { familyOf } from './effect-family';
+import { coverageOf, type EffectCoverage, type TokenStatus } from './effect-ledger';
+import { mutationCheck, type MutationVerdict } from './effect-mutation';
 import type { AuditedShopItem } from './item-shop';
 
-const STOP = new Set([
-  'after',
-  'against',
-  'and',
-  'as',
-  'at',
-  'by',
-  'capped',
-  'during',
-  'every',
-  'for',
-  'from',
-  'if',
-  'in',
-  'on',
-  'or',
-  'over',
-  'per',
-  'that',
-  'to',
-  'until',
-  'when',
-  'which',
-  'while',
-  'with',
-  'within',
-]);
-
-/** Up to `max` words of `text` before punctuation, a number or a stop word. */
-function unit(text: string, max = 4): string {
-  const words: string[] = [];
-  for (const word of text.trimStart().split(' ')) {
-    if (words.length >= max || STOP.has(word)) break;
-    const clean = /^[a-z'-]+/.exec(word)?.[0];
-    if (clean === undefined) break;
-    words.push(clean);
-    if (clean !== word) break;
-  }
-  return words.join(' ');
-}
-
-const numbersAsN = (text: string): string =>
-  text.replace(/⟦\d+⟧|\d+(?:\.\d+)?/g, 'N').replace(/\s+/g, ' ');
-
-const COUNT = /^ (?:[a-z-]+ ){0,2}?(times|stacks?|charges?|targets?|enemies|rockets|attacks)\b/;
-
-/** A phrasing family of an unread token: the local wording around it, numbers as N. */
-export function familyOf(text: string, token: LedgerToken): string {
-  const prefix = token.table === 'other' ? '[non-level table] ' : '';
-  const before = text.slice(0, token.start);
-  const after = text.slice(token.end);
-  const percent = token.raw.endsWith('%') ? '%' : '';
-  const open = before.lastIndexOf('(+');
-  if (open >= 0 && !before.slice(open).includes(')')) {
-    const close = text.indexOf(')', token.end);
-    if (close >= 0) return `${prefix}ratio ${numbersAsN(text.slice(open, close + 1))}`;
-  }
-  const count = percent === '' ? COUNT.exec(after) : null;
-  if (count?.[1] !== undefined) return `${prefix}count: N ${count[1]}`;
-  if (percent === '%' && after.startsWith(' of ')) {
-    const of = unit(after.slice(4), 5);
-    if (of !== '') return `${prefix}N% of ${of}`;
-  }
-  const words = unit(after);
-  if (/\bequal to $/.test(before) && words !== '') return `${prefix}equal to N${percent} ${words}`;
-  if (words !== '') return `${prefix}N${percent} ${words}`;
-  const by = /((?:[a-z'-]+ ){1,3})by $/.exec(before);
-  if (by?.[1] !== undefined) return `${prefix}${by[1]}by N${percent}`;
-  const lead = /((?:[a-z'-]+ ){1,2})$/.exec(before);
-  if (lead?.[1] !== undefined) return `${prefix}${lead[1]}N${percent}`;
-  return `${prefix}N${percent} (no unit)`;
-}
+export { familyOf };
 
 /**
  * Kinds the engine values with a game constant or a fixed share when no
@@ -111,6 +38,15 @@ export interface CoverageFamily {
   readonly examples: readonly string[];
 }
 
+export interface MutationIssue {
+  readonly label: string;
+  readonly raw: string;
+  readonly status: TokenStatus;
+  readonly reader?: string;
+  readonly verdict: Exclude<MutationVerdict, 'ok' | 'skipped'>;
+  readonly changed: readonly string[];
+}
+
 export interface CoverageReport {
   readonly effects: readonly CoverageEffect[];
   readonly counts: {
@@ -125,6 +61,11 @@ export interface CoverageReport {
   };
   readonly tokens: Readonly<Record<TokenStatus, number>>;
   readonly families: readonly CoverageFamily[];
+  /** Tokens per mutation verdict, and every token that failed. */
+  readonly mutation: {
+    readonly verdicts: Readonly<Record<MutationVerdict, number>>;
+    readonly issues: readonly MutationIssue[];
+  };
 }
 
 /** Coverage of the legendary and boots effects of an audited shop. */
@@ -137,13 +78,34 @@ export function coverageReport(items: readonly AuditedShopItem[]): CoverageRepor
     gold: 0,
     unread: 0,
   };
+  const verdicts: Record<MutationVerdict, number> = {
+    ok: 0,
+    inert: 0,
+    leak: 0,
+    unclaimed: 0,
+    skipped: 0,
+  };
+  const issues: MutationIssue[] = [];
   const effects: CoverageEffect[] = [];
   for (const item of items) {
     if (item.kind !== 'legendary' && item.kind !== 'boots') continue;
-    for (const { effect, ledger } of item.effects) {
+    for (const { effect, ledger, melee } of item.effects) {
+      const label = `${item.name} / ${effect.name ?? effect.slot}`;
       for (const token of ledger.tokens) tokens[token.status] += 1;
+      for (const finding of mutationCheck(melee, ledger)) {
+        verdicts[finding.verdict] += 1;
+        if (finding.verdict === 'ok' || finding.verdict === 'skipped') continue;
+        issues.push({
+          label,
+          raw: finding.token.raw,
+          status: finding.token.status,
+          ...(finding.token.reader !== undefined ? { reader: finding.token.reader } : {}),
+          verdict: finding.verdict,
+          changed: finding.changed,
+        });
+      }
       effects.push({
-        label: `${item.name} / ${effect.name ?? effect.slot}`,
+        label,
         coverage: coverageOf(effect.valued, ledger),
         counter: effect.kinds.some((kind) => COUNTER_KINDS.includes(kind)),
         unread: ledger.tokens
@@ -185,6 +147,7 @@ export function coverageReport(items: readonly AuditedShopItem[]): CoverageRepor
     },
     tokens,
     families,
+    mutation: { verdicts, issues },
   };
 }
 
@@ -195,7 +158,7 @@ export function formatCoverageReport(
   report: CoverageReport,
   meta: { readonly patch: string; readonly source: string },
 ): string {
-  const { counts, tokens } = report;
+  const { counts, tokens, mutation } = report;
   const listOf = (pick: (effect: CoverageEffect) => boolean, withUnread: boolean): string[] =>
     report.effects
       .filter(pick)
@@ -229,6 +192,21 @@ export function formatCoverageReport(
       (status) => `| ${status} | ${String(tokens[status])} |`,
     ),
     '',
+    '## Mutation check',
+    '',
+    'Each number is changed in turn and the effect read again: a claimed number must move what its reader stored and nothing else (`inert`, `leak`); a restated number may move nothing; any other number must move nothing (`unclaimed`). Tables not keyed by a level are not mutated (`skipped`).',
+    '',
+    '| Verdict | Numbers |',
+    '| --- | ---: |',
+    ...(Object.keys(mutation.verdicts) as MutationVerdict[]).map(
+      (verdict) => `| ${verdict} | ${String(mutation.verdicts[verdict])} |`,
+    ),
+    '',
+    ...mutation.issues.map(
+      (i) =>
+        `- ${i.verdict}: ${i.label}: ${i.raw} (${i.status}${i.reader !== undefined ? ` by ${i.reader}` : ''}) moved ${i.changed.length > 0 ? i.changed.join(', ') : 'nothing'}`,
+    ),
+    ...(mutation.issues.length > 0 ? [''] : []),
     '## Unread numbers by phrasing family',
     '',
     '| Family | Numbers | Effects | Examples |',

@@ -19,7 +19,7 @@ const entry = (name: string, kind: 'legendary' | 'boots', cost: number) => ({
   effects: [],
 });
 const SHOP: ItemShop = itemShopSchema.parse({
-  schemaVersion: 2,
+  schemaVersion: 3,
   patch: '16.24',
   source: { url: 'synthetic', license: 'test' },
   items: {

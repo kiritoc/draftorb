@@ -73,7 +73,12 @@ import {
   type RankOptions,
   type Seat,
 } from './item-model-fixture.js';
-import { DEFAULT_DRAFT_ITEM_CONFIG, prepareDraft, type DraftItemResult } from '../src/index.js';
+import {
+  DEFAULT_DRAFT_ITEM_CONFIG,
+  modelValues,
+  prepareDraft,
+  type DraftItemResult,
+} from '../src/index.js';
 
 type Result = DraftItemResult;
 
@@ -502,7 +507,7 @@ describe('item conditions', () => {
         const gameAbove = gameAt(role, BASE[role], reach.length + 1, reach);
         const stripped = withoutMinStat(target);
         const labels = minStatEffects(target).map((e) => effectLabel(entry, e));
-        const valuedGated = minStatEffects(target).some((e) => e.valued);
+        const valuedGated = minStatEffects(target).some((e) => modelValues(e.magnitudes));
 
         const low = pickOf(run(gameBelow, mode), target);
         const lowStripped = pickOf(run(gameBelow, mode, { shop: stripped }), target);
@@ -559,7 +564,7 @@ describe('item conditions', () => {
   const allyEffects = (id: ItemId): ItemEffect[] =>
     (entryOf(id)?.effects ?? []).filter((e) => e.conditions.requiresAlly === true);
   const ALLY_VALUED: readonly ItemId[] = ALLY_ITEMS.filter((x) =>
-    allyEffects(x).some((e) => e.valued),
+    allyEffects(x).some((e) => modelValues(e.magnitudes)),
   );
 
   it('the shop has ally-gated effects to test', () => {
@@ -598,7 +603,7 @@ describe('item conditions', () => {
         if (!sameGains(soloPick, pickOf(run(alone, mode, { shop: stripped }), id))) {
           failures.push(`${id}: valued alone`);
         }
-        const valued = allyEffects(id).some((e) => e.valued);
+        const valued = allyEffects(id).some((e) => modelValues(e.magnitudes));
         if (valued && sameGains(teamPick, pickOf(run(team, mode, { shop: stripped }), id))) {
           failures.push(`${id}: no value with allies`);
         }

@@ -123,7 +123,13 @@ describe('coverageReport', () => {
     const [first] = report.families;
     expect(report.families.reduce((sum, f) => sum + f.tokens, 0)).toBe(report.tokens.unread);
     expect(first?.tokens).toBeGreaterThanOrEqual(report.families[1]?.tokens ?? 0);
-    const armor = report.families.find((f) => f.family === 'ratio (+ N% bonus armor)');
-    expect(armor).toMatchObject({ tokens: 1, effects: 1, examples: ['Item 1 / pass0'] });
+    const size = report.families.find((f) => f.family === 'N% increased size');
+    expect(size).toMatchObject({ tokens: 1, effects: 1, examples: ['Item 1 / pass0'] });
+  });
+
+  it('runs the mutation check on every number and finds no broken claim', () => {
+    const { verdicts, issues } = report.mutation;
+    expect(issues).toEqual([]);
+    expect(verdicts.ok).toBe(Object.values(report.tokens).reduce((sum, n) => sum + n, 0));
   });
 });

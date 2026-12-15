@@ -4,41 +4,43 @@
  * spans of the numbers it was read from, for the ledger.
  */
 
-import type { EffectMagnitudes } from '@draftorb/shared';
+import type { EffectMagnitudes, Ratios } from '@draftorb/shared';
 
 import { shift, spansOf, type Found, type Span } from './effect-ledger';
 import { NUM } from './effect-patterns';
 import { dealsDamage } from './effect-traits';
-import { NONE, fraction, type Reader } from './effect-values';
+import { NONE, fraction, ratioTerms, type Reader } from './effect-values';
 
 type Damage = NonNullable<EffectMagnitudes['damage']>;
 
-const RATIO_TERM = /\(\+\s*(\d+(?:\.\d+)?)%\s*(ap|ad|maximum health|bonus health)\)/dg;
-
 /**
- * Ratios of "(+ X% AP)" groups; others (bonus AD, armor, per lethality) are
- * dropped. `at` is the offset of `text` in its sentence.
+ * Adds the ratio groups of `text` to `damage`: AP and total AD in their
+ * fields, my maximum or bonus health in `healthRatio` (one field for both,
+ * as before), other known stats (bonus or base AD, bonus armor, lethality)
+ * in `ratios`. Unknown groups (critical strike chance, per stack) are left.
+ * `at` is the offset of `text` in its sentence.
  */
-function ratios(text: string, damage: Damage, at: number, spans: Span[]): Damage {
+function withRatios(text: string, damage: Damage, at: number, spans: Span[]): Damage {
   const out = { ...damage };
-  for (const term of text.matchAll(RATIO_TERM)) {
-    const value = fraction(term[1]) ?? 0;
-    if (term[2] === 'ap') out.apRatio += value;
-    else if (term[2] === 'ad') out.adRatio += value;
-    else out.healthRatio += value;
-    spans.push(...shift(spansOf(term, 1), at));
+  const extra: Ratios = { ...(damage.ratios ?? {}) };
+  for (const term of ratioTerms(text)) {
+    if (term.key === 'ap') out.apRatio += term.value;
+    else if (term.key === 'ad') out.adRatio += term.value;
+    else if (term.key === 'maxHealth' || term.key === 'bonusHealth') out.healthRatio += term.value;
+    else extra[term.key] = (extra[term.key] ?? 0) + term.value;
+    spans.push(...shift(term.spans, at));
   }
-  return out;
+  return Object.keys(extra).length > 0 ? { ...out, ratios: extra } : out;
 }
 
 const RATIOS = String.raw`((?:\s*\(\+[^()]*\))*)`;
-const PRIMARY = String.raw`${NUM}(%\s(?:of (?:the )?target's maximum health|(?:of your )?(?:maximum|bonus) health|ad|ap))?`;
+const PRIMARY = String.raw`${NUM}(%\s(?:of (?:the )?target's maximum health|(?:of your )?(?:maximum|bonus) health|base ad|bonus ad|ad|ap))?`;
 const DAMAGE_AFTER = new RegExp(
   String.raw`(?:^|[^\w.⟧%])${PRIMARY}${RATIOS}\s+(?:bonus |total )?(?:physical|magic|true) damage\b`,
   'd',
 );
 const DAMAGE_BEFORE = new RegExp(
-  String.raw`(?:physical|magic|true) damage\b[^.]{0,40}?\bequal to (\d+(?:\.\d+)?)% of (the target's|target's|your) (maximum|bonus) health|\btake (\d+(?:\.\d+)?)% of (?:the )?target's maximum health as (?:true|magic|physical) damage\b`,
+  String.raw`(?:physical|magic|true) damage\b[^.]{0,40}?\bequal to (\d+(?:\.\d+)?)% of (the target's|target's|your) (maximum|bonus|current) health|\btake (\d+(?:\.\d+)?)% of (?:the )?target's maximum health as (?:true|magic|physical) damage\b`,
   'd',
 );
 
@@ -58,7 +60,12 @@ export function readDamage(
   for (const [k, sentence] of sentences.entries()) {
     if (!dealsDamage(sentence)) continue;
     const at = offsets[k] ?? 0;
-    const found = (value: Damage, spans: Span[]) => ({ value, spans, base: at });
+    const found = (value: Damage, spans: Span[], restated: Span[] = []) => ({
+      value,
+      spans,
+      restated,
+      base: at,
+    });
     const after = DAMAGE_AFTER.exec(sentence);
     const before = DAMAGE_BEFORE.exec(sentence);
     if (before !== null && (after === null || before.index < after.index)) {
@@ -68,10 +75,17 @@ export function readDamage(
           spansOf(before, 4),
         );
       const value = fraction(before[1]) ?? 0;
-      if (before[2] === 'your') return found({ ...zero, healthRatio: value }, spansOf(before, 1));
-      return before[3] === 'maximum'
-        ? found({ ...zero, targetMaxHealthRatio: value }, spansOf(before, 1))
-        : undefined;
+      const whose = before[2] === 'your' ? 'mine' : 'target';
+      if (whose === 'mine') {
+        return before[3] === 'current'
+          ? undefined
+          : found({ ...zero, healthRatio: value }, spansOf(before, 1));
+      }
+      if (before[3] === 'maximum')
+        return found({ ...zero, targetMaxHealthRatio: value }, spansOf(before, 1));
+      if (before[3] === 'current')
+        return found({ ...zero, targetCurrentHealthRatio: value }, spansOf(before, 1));
+      return undefined;
     }
     if (after === null) continue;
     const [, token, suffix, extra = ''] = after;
@@ -80,14 +94,18 @@ export function readDamage(
     if (suffix !== undefined) {
       const value = token !== undefined && /^\d/.test(token) ? fraction(token) : undefined;
       if (value === undefined) return undefined;
-      const base = suffix.endsWith('ad')
-        ? { ...zero, adRatio: value }
-        : suffix.endsWith('ap')
-          ? { ...zero, apRatio: value }
-          : suffix.includes("target's")
-            ? { ...zero, targetMaxHealthRatio: value }
-            : { ...zero, healthRatio: value };
-      return found(ratios(extra, base, extraAt, spans), spans);
+      const base: Damage = suffix.endsWith('base ad')
+        ? { ...zero, ratios: { baseAd: value } }
+        : suffix.endsWith('bonus ad')
+          ? { ...zero, ratios: { bonusAd: value } }
+          : suffix.endsWith('ad')
+            ? { ...zero, adRatio: value }
+            : suffix.endsWith('ap')
+              ? { ...zero, apRatio: value }
+              : suffix.includes("target's")
+                ? { ...zero, targetMaxHealthRatio: value }
+                : { ...zero, healthRatio: value };
+      return found(withRatios(extra, base, extraAt, spans), spans);
     }
     const flat = reader.scaled(token);
     // The first damage of the effect is unreadable (e.g. a stack table): stop
@@ -100,12 +118,17 @@ export function readDamage(
     const totalFlat = reader.scaled(total?.[1]);
     if (total !== null && totalFlat !== undefined) {
       // The tick and its ratios are restated by the total.
-      ratios(extra, zero, extraAt, spans);
-      spans.push(...shift(spansOf(total, 1), restAt));
+      const restated = [...spans];
+      withRatios(extra, zero, extraAt, restated);
+      const totalSpans = shift(spansOf(total, 1), restAt);
       const totalAt = restAt + (total.indices?.[2]?.[0] ?? 0);
-      return found(ratios(total[2] ?? '', { ...zero, flat: totalFlat }, totalAt, spans), spans);
+      return found(
+        withRatios(total[2] ?? '', { ...zero, flat: totalFlat }, totalAt, totalSpans),
+        totalSpans,
+        restated,
+      );
     }
-    return found(ratios(extra, { ...zero, flat }, extraAt, spans), spans);
+    return found(withRatios(extra, { ...zero, flat }, extraAt, spans), spans);
   }
   return undefined;
 }

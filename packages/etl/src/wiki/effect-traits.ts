@@ -25,6 +25,9 @@ import {
 const DAMAGE_TYPE = /\b(?:bonus |total )?(?:physical|magic|true) damage\b/g;
 const NON_CHAMPION_TARGET =
   /^\s*(?:on-hit\s*)?(?:against|to) (?:minions|monsters|wards|turrets?|structures|non-champions)\b/;
+/** A target list naming only turrets, structures, monsters, minions or wards. */
+const NON_CHAMPION_ONLY =
+  /^(?:an? )?(?:(?:epic |large )?monsters?|turrets?|structures?|minions?|wards?)(?:,? (?:or |and )?(?:an? )?(?:(?:epic |large )?monsters?|turrets?|structures?|minions?|wards?))*\b(?![^,.;]*\bchampions?\b)/;
 
 /**
  * The sentence deals typed damage to enemies: a damage phrase introduced by
@@ -37,6 +40,10 @@ export function dealsDamage(sentence: string): boolean {
     const at = match.index;
     if (NON_CHAMPION_TARGET.test(sentence.slice(at + match[0].length))) continue;
     const before = sentence.slice(0, at);
+    // "your next basic attack against a turret or epic monster ... to deal":
+    // the last target named before the damage is not a champion (B-194).
+    const target = /\bagainst ([^,.;]*)$/.exec(before)?.[1];
+    if (target !== undefined && NON_CHAMPION_ONLY.test(target)) continue;
     // A leading "Dealing magic damage to ..." is the trigger, not a proc.
     const verbs = [...before.matchAll(/\b(?:deals?|dealt|dealing)\b/g)].filter(
       (verb) => !(verb.index === 0 && verb[0] === 'dealing'),

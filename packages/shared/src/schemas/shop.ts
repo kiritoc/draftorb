@@ -9,8 +9,12 @@
  * `valued: false`: the model gives it no value and the UI says so.
  *
  * `schemaVersion` 2 replaced the flat `traits`/`effects`/`unmodeled` fields
- * of the first file; a version-1 file no longer parses, so a release that
- * ships one keeps the previous item advice.
+ * of the first file. Version 3 adds ratio terms and damage types to heals
+ * and shields, buffs with their duration, stat conversions, received
+ * healing, redirected damage, attack-speed slows, basic and critical damage
+ * reduction, and per effect the numbers left unread (D-177). A file of
+ * another version no longer parses, so a release that ships one keeps the
+ * previous item advice.
  */
 
 import { z } from 'zod';
@@ -99,16 +103,129 @@ export const scaledSchema = z
   .strict();
 export type Scaled = z.infer<typeof scaledSchema>;
 
+/**
+ * What an amount scales with, as written in its ratio groups ("(+ 175% bonus
+ * armor)"): my stats unless the key names someone else. A ratio is per point
+ * of the stat (175 % bonus armor = 1.75; "1.5 per 1 lethality" = 1.5).
+ */
+export const RATIO_KEYS = [
+  'ap',
+  /** Total attack damage. */
+  'ad',
+  'bonusAd',
+  'baseAd',
+  'maxHealth',
+  'bonusHealth',
+  'baseHealth',
+  'missingHealth',
+  'bonusArmor',
+  'bonusMr',
+  'lethality',
+  /** Post-mitigation damage the ally I am tethered to deals to champions. */
+  'allyDamageDealt',
+  /** Post-mitigation damage this effect itself deals. */
+  'effectDamage',
+] as const;
+export type RatioKey = (typeof RATIO_KEYS)[number];
+export const ratiosSchema = z.partialRecord(z.enum(RATIO_KEYS), z.number());
+export type Ratios = z.infer<typeof ratiosSchema>;
+
+/**
+ * A heal or a shield: the flat part as a level curve (`min`..`max`, 0 when
+ * the amount is only a ratio), plus the ratio terms read with it.
+ */
+export const amountSchema = scaledSchema
+  .extend({
+    ratios: ratiosSchema.optional(),
+    /** A shield that absorbs only this damage type ("absorbs 200 magic damage"). */
+    school: z.enum(['magic', 'physical']).optional(),
+  })
+  .strict();
+export type Amount = z.infer<typeof amountSchema>;
+
+/**
+ * Stats granted for a stated time: a duration in seconds or until combat
+ * ends. Values are level curves (temporary bonus health from a level table).
+ * My own percent movement speed stays in `moveSpeed`; a buff's
+ * `moveSpeedPct` is for allies only.
+ */
+export const buffSchema = z
+  .object({
+    stats: z.partialRecord(z.enum(ITEM_STAT_KEYS), scaledSchema),
+    seconds: z.number().positive().optional(),
+    untilCombatEnd: z.literal(true).optional(),
+    /** Who gains it: me, allied champions, or both. */
+    to: z.enum(['self', 'allies', 'selfAndAllies']),
+  })
+  .strict()
+  .refine((buff) => buff.seconds !== undefined || buff.untilCombatEnd === true, {
+    message: 'a buff states how long it lasts',
+  });
+export type Buff = z.infer<typeof buffSchema>;
+
+/** What a stat conversion is a share of (my stats). */
+export const STAT_SOURCES = [
+  'ap',
+  'bonusAd',
+  'baseAd',
+  'bonusHealth',
+  'bonusMana',
+  'maxMana',
+  'bonusArmor',
+  'bonusMr',
+  /** Percent of base mana regeneration (item `manaRegenPct`). */
+  'manaRegenPct',
+] as const;
+
+/** `stat` += `ratio` x my `of` ("ability power equal to 2% bonus health": ap, 0.02, bonusHealth). */
+export const statRatioSchema = z
+  .object({
+    stat: z.enum(ITEM_STAT_KEYS),
+    ratio: z.number(),
+    of: z.enum(STAT_SOURCES),
+  })
+  .strict();
+export type StatRatio = z.infer<typeof statRatioSchema>;
+
+/** A number the parser found in the effect text and did not read, with its phrasing family. */
+export const unreadNumberSchema = z
+  .object({ token: z.string().min(1), family: z.string().min(1) })
+  .strict();
+export type UnreadNumber = z.infer<typeof unreadNumberSchema>;
+
 export const effectMagnitudesSchema = z
   .object({
     /** Shield on an ally (or allies, see `area`). */
-    allyShield: scaledSchema.optional(),
+    allyShield: amountSchema.optional(),
     /** Heal on an ally (or allies, see `area`). */
-    allyHeal: scaledSchema.optional(),
-    selfShield: scaledSchema.optional(),
-    selfHeal: scaledSchema.optional(),
+    allyHeal: amountSchema.optional(),
+    selfShield: amountSchema.optional(),
+    selfHeal: amountSchema.optional(),
     /** Fraction of damage I take that is removed (0.1 = 10 %). */
     damageReduction: z.number().optional(),
+    /** Fraction of basic-attack damage I take that is removed. */
+    basicDamageReduction: z.number().optional(),
+    /** Fraction of critical-strike damage I take that is removed. */
+    critDamageReduction: z.number().optional(),
+    /** Healing, shielding and health regeneration I receive, increased by these fractions. */
+    received: z
+      .object({
+        healing: z.number().optional(),
+        shielding: z.number().optional(),
+        regeneration: z.number().optional(),
+      })
+      .strict()
+      .optional(),
+    /**
+     * Fraction of the damage an allied champion takes that I take instead;
+     * `healthAbove`: only while my health is above this fraction.
+     */
+    redirect: z
+      .object({ value: z.number(), healthAbove: z.number().optional() })
+      .strict()
+      .optional(),
+    /** Fraction of enemy attack speed removed. */
+    attackSpeedSlow: z.number().optional(),
     /** Fraction of extra damage enemies take; `school` says from which damage. */
     damageTaken: z
       .object({
@@ -136,6 +253,10 @@ export const effectMagnitudesSchema = z
         targetMaxHealthRatio: z.number(),
         /** Ratio of my maximum (or bonus) health. */
         healthRatio: z.number(),
+        /** Ratio of the target's current health. */
+        targetCurrentHealthRatio: z.number().optional(),
+        /** Ratio terms the four fields above do not hold (bonus AD, base AD, lethality...). */
+        ratios: ratiosSchema.optional(),
       })
       .strict()
       .optional(),
@@ -143,12 +264,16 @@ export const effectMagnitudesSchema = z
     bonusHealthFromItems: z.number().optional(),
     /** Fraction of maximum health regenerated per second while active. */
     regenMaxHealthPerSecond: z.number().optional(),
-    /** Movement speed as a fraction (0.2 = 20 %). */
+    /** My movement speed as a fraction (0.2 = 20 %), for a while. */
     moveSpeed: z.number().optional(),
     /** Slow as a fraction. */
     slow: z.number().optional(),
     /** Stats granted by the effect itself (passive stats). */
     stats: statsSchema.optional(),
+    /** Stats granted for a stated time (see `buffSchema`). */
+    buffs: z.array(buffSchema).optional(),
+    /** Stats granted as a share of another of my stats. */
+    statRatios: z.array(statRatioSchema).optional(),
   })
   .strict();
 export type EffectMagnitudes = z.infer<typeof effectMagnitudesSchema>;
@@ -197,8 +322,18 @@ export const itemEffectSchema = z
     conditions: effectConditionsSchema,
     /** Cooldown in seconds (the melee value when it differs). */
     cooldown: z.number().optional(),
-    /** At least one magnitude was read: the model can put a value on it. */
+    /**
+     * At least one magnitude was read. Which magnitudes the item model puts
+     * a value on is the engine's call (`modelValues`); an effect it cannot
+     * value is shown as "Not valued" whatever this flag says.
+     */
     valued: z.boolean(),
+    /**
+     * Numbers of the (melee) text the parser left unread, in text order. A
+     * valued effect with unread numbers is partly valued. Ranges, durations,
+     * cooldowns and gold are not values and are never listed.
+     */
+    unread: z.array(unreadNumberSchema),
   })
   .strict();
 export type ItemEffect = z.infer<typeof itemEffectSchema>;
@@ -218,9 +353,12 @@ export const itemShopEntrySchema = z
   .strict();
 export type ItemShopEntry = z.infer<typeof itemShopEntrySchema>;
 
+/** Bumped when `item-shop.json` changes shape; a reader of another version keeps the previous advice. */
+export const ITEM_SHOP_SCHEMA_VERSION = 3;
+
 export const itemShopSchema = z
   .object({
-    schemaVersion: z.literal(2),
+    schemaVersion: z.literal(ITEM_SHOP_SCHEMA_VERSION),
     patch: z.string().min(1),
     source: z.object({ url: z.string(), license: z.string() }).strict(),
     items: z.record(z.string(), itemShopEntrySchema),

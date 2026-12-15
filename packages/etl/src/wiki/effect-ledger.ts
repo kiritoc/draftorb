@@ -14,8 +14,14 @@ export interface LedgerToken {
   readonly start: number;
   readonly end: number;
   status: TokenStatus;
-  /** The reader that claimed a `read` token. */
+  /** The readers that claimed a `read` token, joined with "+". */
   reader?: string;
+  /**
+   * The number is part of a reading but not the value stored: a per-stack
+   * value and its stack count restated by the total that was stored. Changing
+   * it need not change the stored value (see `effect-mutation.ts`).
+   */
+  restated?: boolean;
   /** A table token: keyed by a level, or by something else (stacks, distance...). */
   readonly table?: 'level' | 'other';
 }
@@ -61,22 +67,37 @@ export class Ledger {
   }
 
   /**
-   * Every unclaimed token starting inside `[start, end)` is read by `reader`
-   * (a capture group holds "12" of the token "12%").
+   * Every token starting inside `[start, end)` is read by `reader` (a capture
+   * group holds "12" of the token "12%"). A token two readers store is
+   * claimed by both; `restated` marks a number the stored value restates.
    */
-  claim(start: number, end: number, reader: string): void {
+  claim(start: number, end: number, reader: string, restated = false): void {
     for (const token of this.tokens) {
-      if (token.status !== 'unread' || token.start < start || token.start >= end) continue;
+      if (token.start < start || token.start >= end) continue;
+      if (token.status === 'read') {
+        const readers = token.reader?.split('+') ?? [];
+        if (!readers.includes(reader)) token.reader = [...readers, reader].join('+');
+        if (!restated) delete token.restated;
+        continue;
+      }
+      if (token.status !== 'unread') continue;
       token.status = 'read';
       token.reader = reader;
+      if (restated) token.restated = true;
     }
   }
 
   /** Claims capture group `group` of a match made with the `d` flag at offset `base`. */
-  claimGroup(base: number, match: RegExpExecArray, group: number, reader: string): void {
+  claimGroup(
+    base: number,
+    match: RegExpExecArray,
+    group: number,
+    reader: string,
+    restated = false,
+  ): void {
     const span = match.indices?.[group];
     if (span === undefined) return;
-    this.claim(base + span[0], base + span[1], reader);
+    this.claim(base + span[0], base + span[1], reader, restated);
   }
 
   /** Classifies the tokens no reader claimed. */
@@ -97,6 +118,8 @@ export type Span = readonly [number, number];
 export interface Found<T> {
   readonly value: T;
   readonly spans: readonly Span[];
+  /** Numbers of the reading that the stored value restates (see `LedgerToken.restated`). */
+  readonly restated?: readonly Span[];
 }
 
 export const spansOf = (match: RegExpExecArray, ...groups: number[]): Span[] =>
@@ -113,8 +136,20 @@ export function claimSpans(
   base: number,
   spans: readonly Span[],
   reader: string,
+  restated = false,
 ): void {
-  for (const [start, end] of spans) ledger?.claim(base + start, base + end, reader);
+  for (const [start, end] of spans) ledger?.claim(base + start, base + end, reader, restated);
+}
+
+/** Claims the value spans of a reading, then the spans it restates. */
+export function claimFound(
+  ledger: Ledger | undefined,
+  base: number,
+  found: Found<unknown>,
+  reader: string,
+): void {
+  claimSpans(ledger, base, found.spans, reader);
+  claimSpans(ledger, base, found.restated ?? [], reader, true);
 }
 
 export type EffectCoverage = 'none' | 'partial' | 'full';

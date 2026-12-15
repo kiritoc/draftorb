@@ -18,8 +18,8 @@
  *
  * Every effect is valued only when its parsed conditions hold for that
  * inventory (stat thresholds, an ally in reach); uniqueness by effect name.
- * Effects with no parsed magnitude add nothing and are reported, so the UI
- * never presents them as valued. Pure.
+ * Effects with no magnitude this model reads (`modelValues`) add nothing and
+ * are reported, so the UI never presents them as valued. Pure.
  */
 
 import type {
@@ -92,6 +92,40 @@ const magnitudesOf = (effect: ItemEffect, ranged: boolean): EffectMagnitudes =>
   ranged && effect.ranged !== undefined
     ? { ...effect.magnitudes, ...effect.ranged }
     : effect.magnitudes;
+
+/**
+ * The effect holds a magnitude this model puts a value on. Shop schema v3
+ * also stores magnitudes the model does not use yet (ratio terms of heals
+ * and shields, buffs, stat conversions, received healing, redirects,
+ * attack-speed slows, basic and critical reduction): an effect with only
+ * those adds nothing and is reported as not valued, not valued at 0.
+ */
+export function modelValues(m: EffectMagnitudes): boolean {
+  const amount = (a: Scaled | undefined): boolean => a !== undefined && a.max > 0;
+  const d = m.damage;
+  return (
+    amount(m.selfShield) ||
+    amount(m.selfHeal) ||
+    amount(m.allyShield) ||
+    amount(m.allyHeal) ||
+    (d !== undefined &&
+      (d.flat.max > 0 ||
+        d.apRatio > 0 ||
+        d.adRatio > 0 ||
+        d.targetMaxHealthRatio > 0 ||
+        d.healthRatio > 0)) ||
+    m.damageReduction !== undefined ||
+    m.damageTaken !== undefined ||
+    m.armorShred !== undefined ||
+    m.magicShred !== undefined ||
+    m.magicShredFlat !== undefined ||
+    m.bonusHealthFromItems !== undefined ||
+    m.regenMaxHealthPerSecond !== undefined ||
+    m.moveSpeed !== undefined ||
+    m.slow !== undefined ||
+    Object.keys(m.stats ?? {}).length > 0
+  );
+}
 
 const teamEffects = (e: EffectMagnitudes): string[] => [
   ...(e.damageTaken?.team === true ? [`taken:${e.damageTaken.school}`] : []),
@@ -220,7 +254,7 @@ function loadout(
     const counter = effect.kinds.some(
       (k) => k === 'antiHeal' || k === 'antiShield' || k === 'spellShield',
     );
-    if (!effect.valued && !counter) {
+    if (!modelValues(m) && !counter) {
       unvalued.push(effectLabel(entry, effect));
       continue;
     }

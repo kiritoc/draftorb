@@ -30,6 +30,8 @@ const RAMP =
   'For each second in combat with enemy champions, deal 2% increased damage, stacking up to 3 times for a total of 6%.';
 const SHRED_STACKS =
   "Dealing damage reduces the target's {{as|armor}} and {{as|magic resistance}} by 3 for 5 seconds, stacking up to 10 times for a total resistances reduction of 30.";
+const EMINENCE =
+  "Scoring a {{tip|takedown}} against an enemy champion within 3 seconds of damaging them generates a permanent stack and grants you {{as|{{rd|15|10}}|ad}} (+ {{rd|3|2}} per stack) {{as|'''bonus''' attack damage}} for 90 seconds.";
 // Look-alike phrasings: a threshold and a speed after an "of your ... movement speed" clause.
 const GATE = "Grants ''Warmog's Heart'' if you have at least {{as|2000 '''bonus''' health}}.";
 const SPEED =
@@ -48,23 +50,34 @@ const statuses = (markup: string) =>
 
 describe('effect ledger', () => {
   it('claims the numbers a reader stored and leaves the others unread', () => {
+    // The size grant is the only number with no reader (schema v3).
     expect(statuses(LIFELINE)).toEqual([
       ['30%', 'read'],
-      ['⟦0⟧', 'unread'],
-      ['5', 'duration'],
+      ['⟦0⟧', 'read'],
+      ['5', 'read'],
       ['⟦1⟧', 'read'],
-      ['175%', 'unread'],
-      ['175%', 'unread'],
+      ['175%', 'read'],
+      ['175%', 'read'],
       ['15%', 'unread'],
-      ['10%', 'unread'],
-      ['25%', 'unread'],
+      ['10%', 'read'],
+      ['25%', 'read'],
     ]);
   });
 
   it('names the reader that claimed a number', () => {
     const readers = audit(LIFELINE).ledger.tokens.map((token) => token.reader);
-    expect(readers[0]).toBe('healthBelow');
-    expect(readers[3]).toBe('selfHeal');
+    expect(readers).toEqual([
+      'healthBelow',
+      'buffs',
+      // A buff stores the duration it lasts.
+      'buffs',
+      'selfHeal',
+      'selfHeal',
+      'selfHeal',
+      undefined,
+      'moveSpeed',
+      'buffs',
+    ]);
   });
 
   it('classifies ranges, cooldowns, durations and gold as not a value', () => {
@@ -75,7 +88,7 @@ describe('effect ledger', () => {
     expect(statuses(SPELL_SHIELD)).toEqual([['40', 'cooldown']]);
     expect(statuses(FROST_FIELD)).toEqual([
       ['10', 'duration'],
-      ['150%', 'unread'],
+      ['150%', 'read'],
       ['300', 'range'],
       ['2', 'duration'],
       ['25%', 'read'],
@@ -131,8 +144,24 @@ describe('effect ledger', () => {
       ['1', 'duration'],
       ['⟦0⟧', 'read'],
       ['40%', 'read'],
-      ['4%', 'unread'],
+      ['4%', 'read'],
       ['6', 'cooldown'],
+    ]);
+    // A ratio on an unknown quantity ("per stack") is dropped and stays unread.
+    expect(statuses(EMINENCE)).toEqual([
+      ['3', 'duration'],
+      ['15', 'read'],
+      ['3', 'unread'],
+      ['90', 'read'],
+    ]);
+  });
+
+  it('marks the per-stack value and the count a stored total restates', () => {
+    const tokens = audit(OMNIVAMP).ledger.tokens.map((t) => [t.raw, t.restated === true]);
+    expect(tokens).toEqual([
+      ['0.6%', true],
+      ['10', true],
+      ['6%', false],
     ]);
   });
 

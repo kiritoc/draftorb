@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type * as Engine from '@draftorb/engine';
 import {
+  DEFAULT_DRAFT_ITEM_CONFIG,
   modelValues,
   notModelledParts,
   recommendDraftItems,
@@ -327,28 +328,70 @@ describe('adviseItems with the draft item model (D-177)', () => {
     ]);
   });
 
-  it('names a partly valued effect of the real engine result, and never a fully valued one', () => {
-    const effectsOf = (id: number) => SHOP.items[String(id)]?.effects ?? [];
-    // Selected by parsed property: the model reads a magnitude and leaves an
-    // amount unread or a part not modelled (the ally share of a buff).
-    const partly = (id: number) =>
-      effectsOf(id)
-        .filter(
-          (e) =>
-            modelValues(e.magnitudes) &&
-            (e.unread.some((u) => u.kind === 'amount') ||
-              notModelledParts(e.magnitudes).length > 0),
-        )
-        .map((e) => e.name ?? e.slot);
-    const full = (id: number) =>
-      effectsOf(id)
-        .filter((e) => modelValues(e.magnitudes) && !partly(id).includes(e.name ?? e.slot))
-        .map((e) => e.name ?? e.slot);
-    // The shown options depend on the calibrated weights: players are made to
-    // buy the partly valued items most at every prior level, so one is shown.
+  // Selected by parsed property: the model reads a magnitude and leaves an
+  // amount unread or a part not modelled (the ally share of a buff).
+  const effectsOf = (id: number) => SHOP.items[String(id)]?.effects ?? [];
+  const partlyOf = (id: number) =>
+    effectsOf(id)
+      .filter(
+        (e) =>
+          modelValues(e.magnitudes) &&
+          (e.unread.some((u) => u.kind === 'amount') || notModelledParts(e.magnitudes).length > 0),
+      )
+      .map((e) => e.name ?? e.slot);
+  const fullOf = (id: number) =>
+    effectsOf(id)
+      .filter((e) => modelValues(e.magnitudes) && !partlyOf(id).includes(e.name ?? e.slot))
+      .map((e) => e.name ?? e.slot);
+
+  it('names a partly valued effect over the full ranked picks of the real engine result, never a fully valued one', () => {
+    // The screen's call, with the fixture's priors untouched.
+    const draft = draftView();
+    const input = draftSpy.mock.calls[0]?.[0];
+    const shownResult = draftSpy.mock.results[0]?.value as DraftItemResult | undefined;
+    if (input === undefined || shownResult === undefined) throw new Error('no engine call');
+    // The shown options carry the caveats of their engine picks.
+    for (const option of draft.calculated) {
+      const pick = [...shownResult.picks, ...(shownResult.boots ? [shownResult.boots] : [])].find(
+        (p) => p.itemId === option.itemId,
+      );
+      if (pick === undefined) throw new Error(`no pick for ${option.itemId}`);
+      expect(option.caveats).toEqual(draftPickCaveats(pick));
+    }
+    // The same game, every candidate ranked (the screen shows the first ones).
+    const full = recommendDraftItems({
+      ...input,
+      config: { ...(input.config ?? DEFAULT_DRAFT_ITEM_CONFIG), topItems: 1000 },
+    });
+    expect(full.picks.length).toBeGreaterThan(shownResult.picks.length);
+    let named = 0;
+    let fullyValued = 0;
+    for (const pick of full.picks) {
+      const caveats = draftPickCaveats(pick);
+      // Precedence: an effect inactive now or not valued is named there only.
+      const expected = partlyOf(pick.itemId).filter(
+        (n) => !pick.inactive.includes(n) && !pick.unvalued.includes(n),
+      );
+      if (expected.length > 0) {
+        named += 1;
+        expect(caveats).toContain(`Partly valued: ${expected.join(', ')}`);
+      }
+      for (const name of fullOf(pick.itemId)) {
+        fullyValued += 1;
+        expect(caveats.join(' | ')).not.toContain(name);
+      }
+    }
+    expect(named).toBeGreaterThan(0);
+    expect(fullyValued).toBeGreaterThan(0);
+  });
+
+  it('synthetic priors (purchase counts of partly valued items raised): the screen shows one with its caveat', () => {
     const boost = (counts: Readonly<Record<string, number>>) =>
       Object.fromEntries(
-        Object.entries(counts).map(([id, n]) => [id, partly(Number(id)).length > 0 ? n + 100 : n]),
+        Object.entries(counts).map(([id, n]) => [
+          id,
+          partlyOf(Number(id)).length > 0 ? n + 100 : n,
+        ]),
       );
     const slots = Object.fromEntries(
       Object.entries(PRIORS.slots).map(([slot, s]) => [
@@ -361,17 +404,11 @@ describe('adviseItems with the draft item model (D-177)', () => {
         },
       ]),
     );
-    const draft = draftView({ ...DATA, priors: { ...PRIORS, slots } });
-    const shown = draft.calculated;
-    const withPartly = shown.filter((o) => partly(o.itemId).length > 0);
+    const shown = draftView({ ...DATA, priors: { ...PRIORS, slots } }).calculated;
+    const withPartly = shown.filter((o) => partlyOf(o.itemId).length > 0);
     expect(withPartly.length).toBeGreaterThan(0);
     for (const option of withPartly) {
-      expect(option.caveats).toContain(`Partly valued: ${partly(option.itemId).join(', ')}`);
-    }
-    const fullNames = shown.flatMap((o) => full(o.itemId).map((n) => [o, n] as const));
-    expect(fullNames.length).toBeGreaterThan(0);
-    for (const [option, name] of fullNames) {
-      expect(option.caveats.join(' | ')).not.toContain(name);
+      expect(option.caveats).toContain(`Partly valued: ${partlyOf(option.itemId).join(', ')}`);
     }
   });
 

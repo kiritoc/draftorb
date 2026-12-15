@@ -30,7 +30,7 @@ Caveat lines of the low-health probe items, every probe game: Protoplasm Harness
 
 ## 1. Reference numbers
 
-`pnpm etl item-model-report --per-cell=400`, test 16.24, priors from 16.23, top-3 agreement. Same cells and sizes in every column (the sampler is deterministic). Baseline = the patch as received (`data/raw/reports/baseline-v2-patch.txt`); D-177 after = the recorded phase 0 run of the amendment (`final-all.txt`, not re-run); Phase 2 = today's engine with the weights of `calibration-final4` (identical to the phase 2 report); Phase 4 = today's engine with the weights of `calibration-phase4` as copied into `draft-config.ts` (identical to `--config=data/raw/reports/calibration-phase4.json`).
+`pnpm etl item-model-report --per-cell=400`, test 16.24, priors from 16.23, top-3 agreement. Same cells and sizes in every column (the sampler is deterministic). Baseline = the patch as received (`data/raw/reports/baseline-v2-patch.txt`); D-177 after = the phase 0 run of the amendment (`final-all.txt`; re-run in the follow-up at `506ecd3`, identical cell for cell); Phase 2 = today's engine with the weights of `calibration-final4` (identical to the phase 2 report); Phase 4 = today's engine with the weights of `calibration-phase4` as copied into `draft-config.ts` (identical to `--config=data/raw/reports/calibration-phase4.json`).
 
 | Role    | Slot |   n | Baseline | D-177 after | Phase 2 | Phase 4 | Popularity | P4 - baseline | P4 - popularity | P4 - D-177 after |
 | ------- | ---: | --: | -------: | ----------: | ------: | ------: | ---------: | ------------: | --------------: | ---------------: |
@@ -52,27 +52,29 @@ Caveat lines of the low-health probe items, every probe game: Protoplasm Harness
 
 MRR moves by at most 0.007 against D-177 after, except TOP slots 3-5 and JUNGLE slots 4-5 (+0.009 to +0.028). 12.9 ms per decision for D-177 after; 19.1 ms for Phase 2 (measured while the calibration ran); 16.2-17.4 ms for Phase 4.
 
-The value model alone (`--priors=off`), top-3:
+The value model alone (`--priors=off`), top-3, on the same decisions (follow-up: phase 0 re-run). Phase 0 = commit `506ecd3` (engine and weights of the amendment, run `calibration-final4`) in a worktree, on its own version 2 shop; its priors-on run reproduces the "D-177 after" column above cell for cell, so the decisions are the same. Phase 2 = weights of `calibration-final4` on today's engine; Phase 4 = shipped weights.
 
-| Role    | Slot | D-177 | Phase 2 | Phase 4 |
-| ------- | ---: | ----: | ------: | ------: |
-| SUPPORT |    1 |  35.3 |    27.3 |    32.0 |
-| SUPPORT |    2 |  12.5 |    15.3 |    11.3 |
-| SUPPORT |    3 |  14.5 |    19.8 |    12.8 |
-| SUPPORT |    4 |  13.3 |    15.6 |    11.1 |
-| SUPPORT |    5 |  28.6 |    14.3 |    14.3 |
-| TOP     |    1 |  13.8 |    14.8 |    15.5 |
-| TOP     |    2 |   7.8 |     7.2 |     8.0 |
-| TOP     |    3 |   6.8 |     9.0 |     8.3 |
-| TOP     |    4 |   4.3 |     6.0 |     6.3 |
-| TOP     |    5 |   7.7 |    11.2 |    11.8 |
-| JUNGLE  |    1 |   6.8 |    10.0 |    11.0 |
-| JUNGLE  |    2 |   4.8 |     5.3 |     5.5 |
-| JUNGLE  |    3 |   3.0 |     4.0 |     4.0 |
-| JUNGLE  |    4 |   6.8 |     8.5 |     8.0 |
-| JUNGLE  |    5 |   6.2 |    10.1 |     9.9 |
+| Role    | Slot |   n | Phase 0 | Phase 2 | Phase 4 | P2 vs P0 | P4 vs P2 | P4 vs P0 |
+| ------- | ---: | --: | ------: | ------: | ------: | -------- | -------- | -------- |
+| SUPPORT |    1 | 400 |    26.8 |    27.3 |    32.0 | up       | up       | up       |
+| SUPPORT |    2 | 400 |    11.0 |    15.3 |    11.3 | up       | down     | up       |
+| SUPPORT |    3 | 400 |    14.0 |    19.8 |    12.8 | up       | down     | down     |
+| SUPPORT |    4 | 135 |    14.1 |    15.6 |    11.1 | up       | down     | down     |
+| SUPPORT |    5 |   7 |    14.3 |    14.3 |    14.3 | =        | =        | =        |
+| TOP     |    1 | 400 |    14.0 |    14.8 |    15.5 | up       | up       | up       |
+| TOP     |    2 | 400 |     8.5 |     7.2 |     8.0 | down     | up       | down     |
+| TOP     |    3 | 400 |     6.0 |     9.0 |     8.3 | up       | down     | up       |
+| TOP     |    4 | 400 |     3.8 |     6.0 |     6.3 | up       | up       | up       |
+| TOP     |    5 | 169 |     7.1 |    11.2 |    11.8 | up       | up       | up       |
+| JUNGLE  |    1 | 400 |     8.0 |    10.0 |    11.0 | up       | up       | up       |
+| JUNGLE  |    2 | 400 |     3.8 |     5.3 |     5.5 | up       | up       | up       |
+| JUNGLE  |    3 | 400 |     2.5 |     4.0 |     4.0 | up       | =        | up       |
+| JUNGLE  |    4 | 400 |     6.5 |     8.5 |     8.0 | up       | down     | up       |
+| JUNGLE  |    5 | 385 |     5.7 |    10.1 |     9.9 | up       | down     | up       |
 
-Range over the cells with at least 100 decisions: 3.0-35.3 % (D-177), 4.0-27.3 % (Phase 2), 4.0-32.0 % (Phase 4). The value model alone still agrees poorly with purchases; it is still never shown alone.
+Range over the cells with at least 100 decisions: 2.5-26.8 % (phase 0), 4.0-27.3 % (phase 2), 4.0-32.0 % (phase 4). Of those 14 cells, 13 go up from phase 0 to phase 2 and 1 down; from phase 2 to phase 4, 7 up, 6 down and 1 unchanged; from phase 0 to phase 4, 11 up and 3 down (SUPPORT slots 3 and 4, TOP slot 2).
+
+Correction: the amendment's "top-3 3-35 % without priors" (recorded file `final-nopriors.txt`, 2026-12-14 16:05) was measured before run `calibration-final4` (16:18), with the weights of an earlier run. With the weights the amendment shipped, the value model alone gave 2.5-26.8 %. It still agrees poorly with purchases and is still never shown alone.
 
 ## 2. Calibration run `calibration-phase4`
 
@@ -103,6 +105,15 @@ The D-177 rule as written: admissible = top-3 agreement on the fit decisions wit
 
 "(no)": not admissible (zc x16 fails both conditions, x64 both). Chosen: x32 on lifts and x4 on `zc`, the same pair as `calibration-final4`. The context now changes the top pick in 5.6 % of the fit decisions (8.6 % with `calibration-final4`). x32 is the largest lift multiplier of the grid; the rule was not applied outside it. Lane value: x2 is admissible again (fit top-3 53.4 %, log-likelihood -2.7806), x4 is not (50.7 %, -3.0992); it keeps its fitted value, as written in D-177. The validation sweep (16.24, reported, never chosen from) is in `calibration-phase4.sweep.json`.
 
+**Grid extended to x64 and x128 on lifts (follow-up; nothing changed).** The same run repeated in a worktree of `fb9b3b4` (the weights it started from) with the lift grid 0..128: fitted parameters byte-identical to `calibration-phase4.fitted.json`, and every row up to x32 identical to the table above. Rows added:
+
+| Lift x | zc x0                | zc x1                | zc x4                         | zc x16                     | zc x64                     |
+| -----: | -------------------- | -------------------- | ----------------------------- | -------------------------- | -------------------------- |
+|     64 | 53.5 / -2.7529 / 1.6 | 53.5 / -2.7525 / 2.2 | 53.3 / -2.7576 / 6.1          | 51.8 / -2.8903 / 14.7 (no) | 45.4 / -4.3833 / 24.4 (no) |
+|    128 | 53.4 / -2.7567 / 3.7 | 53.3 / -2.7563 / 4.2 | 53.0 / -2.7616 / 8.1 **rule** | 51.6 / -2.8956 / 16.3 (no) | 45.3 / -4.3904 / 26.0 (no) |
+
+On this grid the D-177 rule chooses x128 on lifts and x4 on `zc`: top-3 on the fit decisions 53.0 % (0.6 below the fit), log-likelihood -2.7616 (0.011 below), top pick changed by the context in 8.1 % of the fit decisions. The lift weights would be 0.240 / 0.060 / 0.108 (profile / team / me) instead of 0.060 / 0.015 / 0.027; `contextWeight` unchanged. Validation on 16.24 with that choice: log-likelihood -2.4381, top-3 61.9 % (shipped x32: -2.4339, 61.8 %). x128 is again the last value of the grid and still admissible: the choice is set by where the grid ends, not by the rule's bounds. Logged in `data/raw/reports/calibration-phase4-grid128.log`; nothing was copied.
+
 ## 4. Acceptance bar
 
 Every cell with at least 100 decisions improves on the baseline (smallest gain +7.4 points, SUPPORT slot 4; it was +8.9 with `calibration-final4`) and stays within 10 points of the popularity reference (largest gap 6.0, TOP slot 2; was 7.5). Met.
@@ -110,6 +121,23 @@ Every cell with at least 100 decisions improves on the baseline (smallest gain +
 Cells with at least 100 decisions that drop more than 1 point against D-177 after: one.
 
 - **SUPPORT slot 4, 26.7 -> 25.2 (n 135, 2 decisions; 27.4 at Phase 2, so 3 decisions lost to the new weights).** Between the Phase 2 and Phase 4 weights, 5 hits are lost and 2 gained (`data/raw/scratch/cell-diff.ts`). Cause: the SUPPORT value channel now reaches the score (`analyticWeight` 0.00446 -> 0.169) with a larger damage weight (0.661 -> 0.908) and a smaller ally-protection weight (4.07 -> 2.05). At the fourth item, AP items with large damage gains (Mejai's Soulstealer, Rabadon's Deathcap, Morellonomicon) move into the top 3 and push out the tank and utility items players bought: Bandlepipes (twice), Protoplasm Harness, Kaenic Rookern, and once Guardian Angel (bought by a marksman playing support, displaced by Chempunk Chainsword). Gains: Mejai's Soulstealer and Knight's Vow.
+
+Cells that drop against Phase 2 (same engine, previous weights), and what moves them. Each weight group is set alone from its Phase 2 to its Phase 4 value ("Phase 2 + group"), or set back alone from Phase 4 to Phase 2 ("Phase 4 - group"); top-3 of the cell (`ablate.ts` in the scratch scripts; role-keyed groups change only the cell's role):
+
+| Group                                     | JUNGLE 5: Phase 2 + group | JUNGLE 5: Phase 4 - group | SUPPORT 4: Phase 2 + group | SUPPORT 4: Phase 4 - group |
+| ----------------------------------------- | ------------------------: | ------------------------: | -------------------------: | -------------------------: |
+| none                                      |                      46.8 |                      44.2 |                       27.4 |                       25.2 |
+| term weights                              |                      46.5 |                      43.9 |                       26.7 |                       25.2 |
+| `analyticWeight`                          |                      45.5 |                      44.7 |                       25.2 |                       26.7 |
+| `contextWeight`                           |                      46.8 |                      44.2 |                       25.9 |                       25.2 |
+| `affordWeight`                            |                      45.2 |                      45.2 |                       27.4 |                       25.2 |
+| `laneValueWeight`                         |                      46.8 |                      44.2 |                       27.4 |                       25.2 |
+| lift weights                              |                      46.5 |                      44.7 |                       23.7 |                       25.2 |
+| prior strengths (role / class / champion) |                      45.5 |                      45.2 |                       25.2 |                       24.4 |
+| `analyticTemperature`                     |                      46.5 |                      43.9 |                       27.4 |                       24.4 |
+
+- **JUNGLE slot 5, 46.8 -> 44.2 against Phase 2 (n 385, 10 decisions: 11 hits lost, 1 gained).** Each lost hit was the second or third pick with the Phase 2 weights and falls to fourth or fifth by a small score margin (0.004-0.14). Lost: Death's Dance (4), Immortal Shieldbow (4), Guardian Angel, Randuin's Omen and Rabadon's Deathcap, 3,145 gold on average. The items that take the third place cost 2,900 on average: Edge of Night (3), Serpent's Fang (2), Maw of Malmortius, Phantom Dancer, Lord Dominik's Regards, Warmog's Armor, Void Staff and Axiom Arc. Gained: Void Staff. Cause: no single weight. Three groups move the cell most: the price of time (`affordWeight` JUNGLE 0.055 -> 0.095, which favours the cheaper items: alone -1.6 points, reverted alone +1.0), the value weight (`analyticWeight` 0.442 -> 0.521, which favours the damage-heavy candidates: alone -1.3) and the prior strengths (role 195 -> 172, class 196 -> 233, champion 11.0 -> 11.45, which move the champion's observed shares toward its class: alone -1.3, reverted alone +1.0). Against D-177 after the cell is still +0.3 (43.9 -> 44.2): the recalibration takes back most of the phase 2 gain, which came from Guardian Angel's newly valued heal.
+- **SUPPORT slot 4:** the value weight is the group that moves it most (alone -2.2 points, reverted alone +1.5), as stated above; the lift weights alone cost 3.7 points, but reverting them alone changes nothing.
 
 ## 5. Weights copied into `draft-config.ts`
 
@@ -209,13 +237,17 @@ Bandlepipes is in the observed top 5 of Shen SUPPORT's second item; Zeke's Conve
 
 **Guards on near-zero weights**, before and after:
 
-| Relation (file)                                                                         | Guard                                                                      | Before (`calibration-final4`)                                            | After (`calibration-phase4`)                                                                                                                                               |
-| --------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- | ------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Shield items on the enemies move anti-shield items up (`draft-items-metamorphic`)       | strict rank move only if the role's counter weight > 0.05                  | skipped for SUPPORT, both modes (counter 0.006); runs for TOP and JUNGLE | runs for every role without priors; with priors only where an anti-shield item was bought at its prior level (JUNGLE); skipped for SUPPORT and TOP with priors (see below) |
-| Low-health, attack-speed and healing-received signals (`draft-situational-metamorphic`) | rank asserted only if durability x (analyticWeight + contextWeight) > 0.05 | runs everywhere (SUPPORT 0.97, TOP 0.60, JUNGLE 0.57)                    | runs everywhere (SUPPORT 0.92, TOP 0.90, JUNGLE 0.68)                                                                                                                      |
-| Cheap items rank better as SUPPORT than as TOP (`draft-items-metamorphic`)              | skipped without priors (a mode guard, not a weight)                        | skipped without priors                                                   | skipped without priors (comment updated to today's `affordWeight`)                                                                                                         |
+| Relation (file)                                                                         | Guard                                                                      | Before (`calibration-final4`)                                            | After (`calibration-phase4`)                                                                                                                                                                                            |
+| --------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- | ------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Shield items on the enemies move anti-shield items up (`draft-items-metamorphic`)       | strict rank move only if the role's counter weight > 0.05                  | skipped for SUPPORT, both modes (counter 0.006); runs for TOP and JUNGLE | strict for every role without priors and for TOP and JUNGLE with priors; SUPPORT with priors takes the weaker assertion (counter gain and score rise, rank not worse), printed in the metrics output (follow-up, below) |
+| Low-health, attack-speed and healing-received signals (`draft-situational-metamorphic`) | rank asserted only if durability x (analyticWeight + contextWeight) > 0.05 | runs everywhere (SUPPORT 0.97, TOP 0.60, JUNGLE 0.57)                    | runs everywhere (SUPPORT 0.92, TOP 0.90, JUNGLE 0.68)                                                                                                                                                                   |
+| Cheap items rank better as SUPPORT than as TOP (`draft-items-metamorphic`)              | skipped without priors (a mode guard, not a weight)                        | skipped without priors                                                   | skipped without priors (comment updated to today's `affordWeight`)                                                                                                                                                      |
 
 The anti-shield guard newly activated for SUPPORT (counter weight 0.006 -> 0.26) and its strict rank claim failed with priors: Serpent's Fang, the anti-shield item of the fixture, stays at rank 36 although its counter gain rises 0.039 -> 0.290, its score rises 0.277 and its gap to the item above falls from 0.355 to 0.046. What holds it is the log prior of the observed order: no SUPPORT player of the champion bought it at that slot (share 0 of 173 decisions at the champion level, p = 0.000027). The test now states that: the counter value always rises; where the counter weight is above 0.05 the score rises too (new assertion); the rank must move without priors, and with priors where an anti-shield item was bought at its prior level; otherwise it must not get worse. The same condition now also skips the strict check for TOP with priors (share 0 at the champion level, p = 0.0039), where the rank still moves (20 -> 13).
+
+Follow-up (2026-12-15): the guard is narrowed. The strict rank assertion runs wherever it holds, TOP with priors included. With priors, the weaker assertion applies only where no player of my champion or of its class bought an anti-shield item at this slot of the observed order, so the back-off reaches it only at the role level; there the test asserts that the counter gain and the score rise and that the rank does not get worse, and prints the role and mode with the metrics (row "antiShield weaker assertion"). At today's weights only SUPPORT with priors takes it (the fixture's SUPPORT champion is an enchanter: 0 purchases at the champion and at the enchanter level at slot 2, 39 at the role level). TOP's champion class (fighter) bought it 24 times (rank 20 -> 13, strict); JUNGLE's prior level is the class, with a share of 0.029 (strict). No case is skipped.
+
+**Desktop caveat test** (follow-up). The test on the real engine result no longer touches the purchase counts. With the fixture's priors it checks that each shown option carries the caveats of its engine pick, then ranks every candidate of the same game (the screen's call with `topItems` 1000) and asserts, for every pick, "Partly valued: <effects>" for the effects selected by parsed property (a valued magnitude with an unread amount or a part not modelled, minus those inactive now or not valued), and that no fully valued effect is named. The test with raised purchase counts is kept separate and named as synthetic.
 
 **Probe** (`npx tsx packages/engine/test/situational-probe.ts`, slot 2). Rank and term gains for phase 0 / phase 2 / phase 4. Term gains do not depend on the weights; those that differ between phase 2 and phase 4 differ because the base inventory follows the model's own earlier picks (`followedItems`). Where the rank does not move from phase 2 to phase 4, the last column names what holds it: the score change, the gap to the item above at phase 2 / phase 4 and the weights in the way.
 
@@ -308,6 +340,61 @@ The anti-shield guard newly activated for SUPPORT (counter weight 0.006 -> 0.26)
 
 Between the contrasting games at phase 4 (burst against no burst, basic-attack against caster enemies, enchanter allies against none), the item ranks better in the game its effect is for, or holds its rank, in every row but one (below). Ranks that do not move between the two games are all with priors, and the observed order holds them (gap to the item above, in the second game): Protoplasm Harness as SUPPORT (24 / 24, gap 0.191) and as TOP (70 / 70, gap 0.193); Sterak's Gage as SUPPORT (58 / 58, gap 0.015) and as JUNGLE (33 / 33, gap 0.120); Maw of Malmortius as TOP (21 / 21, gap 0.158) and as JUNGLE (16 / 16, gap 0.181); Immortal Shieldbow as JUNGLE (6 / 6, gap 0.294). Without priors, only Maw of Malmortius as TOP ranks one place worse against burst (18 against 17) although its score is higher (-4.028 against -4.062): other durability items gain more.
 
+**Probe with priors: is the item on the Game screen?** (follow-up). The same probe games with the role's priors, at phase 0 (`506ecd3`), phase 2 (`fb9b3b4`) and phase 4. Each cell: rank, score, and whether the item is among the options the Game screen shows (the first `topItems` = 3 picks; boots are ranked apart). Where it is not, the part of the score gap to the last shown pick that weighs most, among the parts of the score: observed order (log prior), context lifts, value weight (`analyticWeight x z`), context weight (`contextWeight x zc`) and timing; each part is measured by rerunning with that weight at zero (`probe-priors.ts` in the scratch scripts). The named part can exceed the gap when another part favours the item.
+
+### Low-health heal or shield
+
+| Role    | Item               | Game           | Phase 0                                                 | Phase 2                                                 | Phase 4                                                 |
+| ------- | ------------------ | -------------- | ------------------------------------------------------- | ------------------------------------------------------- | ------------------------------------------------------- |
+| SUPPORT | Protoplasm Harness | burst enemies  | 23, -9.72, not shown: observed order (7.52 of 7.55)     | 22, -9.67, not shown: observed order (7.52 of 7.51)     | 24, -9.28, not shown: observed order (7.40 of 7.32)     |
+| SUPPORT | Sterak's Gage      | burst enemies  | 49, -12.25, not shown: observed order (10.23 of 10.08)  | 49, -12.24, not shown: observed order (10.23 of 10.08)  | 58, -12.37, not shown: observed order (10.13 of 10.40)  |
+| SUPPORT | Maw of Malmortius  | burst enemies  | 52, -12.33, not shown: observed order (9.99 of 10.16)   | 51, -12.30, not shown: observed order (9.99 of 10.14)   | 53, -12.09, not shown: observed order (9.88 of 10.13)   |
+| SUPPORT | Immortal Shieldbow | burst enemies  | 104, -14.46, not shown: observed order (12.14 of 12.29) | 104, -14.44, not shown: observed order (12.15 of 12.28) | 100, -14.56, not shown: observed order (12.14 of 12.59) |
+| SUPPORT | Protoplasm Harness | no burst enemy | 23, -9.73, not shown: observed order (7.52 of 7.56)     | 24, -9.76, not shown: observed order (7.52 of 7.58)     | 24, -9.43, not shown: observed order (7.40 of 7.46)     |
+| SUPPORT | Sterak's Gage      | no burst enemy | 49, -12.26, not shown: observed order (10.23 of 10.08)  | 49, -12.26, not shown: observed order (10.23 of 10.09)  | 58, -12.39, not shown: observed order (10.13 of 10.42)  |
+| SUPPORT | Maw of Malmortius  | no burst enemy | 52, -12.35, not shown: observed order (9.99 of 10.18)   | 52, -12.36, not shown: observed order (10.00 of 10.19)  | 54, -12.16, not shown: observed order (9.88 of 10.19)   |
+| SUPPORT | Immortal Shieldbow | no burst enemy | 104, -14.47, not shown: observed order (12.15 of 12.30) | 104, -14.48, not shown: observed order (12.15 of 12.30) | 105, -14.66, not shown: observed order (12.16 of 12.69) |
+| TOP     | Protoplasm Harness | burst enemies  | 70, -9.48, not shown: observed order (7.46 of 7.99)     | 69, -9.45, not shown: observed order (7.45 of 7.87)     | 70, -9.35, not shown: observed order (7.29 of 7.96)     |
+| TOP     | Sterak's Gage      | burst enemies  | 11, -4.69, not shown: observed order (2.28 of 3.20)     | 6, -4.34, not shown: observed order (2.28 of 2.76)      | 7, -4.33, not shown: observed order (2.25 of 2.94)      |
+| TOP     | Maw of Malmortius  | burst enemies  | 20, -5.27, not shown: observed order (3.60 of 3.78)     | 21, -5.33, not shown: observed order (3.60 of 3.75)     | 21, -5.31, not shown: observed order (3.57 of 3.92)     |
+| TOP     | Immortal Shieldbow | burst enemies  | 8, -4.44, not shown: observed order (2.46 of 2.95)      | 10, -4.45, not shown: observed order (2.46 of 2.87)     | 10, -4.35, not shown: observed order (2.43 of 2.96)     |
+| TOP     | Protoplasm Harness | no burst enemy | 69, -9.47, not shown: observed order (7.46 of 7.99)     | 70, -9.51, not shown: observed order (7.46 of 7.94)     | 70, -9.43, not shown: observed order (7.30 of 8.04)     |
+| TOP     | Sterak's Gage      | no burst enemy | 11, -4.69, not shown: observed order (2.28 of 3.21)     | 6, -4.37, not shown: observed order (2.28 of 2.80)      | 9, -4.38, not shown: observed order (2.25 of 3.00)      |
+| TOP     | Maw of Malmortius  | no burst enemy | 20, -5.26, not shown: observed order (3.60 of 3.78)     | 21, -5.34, not shown: observed order (3.60 of 3.77)     | 21, -5.33, not shown: observed order (3.57 of 3.94)     |
+| TOP     | Immortal Shieldbow | no burst enemy | 8, -4.44, not shown: observed order (2.46 of 2.95)      | 10, -4.51, not shown: observed order (2.46 of 2.95)     | 11, -4.43, not shown: observed order (2.43 of 3.05)     |
+| JUNGLE  | Protoplasm Harness | burst enemies  | 62, -8.59, not shown: observed order (5.20 of 6.22)     | 62, -8.59, not shown: observed order (4.92 of 6.20)     | 53, -7.86, not shown: observed order (4.80 of 5.54)     |
+| JUNGLE  | Sterak's Gage      | burst enemies  | 40, -6.80, not shown: observed order (2.51 of 4.43)     | 37, -6.37, not shown: observed order (2.23 of 3.98)     | 33, -5.42, not shown: observed order (2.26 of 3.11)     |
+| JUNGLE  | Maw of Malmortius  | burst enemies  | 15, -3.65, not shown: observed order (1.75 of 1.27)     | 15, -3.68, not shown: observed order (1.47 of 1.30)     | 16, -3.70, not shown: observed order (1.50 of 1.39)     |
+| JUNGLE  | Immortal Shieldbow | burst enemies  | 6, -2.78, not shown: observed order (0.35 of 0.40)      | 6, -2.81, not shown: value weight (0.20 of 0.42)        | 6, -2.68, not shown: value weight (0.24 of 0.37)        |
+| JUNGLE  | Protoplasm Harness | no burst enemy | 63, -8.58, not shown: observed order (5.08 of 6.20)     | 62, -8.65, not shown: observed order (4.93 of 6.26)     | 55, -7.92, not shown: observed order (4.81 of 5.60)     |
+| JUNGLE  | Sterak's Gage      | no burst enemy | 40, -6.80, not shown: observed order (2.39 of 4.42)     | 37, -6.39, not shown: observed order (2.23 of 4.00)     | 33, -5.45, not shown: observed order (2.26 of 3.13)     |
+| JUNGLE  | Maw of Malmortius  | no burst enemy | 15, -3.64, not shown: observed order (1.63 of 1.26)     | 15, -3.72, not shown: observed order (1.47 of 1.33)     | 16, -3.75, not shown: observed order (1.50 of 1.43)     |
+| JUNGLE  | Immortal Shieldbow | no burst enemy | 6, -2.78, not shown: observed order (0.23 of 0.40)      | 6, -2.88, not shown: value weight (0.27 of 0.49)        | 6, -2.77, not shown: value weight (0.32 of 0.45)        |
+
+### Attack-speed reduction
+
+| Role    | Item         | Game                 | Phase 0                                             | Phase 2                                             | Phase 4                                             |
+| ------- | ------------ | -------------------- | --------------------------------------------------- | --------------------------------------------------- | --------------------------------------------------- |
+| SUPPORT | Frozen Heart | basic-attack enemies | 21, -9.57, not shown: observed order (6.62 of 7.40) | 20, -9.43, not shown: observed order (6.62 of 7.25) | 17, -8.60, not shown: observed order (6.55 of 6.63) |
+| SUPPORT | Frozen Heart | caster enemies       | 22, -9.69, not shown: observed order (6.62 of 7.56) | 24, -9.82, not shown: observed order (6.62 of 7.69) | 22, -9.28, not shown: observed order (6.55 of 7.30) |
+| TOP     | Frozen Heart | basic-attack enemies | 43, -6.92, not shown: observed order (4.94 of 5.44) | 38, -6.63, not shown: observed order (4.94 of 5.07) | 43, -6.92, not shown: observed order (4.89 of 5.53) |
+| TOP     | Frozen Heart | caster enemies       | 48, -7.62, not shown: observed order (5.57 of 5.91) | 48, -7.65, not shown: observed order (4.94 of 6.12) | 50, -7.57, not shown: observed order (4.90 of 6.19) |
+| JUNGLE  | Frozen Heart | basic-attack enemies | 41, -6.80, not shown: observed order (3.21 of 4.43) | 39, -6.54, not shown: observed order (3.05 of 4.15) | 39, -6.34, not shown: observed order (3.05 of 4.02) |
+| JUNGLE  | Frozen Heart | caster enemies       | 41, -6.85, not shown: observed order (3.33 of 4.46) | 41, -6.87, not shown: observed order (3.05 of 4.48) | 41, -6.72, not shown: observed order (3.05 of 4.40) |
+
+### Healing and shielding received
+
+| Role    | Item          | Game              | Phase 0                                              | Phase 2                                              | Phase 4                                              |
+| ------- | ------------- | ----------------- | ---------------------------------------------------- | ---------------------------------------------------- | ---------------------------------------------------- |
+| SUPPORT | Spirit Visage | enchanter allies  | 36, -10.76, not shown: observed order (9.05 of 8.68) | 35, -10.75, not shown: observed order (9.05 of 8.66) | 33, -10.37, not shown: observed order (8.93 of 8.50) |
+| SUPPORT | Spirit Visage | no enchanter ally | 37, -11.10, not shown: observed order (9.06 of 8.92) | 38, -11.12, not shown: observed order (9.06 of 8.94) | 40, -10.93, not shown: observed order (8.94 of 8.96) |
+| TOP     | Spirit Visage | enchanter allies  | 38, -6.58, not shown: observed order (4.55 of 5.07)  | 38, -6.54, not shown: observed order (4.55 of 4.94)  | 36, -6.36, not shown: observed order (4.50 of 4.94)  |
+| TOP     | Spirit Visage | no enchanter ally | 38, -6.65, not shown: observed order (4.55 of 5.17)  | 38, -6.70, not shown: observed order (4.55 of 5.13)  | 38, -6.57, not shown: observed order (4.50 of 5.18)  |
+| JUNGLE  | Spirit Visage | enchanter allies  | 24, -5.04, not shown: observed order (2.60 of 2.68)  | 23, -4.99, not shown: observed order (2.60 of 2.55)  | 24, -4.88, not shown: observed order (2.43 of 2.48)  |
+| JUNGLE  | Spirit Visage | no enchanter ally | 25, -5.14, not shown: observed order (2.60 of 2.76)  | 26, -5.20, not shown: observed order (2.44 of 2.81)  | 29, -5.13, not shown: observed order (2.43 of 2.81)  |
+
+No probe item is among the shown options in any game, role or phase with priors. The observed order holds it in 36 of 36 rows at phase 0 and 34 of 36 at phases 2 and 4: its log-prior gap to the last shown pick is 1.5 to 12.2 points of score, while the scores move by -0.29 to +0.95 between phase 2 and phase 4. The exception is Immortal Shieldbow as JUNGLE (rank 6 in both games): the third pick (Voltaic Cyclosword) leads it by 0.37 with burst enemies and 0.45 without, of which the value weight 0.24 and 0.32, the observed order 0.09 and the context lifts 0.03 (phase 2: 0.20 and 0.27 of 0.42 and 0.49, the lifts 0.15). The context weight is never the main part.
+
 ## 9. Cost
 
 One Game-screen snapshot (finished items, boots, both scenarios), measured as D-177 did: Node on the development Mac, inputs of `packages/engine/test/item-model-fixture.ts`, SUPPORT, TOP and JUNGLE at slots 1 to 5, median of 30 calls after 5 warm-up calls (`data/raw/scratch/snapshot-bench.ts`): 10.1-19.1 ms (TOP slot 5 the slowest; the slowest single call 45.5 ms, TOP slot 3). With the previous weights the same script gives 10.3-19.5 ms: the weights do not change the cost; the effects valued since phase 2 do (D-177: 12-17 ms). Budget: 50 ms per snapshot at the 2 s poll. `item-model-report` time per decision (full ranking, no scenarios): 16.2-17.4 ms (D-177 after 12.9 ms, phase 2 15.5-17.6 ms).
@@ -325,6 +412,6 @@ One Game-screen snapshot (finished items, boots, both scenarios), measured as D-
 ## What could not be verified
 
 - No Tauri window was run: the Game screen with the new weights is checked through the desktop unit tests only.
-- The D-177 "after" column is the recorded phase 0 output, not re-run with the phase 0 code; identical cell sizes are the only check that the decisions are the same.
+- The baseline column is a recorded output, not re-run (its commit was not recorded). The D-177 "after" column was re-run in the follow-up at `506ecd3` and is identical.
 - Timings come from one development Mac, with no other load except where stated (the phase 2 column of the report ran beside the calibration).
 - The content of the live `data-latest` asset was not downloaded.

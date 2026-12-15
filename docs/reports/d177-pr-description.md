@@ -21,16 +21,17 @@ The issue's criteria could not be read in these sessions; below are the criteria
 - [x] Metamorphic relations per context dimension and the situational relations pass with and without priors, at support kit x0.5, x1 and x2: `draft-items-metamorphic.test.ts`, `draft-situational-metamorphic.test.ts` (270 tests, 1 skipped by design).
 - [x] Named scenarios: 11 of 12 overlap the observed top 5, none has an inactive effect in its top 3, every first item is finished before the lane ends: `pnpm etl item-model-scenarios`.
 - [x] One snapshot within the 50 ms budget at the 2 s poll: 10.1-19.1 ms (median per role and slot).
-- [x] `pnpm check` green: 262 files, 3079 passed, 1 skipped.
+- [x] `pnpm check` green: 262 files, 3080 passed, 1 skipped.
 
 ## Verified / Not verified
 
 - Verified: `pnpm check`, `node scripts/check-secrets.mjs`, `node scripts/check-public-paths.mjs`; every report number re-run on the final commits unless marked "recorded" below.
-- Not verified: no Tauri window was run (the Game screen is checked through unit tests only); Windows 11 was not tested in these sessions (development Mac; no new shell scripts, no path or native changes in this work); the live `data-latest` asset was not downloaded; the D-177 "after" and baseline columns are recorded outputs, not re-run.
+- Verified by re-run in a worktree of `506ecd3`: the D-177 "after" column (identical cell for cell) and the phase 0 value model alone.
+- Not verified: no Tauri window was run (the Game screen is checked through unit tests only); Windows 11 was not tested in these sessions (development Mac; no new shell scripts, no path or native changes in this work); the live `data-latest` asset was not downloaded; the baseline column is a recorded output, not re-run.
 
 ## Owner decision needed
 
-Needed: yes. D-177 stays PROPOSED; accepting it is the owner's decision. Owner questions in D-177: (1) expert-only or all-player priors; (2) the context-weight rule; (3) amend D-147 to read the player's own gold; (4) B-190, which branch keeps the ids D-177 and B-188; (5) the context weights stay near zero after refitting: accept, widen the rule's grid, fit on context-heavy decisions, fix as priors, or pool across roles; (6) keep the support kit a fixed prior; (7) keep or drop the 0.5 minimum use share of long cooldowns; (8) whether unread counts should ever show on screen. Also PROPOSED in the phase 4 note: the anti-shield relation's guard with priors.
+Needed: yes. D-177 stays PROPOSED; accepting it is the owner's decision. Owner questions in D-177: (1) expert-only or all-player priors; (2) the context-weight rule; (3) amend D-147 to read the player's own gold; (4) B-190, which branch keeps the ids D-177 and B-188; (5) the context weights stay near zero after refitting, and with the lift grid extended to x128 the rule would choose x128 (the grid's edge again): accept, widen or bound the rule's grid, fit on context-heavy decisions, fix as priors, or pool across roles; (6) keep the support kit a fixed prior; (7) keep or drop the 0.5 minimum use share of long cooldowns; (8) whether unread counts should ever show on screen. The anti-shield guard was narrowed on the owner's follow-up (strict wherever it holds; a weaker, printed assertion only for SUPPORT with priors).
 
 ## What is done
 
@@ -52,53 +53,56 @@ Needed: yes. D-177 stays PROPOSED; accepting it is the owner's decision. Owner q
 
 ## Commits (oldest first)
 
-| Commit    | What                                                                                                       |
-| --------- | ---------------------------------------------------------------------------------------------------------- |
-| `a4e7f2a` | Draft item model over the full ranked shop (the D-177 patch as received)                                   |
-| `a5aa966` | `item-harness` extracts shop decision records from stored timelines                                        |
-| `2a6e0f2` | `item-model-report` replays shop decisions per role and legendary slot                                     |
-| `589cd68` | Structured shop effects with conditions; observed-order prior and context                                  |
-| `6d25a1d` | Item priors export, calibration, scenarios and `item-model-data`                                           |
-| `3cc76a8` | Metamorphic relations of the draft item model on the real 16.24 catalog                                    |
-| `a81672d` | Draft view shows the reasons that drove the rank (B-185)                                                   |
-| `48a3db7` | Lane value of a first item; observed-share wording counts purchases                                        |
-| `5c17360` | Review findings on the draft item model                                                                    |
-| `aa0dd46` | First-item lane rule, measured income share, conditional stats; D-177 amendment (run `calibration-final4`) |
-| `506ecd3` | Phase 0: effect ledger, coverage report and baseline                                                       |
-| `dc4afb2` | A failed copy of the wiki module no longer costs the item shop (B-193)                                     |
-| `c19a451` | Phase 1: item shop schema 3, readers, mutation check (B-192, B-194)                                        |
-| `7813a55` | Phase 2: the engine values the schema 3 effects, situational signals (B-196)                               |
-| `e6ecd3e` | Quest reward items are never purchase candidates (B-195)                                                   |
-| `7fe6e25` | A count of targets that each take the damage is an amount; valuation once per decision                     |
-| `87bd6e4` | Support kit prior sensitivity; fixed uptime priors noted                                                   |
-| `a681aad` | Phase 3: partly valued effects named on draft options                                                      |
-| `176b04c` | The champion's size is not a value                                                                         |
-| `fb9b3b4` | Phase 3 caveat counts checked against the script output                                                    |
-| `c8aec68` | Phase 4: recalibrated weights (run `calibration-phase4`); calibrate writes its arguments and fit sweep     |
-| `822cbe2` | Phase 4 documents: D-177 amendment, calibration report, metrics, scratch scripts                           |
-| (this)    | This pull request description                                                                              |
+| Commit    | What                                                                                                                                                                                   |
+| --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `a4e7f2a` | Draft item model over the full ranked shop (the D-177 patch as received)                                                                                                               |
+| `a5aa966` | `item-harness` extracts shop decision records from stored timelines                                                                                                                    |
+| `2a6e0f2` | `item-model-report` replays shop decisions per role and legendary slot                                                                                                                 |
+| `589cd68` | Structured shop effects with conditions; observed-order prior and context                                                                                                              |
+| `6d25a1d` | Item priors export, calibration, scenarios and `item-model-data`                                                                                                                       |
+| `3cc76a8` | Metamorphic relations of the draft item model on the real 16.24 catalog                                                                                                                |
+| `a81672d` | Draft view shows the reasons that drove the rank (B-185)                                                                                                                               |
+| `48a3db7` | Lane value of a first item; observed-share wording counts purchases                                                                                                                    |
+| `5c17360` | Review findings on the draft item model                                                                                                                                                |
+| `aa0dd46` | First-item lane rule, measured income share, conditional stats; D-177 amendment (run `calibration-final4`)                                                                             |
+| `506ecd3` | Phase 0: effect ledger, coverage report and baseline                                                                                                                                   |
+| `dc4afb2` | A failed copy of the wiki module no longer costs the item shop (B-193)                                                                                                                 |
+| `c19a451` | Phase 1: item shop schema 3, readers, mutation check (B-192, B-194)                                                                                                                    |
+| `7813a55` | Phase 2: the engine values the schema 3 effects, situational signals (B-196)                                                                                                           |
+| `e6ecd3e` | Quest reward items are never purchase candidates (B-195)                                                                                                                               |
+| `7fe6e25` | A count of targets that each take the damage is an amount; valuation once per decision                                                                                                 |
+| `87bd6e4` | Support kit prior sensitivity; fixed uptime priors noted                                                                                                                               |
+| `a681aad` | Phase 3: partly valued effects named on draft options                                                                                                                                  |
+| `176b04c` | The champion's size is not a value                                                                                                                                                     |
+| `fb9b3b4` | Phase 3 caveat counts checked against the script output                                                                                                                                |
+| `c8aec68` | Phase 4: recalibrated weights (run `calibration-phase4`); calibrate writes its arguments and fit sweep                                                                                 |
+| `822cbe2` | Phase 4 documents: D-177 amendment, calibration report, metrics, scratch scripts                                                                                                       |
+| `afece35` | This pull request description                                                                                                                                                          |
+| (next)    | Phase 4 follow-ups: anti-shield guard narrowed, caveat test over the full real ranking, probe with priors, value model alone re-run at phase 0, lift grid to x128, JUNGLE slot 5 cause |
 
 ## How to reproduce every number
 
 Inputs, all local and gitignored: the recorded decisions `data/raw/item-harness/decisions-16.23.jsonl` and `decisions-16.24.jsonl` (`pnpm etl item-harness --patches=16.23,16.24`, needs the database); the kept wiki module `data/raw/wiki/16.24/item-data.lua` (SHA-256 `d7aa5012...b0dd5ee`); `data/public/16.24` (`pnpm etl static 16.24` once, then the shop from the kept module).
 
-| Number                                                                                       | Command                                                                                                                                                                                                         |
-| -------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Shop and fixture                                                                             | `pnpm etl item-model-data 16.24 --wiki-module=data/raw/wiki/16.24/item-data.lua`, then `pnpm etl item-model-fixture --patch-dir=data/public/16.24 --out=packages/engine/test/fixtures/item-model --train=16.23` |
-| Effect coverage, unread counts and amounts, mutation verdicts                                | `pnpm etl item-shop-coverage --wiki-module=data/raw/wiki/16.24/item-data.lua --out=<file>`                                                                                                                      |
-| Calibration run, fit sweep, validation                                                       | `pnpm etl item-model-calibrate --train=16.23 --test=16.24 --roles=SUPPORT,TOP,JUNGLE --per-cell=300 --steps=60 --out=data/raw/reports/calibration-phase4.json` (about 10 minutes)                               |
-| Report cells, phase 4                                                                        | `pnpm etl item-model-report --per-cell=400` (and `--priors=off`); before the copy: `--config=data/raw/reports/calibration-phase4.json`                                                                          |
-| Report cells, phase 2                                                                        | the same at commit `fb9b3b4`                                                                                                                                                                                    |
-| Report cells, D-177 after (recorded: `data/raw/reports/final-all.txt`, `final-nopriors.txt`) | the same at commit `aa0dd46`                                                                                                                                                                                    |
-| Report cells, baseline (recorded: `data/raw/reports/baseline-v2-patch.txt`)                  | `pnpm etl item-model-report --per-cell=400` on the engine as received; the commit was not recorded                                                                                                              |
-| Minimum use share comparison                                                                 | `d177-scratch-scripts.md`, last section                                                                                                                                                                         |
-| SUPPORT slot 4 cause                                                                         | `cell-diff.ts` in `d177-scratch-scripts.md`                                                                                                                                                                     |
-| Scenarios                                                                                    | `pnpm etl item-model-scenarios`                                                                                                                                                                                 |
-| Metamorphic metrics                                                                          | `ITEM_MODEL_METRICS=1 npx vitest run packages/engine/test/draft-items-metamorphic.test.ts packages/engine/test/draft-situational-metamorphic.test.ts --disableConsoleIntercept` (before: at `fb9b3b4`)          |
-| Probe                                                                                        | `npx tsx packages/engine/test/situational-probe.ts` at `506ecd3` (phase 0: the probe was added there, with no engine change), `fb9b3b4` (phase 2 weights) and `c8aec68` (phase 4); joined by `probe-join4.py`   |
-| Snapshot cost                                                                                | `snapshot-bench.ts` in `d177-scratch-scripts.md`                                                                                                                                                                |
-| Phase 3 caveat table                                                                         | `caveats.ts` in `d177-scratch-scripts.md`                                                                                                                                                                       |
-| Support kit sensitivity                                                                      | `npx tsx packages/engine/test/kit-sensitivity.ts`                                                                                                                                                               |
+| Number                                                                                         | Command                                                                                                                                                                                                         |
+| ---------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Shop and fixture                                                                               | `pnpm etl item-model-data 16.24 --wiki-module=data/raw/wiki/16.24/item-data.lua`, then `pnpm etl item-model-fixture --patch-dir=data/public/16.24 --out=packages/engine/test/fixtures/item-model --train=16.23` |
+| Effect coverage, unread counts and amounts, mutation verdicts                                  | `pnpm etl item-shop-coverage --wiki-module=data/raw/wiki/16.24/item-data.lua --out=<file>`                                                                                                                      |
+| Calibration run, fit sweep, validation                                                         | `pnpm etl item-model-calibrate --train=16.23 --test=16.24 --roles=SUPPORT,TOP,JUNGLE --per-cell=300 --steps=60 --out=data/raw/reports/calibration-phase4.json` (about 10 minutes)                               |
+| Report cells, phase 4                                                                          | `pnpm etl item-model-report --per-cell=400` (and `--priors=off`); before the copy: `--config=data/raw/reports/calibration-phase4.json`                                                                          |
+| Report cells, phase 2                                                                          | the same at commit `fb9b3b4`                                                                                                                                                                                    |
+| Report cells, D-177 after (`data/raw/reports/final-all.txt`) and the phase 0 value model alone | the same at commit `506ecd3`, in a worktree with its version 2 shop (scratch scripts, worktrees section); `final-nopriors.txt` predates run `calibration-final4` and is not the phase 0 value model             |
+| Report cells, baseline (recorded: `data/raw/reports/baseline-v2-patch.txt`)                    | `pnpm etl item-model-report --per-cell=400` on the engine as received; the commit was not recorded                                                                                                              |
+| Minimum use share comparison                                                                   | `d177-scratch-scripts.md`, last section                                                                                                                                                                         |
+| SUPPORT slot 4 and JUNGLE slot 5 causes                                                        | `cell-diff.ts` and `ablate.ts` in `d177-scratch-scripts.md`, in a worktree of `fb9b3b4`                                                                                                                         |
+| Lift grid to x128                                                                              | `d177-scratch-scripts.md`, worktrees section                                                                                                                                                                    |
+| Probe with priors (shown on screen, what holds it)                                             | `probe-priors.ts` in `d177-scratch-scripts.md`, at `506ecd3`, `fb9b3b4` and the current commit                                                                                                                  |
+| Scenarios                                                                                      | `pnpm etl item-model-scenarios`                                                                                                                                                                                 |
+| Metamorphic metrics                                                                            | `ITEM_MODEL_METRICS=1 npx vitest run packages/engine/test/draft-items-metamorphic.test.ts packages/engine/test/draft-situational-metamorphic.test.ts --disableConsoleIntercept` (before: at `fb9b3b4`)          |
+| Probe                                                                                          | `npx tsx packages/engine/test/situational-probe.ts` at `506ecd3` (phase 0: the probe was added there, with no engine change), `fb9b3b4` (phase 2 weights) and `c8aec68` (phase 4); joined by `probe-join4.py`   |
+| Snapshot cost                                                                                  | `snapshot-bench.ts` in `d177-scratch-scripts.md`                                                                                                                                                                |
+| Phase 3 caveat table                                                                           | `caveats.ts` in `d177-scratch-scripts.md`                                                                                                                                                                       |
+| Support kit sensitivity                                                                        | `npx tsx packages/engine/test/kit-sensitivity.ts`                                                                                                                                                               |
 
 Reports: `d177-phase0-baseline.md`, `d177-phase1-parser.md`, `d177-phase2-engine.md`, `d177-phase3-caveats.md`, `d177-phase4-calibration.md`, `d177-phase4-metrics.md`, `d177-effect-coverage-16.24.md` (phase 0) and `d177-effect-coverage-16.24-phase1.md`.
 
@@ -109,5 +113,6 @@ Reports: `d177-phase0-baseline.md`, `d177-phase1-parser.md`, `d177-phase2-engine
 ## Notes for reviewers
 
 - The weights change only by the copy of run `calibration-phase4` (4 significant figures; at 3, three TOP cells moved by one decision).
-- One test guard changed with the weights (anti-shield relation with priors, phase 4 note in D-177); the desktop caveat test now boosts the priors of partly valued items, selected by property, so its precondition does not depend on the weights.
+- One test guard changed with the weights: the anti-shield relation keeps its strict rank assertion wherever it holds and takes a weaker, printed assertion (counter gain and score rise, rank not worse) only where no player of the champion or its class bought an anti-shield item at that slot (today: SUPPORT with priors).
+- The desktop caveat test asserts over every ranked pick of the real result with the fixture's priors untouched; a separate test, named synthetic, raises purchase counts to check the shown option.
 - The scheduled ETL workflow is unchanged: the runner starts without `data/public`, so the shop it publishes is always version 3 after merge.

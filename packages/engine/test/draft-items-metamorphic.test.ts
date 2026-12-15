@@ -410,16 +410,37 @@ describe('enemy healing and shields', () => {
         meanScoreWhere(plain, antiShield),
       );
     }
-    // The rank moves, except: the counter weight is ~0; or, with priors, no
-    // player bought an anti-shield item at its prior level, so it keeps only
-    // a back-off share and the observed order can hold its rank (D-177 phase
-    // 4: SUPPORT, counter weight 0.26, the score rises 0.28 and the gap to
-    // the item above falls from 0.36 to 0.05, rank 36 both).
-    const bought = (r: Result): boolean =>
-      r.picks.filter((p) => antiShield(p.itemId, p)).every((p) => (p.prior?.share ?? 0) > 0);
-    if (weighted && (mode === 'no priors' || bought(plain))) {
+    // The rank moves, except where the counter weight is ~0, and, with
+    // priors, where no player of my champion or of its class bought an
+    // anti-shield item at this slot: the back-off then gives it only the
+    // role's share, and the observed order can hold its rank (D-177 phase 4:
+    // SUPPORT, counter weight 0.26, the score rises 0.28 and the gap to the
+    // item above falls from 0.36 to 0.05, rank 36 both). There the weaker
+    // assertion holds: the counter gain and the score rise (above), and the
+    // rank never gets worse; the role and mode are printed with the metrics.
+    const slot = PRIORS[role].slots[String(plain.slot)];
+    const me = BASE[role].me;
+    const klass = profile(me).class;
+    const boughtAbove = plain.picks
+      .filter((p) => antiShield(p.itemId, p))
+      .every(
+        (p) =>
+          (slot?.champions[String(me)]?.[String(p.itemId)] ?? 0) +
+            (slot?.classes[klass]?.[String(p.itemId)] ?? 0) >
+          0,
+      );
+    if (!weighted) {
+      expect(after).toBeLessThanOrEqual(before);
+    } else if (mode === 'no priors' || boughtAbove) {
       expect(after).toBeLessThan(before);
     } else {
+      record(
+        'antiShield weaker assertion (no purchase at the champion or class level): counter and score rise, rank not worse',
+        role,
+        mode,
+        before,
+        after,
+      );
       expect(after).toBeLessThanOrEqual(before);
     }
   });

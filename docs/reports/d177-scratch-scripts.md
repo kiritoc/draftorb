@@ -499,3 +499,275 @@ sed -i '' 's|: Math.min(2, Math.max(0.5, config.fightIntervalSeconds / Math.max(
 pnpm etl item-model-report --per-cell=400 > data/raw/reports/phase4-nofloor.txt
 git checkout packages/engine/src/items/draft-value.ts
 ```
+
+## `probe-priors.ts`
+
+The probe games with the role's priors: rank, score, whether the item is shown (first `topItems` picks) and the score parts of the item and of the last shown pick (each weight set to zero in turn). Copy into `packages/engine/test/` of the tree to measure and run `npx tsx packages/engine/test/probe-priors.ts > out.json` from that tree's root; the phase 4 follow-up ran it at `506ecd3`, `fb9b3b4` and the current commit.
+
+```ts
+// Scratch (D-177 phase 4 follow-up): the probe games with the role's priors, rank, score, whether the
+// item is among the options the Game screen shows (the first `topItems` picks), and the score parts
+// of the item and of the last shown pick. Copy into packages/engine/test/ of the tree to measure, run
+// `npx tsx packages/engine/test/probe-priors.ts > out.json` there. Items fixed by id (a report script):
+// the probe items of every phase.
+import type { ChampionId, ChampionProfile, ItemId } from '@draftorb/shared';
+import {
+  FIXTURE_ROLES,
+  MIXED_DAMAGE,
+  PRIORS,
+  allyTeam,
+  baseLineup,
+  enemyTeam,
+  entryOf,
+  followedItems,
+  gameAt,
+  inputOf,
+  profile,
+  type FixtureRole,
+  type Lineup,
+} from './item-model-fixture.js';
+import {
+  DEFAULT_DRAFT_ITEM_CONFIG,
+  recommendDraftItems,
+  type DraftItemConfig,
+  type DraftPick,
+} from '../src/index.js';
+
+const SLOT = 2;
+type Classes = readonly ChampionProfile['class'][];
+const ofClass =
+  (classes: Classes) =>
+  (id: ChampionId): boolean =>
+    classes.includes(profile(id).class);
+const notOfClass =
+  (classes: Classes) =>
+  (id: ChampionId): boolean =>
+    !classes.includes(profile(id).class);
+function enemiesWhere(role: FixtureRole, test: (id: ChampionId) => boolean): Lineup {
+  const base = baseLineup(role);
+  const used = new Set<ChampionId>([base.me, ...base.allies.map((a) => a.championId)]);
+  return {
+    ...base,
+    enemies: enemyTeam(
+      (r) => MIXED_DAMAGE[r],
+      used,
+      (id) => test(id),
+    ),
+  };
+}
+function alliesWhere(role: FixtureRole, test: (id: ChampionId) => boolean): Lineup {
+  const base = baseLineup(role);
+  const used = new Set<ChampionId>([base.me, ...base.enemies.map((e) => e.championId)]);
+  return { ...base, allies: allyTeam(role, used, (id) => test(id)) };
+}
+const BURST: Classes = ['assassin', 'mage'];
+const CASES = [
+  {
+    name: 'Low-health heal or shield',
+    items: [2525, 3053, 3156, 6673],
+    games: [
+      { label: 'burst enemies', lineup: (r: FixtureRole) => enemiesWhere(r, ofClass(BURST)) },
+      { label: 'no burst enemy', lineup: (r: FixtureRole) => enemiesWhere(r, notOfClass(BURST)) },
+    ],
+  },
+  {
+    name: 'Attack-speed reduction',
+    items: [3110],
+    games: [
+      {
+        label: 'basic-attack enemies',
+        lineup: (r: FixtureRole) => enemiesWhere(r, ofClass(['marksman', 'fighter'])),
+      },
+      {
+        label: 'caster enemies',
+        lineup: (r: FixtureRole) => enemiesWhere(r, ofClass(['mage', 'enchanter'])),
+      },
+    ],
+  },
+  {
+    name: 'Healing and shielding received',
+    items: [3065],
+    games: [
+      {
+        label: 'enchanter allies',
+        lineup: (r: FixtureRole) => alliesWhere(r, ofClass(['enchanter'])),
+      },
+      {
+        label: 'no enchanter ally',
+        lineup: (r: FixtureRole) => alliesWhere(r, notOfClass(['enchanter'])),
+      },
+    ],
+  },
+];
+
+const C = DEFAULT_DRAFT_ITEM_CONFIG;
+const shownCount = C.topItems;
+const out: unknown[] = [];
+for (const c of CASES) {
+  for (const role of FIXTURE_ROLES) {
+    const zero = <K extends 'analyticWeight' | 'contextWeight'>(key: K): DraftItemConfig => ({
+      ...C,
+      [key]: { ...C[key], [role]: 0 },
+    });
+    const variants = {
+      base: C,
+      noValue: zero('analyticWeight'),
+      noContext: zero('contextWeight'),
+      noLift: { ...C, liftWeight: { profile: 0, team: 0, me: 0 } },
+    };
+    for (const game of c.games) {
+      const lineup = game.lineup(role);
+      const owned = followedItems(role, baseLineup(role), SLOT - 1);
+      const g = gameAt(role, lineup, SLOT, owned);
+      const runs = Object.fromEntries(
+        Object.entries(variants).map(([k, config]) => [
+          k,
+          recommendDraftItems({
+            ...inputOf(g, { priors: PRIORS[role] }),
+            config: { ...config, topItems: 1000 },
+          }).picks,
+        ]),
+      ) as Record<keyof typeof variants, readonly DraftPick[]>;
+      const parts = (id: ItemId) => {
+        const of = (k: keyof typeof variants) => runs[k].find((p) => p.itemId === id);
+        const p = of('base');
+        if (p === undefined) return null;
+        const value = p.score - (of('noValue')?.score ?? 0);
+        const context = p.score - (of('noContext')?.score ?? 0);
+        const lift = p.score - (of('noLift')?.score ?? 0);
+        const logPrior = Math.log(Math.max(p.prior?.p ?? 1e-9, 1e-9));
+        return {
+          score: p.score,
+          logPrior,
+          lift,
+          value,
+          context,
+          timing: p.score - logPrior - lift - value - context,
+        };
+      };
+      const lastShown = runs.base[shownCount - 1];
+      for (const id of c.items) {
+        const rank = runs.base.findIndex((p) => p.itemId === id) + 1;
+        out.push({
+          case: c.name,
+          role,
+          game: game.label,
+          item: entryOf(id)?.name ?? String(id),
+          rank,
+          n: runs.base.length,
+          shown: rank > 0 && rank <= shownCount,
+          parts: parts(id),
+          lastShown:
+            lastShown === undefined
+              ? null
+              : { item: entryOf(lastShown.itemId)?.name, ...parts(lastShown.itemId) },
+        });
+      }
+    }
+  }
+}
+console.log(JSON.stringify(out));
+```
+
+## `ablate.ts`
+
+Which weight group moves a report cell between the weights of the tree it runs in and a calibration run. The follow-up ran it in a worktree of `fb9b3b4`: `npx tsx data/raw/scratch/ablate.ts JUNGLE 5 <repo>/data/raw/reports/calibration-phase4.json` (and `SUPPORT 4`).
+
+```ts
+// Scratch (D-177 phase 4 follow-up): which weight group moves a report cell between two weight sets.
+// From weights A (the shipped ones of the tree it runs in), each group is set to its value in B alone
+// ("A + group"), and from B each group is set back to A ("B - group"). Top-3 agreement of the cell.
+// Usage (from the tree root): npx tsx data/raw/scratch/ablate.ts ROLE SLOT B.json
+import { readFileSync } from 'node:fs';
+import {
+  DEFAULT_DRAFT_ITEM_CONFIG,
+  recommendDraftItems,
+  type DraftItemConfig,
+} from '../../../packages/engine/src/index';
+import type { Role } from '../../../packages/shared/src/index';
+import { loadDecisions, sample } from '../../../packages/etl/src/item-harness/report';
+import { loadModelData, trainingPriors } from '../../../packages/etl/src/item-model-report';
+import type { DecisionRecord } from '../../../packages/etl/src/item-harness/types';
+
+const [roleArg, slotArg, bPath] = process.argv.slice(2);
+const role = roleArg as Role;
+const slot = Number(slotArg);
+const A: DraftItemConfig = DEFAULT_DRAFT_ITEM_CONFIG;
+const B: DraftItemConfig = { ...A, ...JSON.parse(readFileSync(bPath ?? '', 'utf8')) };
+const data = loadModelData('data/public/16.24', 'data/public/champion-tags.json');
+const train: DecisionRecord[] = [];
+await loadDecisions('data/raw/item-harness', ['16.23'], data.shop, 5, (r) => {
+  if (r.role === role) train.push(r);
+});
+const test = await loadDecisions('data/raw/item-harness', ['16.24'], data.shop, 5);
+const priors = trainingPriors(data, train, [role], ['16.23']).get(role);
+const quest = Object.entries(data.itemClasses.items)
+  .filter(([, c]) => c.cls === 'quest_line')
+  .map(([id]) => Number(id));
+const records = sample(test.get(`${role}|${slot}`) ?? [], 400);
+const top3 = (config: DraftItemConfig): number => {
+  let hits = 0;
+  for (const r of records) {
+    const { goldDiff: _h, ...state } = r.state;
+    const picks = recommendDraftItems({
+      state,
+      shop: data.shop,
+      profiles: data.profiles,
+      items: data.items,
+      role,
+      lane: r.lane,
+      exclude: quest,
+      stage: 'finished',
+      config: { ...config, topItems: 3 },
+      ...(priors !== undefined ? { priors } : {}),
+      ...(data.championTags !== undefined ? { championTags: data.championTags } : {}),
+    }).picks;
+    if (picks.some((p) => p.itemId === r.bought)) hits += 1;
+  }
+  return (100 * hits) / records.length;
+};
+// Role-keyed groups take only this role's value; the others are shared.
+type Key = keyof DraftItemConfig;
+const ROLE_KEYED: Key[] = [
+  'termWeights',
+  'analyticWeight',
+  'contextWeight',
+  'affordWeight',
+  'laneValueWeight',
+];
+const SHARED: Key[] = ['liftWeight', 'priorStrength', 'analyticTemperature'];
+const swap = (from: DraftItemConfig, to: DraftItemConfig, key: Key): DraftItemConfig =>
+  ROLE_KEYED.includes(key)
+    ? {
+        ...from,
+        [key]: { ...(from[key] as object), [role]: (to[key] as Record<string, unknown>)[role] },
+      }
+    : { ...from, [key]: to[key] };
+console.log(
+  `${role} slot ${slot}, n ${records.length}: A ${top3(A).toFixed(1)}, B ${top3(B).toFixed(1)}`,
+);
+for (const key of [...ROLE_KEYED, ...SHARED]) {
+  console.log(
+    `${key}: A + group ${top3(swap(A, B, key)).toFixed(1)} | B - group ${top3(swap(B, A, key)).toFixed(1)}`,
+  );
+}
+```
+
+## Worktrees used by the follow-up
+
+```
+git worktree add --detach data/raw/scratch/wt0 506ecd3   # phase 0
+git worktree add --detach data/raw/scratch/wt2 fb9b3b4   # phase 2 weights
+(cd data/raw/scratch/wt0 && pnpm install --offline --frozen-lockfile)
+(cd data/raw/scratch/wt2 && pnpm install --offline --frozen-lockfile)
+# data: wt2 links data/public and data/raw/item-harness to the main tree (same 16.24 shop);
+# wt0 gets its own data/public/16.24 with the version 2 shop of 506ecd3
+# (git show 506ecd3:packages/engine/test/fixtures/item-model/item-shop.json), and copies of
+# items.json, item-classes.json, champion-profiles.json and champion-tags.json (identical content).
+(cd data/raw/scratch/wt0 && pnpm etl item-model-report --per-cell=400 --priors=off)   # phase 0 value model alone
+(cd data/raw/scratch/wt0 && pnpm etl item-model-report --per-cell=400)                # reproduces final-all.txt
+# lift grid 0..128: copy the current item-model-calibrate.ts into wt2, set
+# const grid = [0, 1, 2, 4, 8, 16, 32, 64, 128], then in wt2:
+pnpm etl item-model-calibrate --train=16.23 --test=16.24 --roles=SUPPORT,TOP,JUNGLE --per-cell=300 --steps=60 --out=<repo>/data/raw/reports/calibration-phase4-grid128.json
+git worktree remove --force data/raw/scratch/wt0; git worktree remove --force data/raw/scratch/wt2
+```

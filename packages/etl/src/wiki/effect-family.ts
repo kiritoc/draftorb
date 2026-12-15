@@ -51,6 +51,8 @@ const numbersAsN = (text: string): string =>
   text.replace(/⟦\d+⟧|\d+(?:\.\d+)?/g, 'N').replace(/\s+/g, ' ');
 
 const COUNT = /^ (?:[a-z-]+ ){0,2}?(times|stacks?|charges?|targets?|enemies|rockets|attacks)\b/;
+/** The rest of the sentence gives each counted target the damage. */
+const PER_TARGET_DAMAGE = /^[^.]*?\b(?:each dealing|dealing the same damage)\b/;
 
 /**
  * The token counts something (stacks, times, charges, targets, attacks) or
@@ -59,8 +61,18 @@ const COUNT = /^ (?:[a-z-]+ ){0,2}?(times|stacks?|charges?|targets?|enemies|rock
  * stacking effect; an unread count leaves no value missing on its own.
  */
 export function isCount(text: string, token: LedgerToken): boolean {
+  const family = familyOf(text, token);
+  // A count of targets that each take the damage ("bolts at up to 2 enemies,
+  // each dealing ...", "strike up to 4 targets, dealing the same damage")
+  // multiplies that damage: an amount, not the mechanism of a stack.
+  if (
+    /count: N (?:targets?|enemies)$/.test(family) &&
+    PER_TARGET_DAMAGE.test(text.slice(token.end))
+  ) {
+    return false;
+  }
   // A number inside a ratio group ("(+ 3 per stack)") is an amount per stack.
-  if (/^(?:\[non-level table\] )?count: /.test(familyOf(text, token))) return true;
+  if (/^(?:\[non-level table\] )?count: /.test(family)) return true;
   return /\bstacks?,? up to $/.test(text.slice(Math.max(0, token.start - 40), token.start));
 }
 

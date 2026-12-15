@@ -126,12 +126,44 @@ function source(of: StatRatio['of'], s: Stats, ctx: GameContext, bonusHealth: nu
   }
 }
 
+export type Valuation = 'unvalued' | 'partly' | 'counts' | 'full';
+/** Valuations already worked out, per effect (one cache per valuer, i.e. per decision). */
+export type ValuationCache = Map<ItemEffect, Valuation>;
+
+/**
+ * What the model makes of an effect, the same for every inventory it is in:
+ * not valued, partly valued, valued with unread counts only, or fully valued.
+ * Counters carry a kind but rarely a number: the engine values them with a
+ * game constant or a fixed share (see `raw`), so they count as valued.
+ */
+function classify(effect: ItemEffect, m: EffectMagnitudes, cache?: ValuationCache): Valuation {
+  const hit = cache?.get(effect);
+  if (hit !== undefined) return hit;
+  const counter = effect.kinds.some(
+    (k) => k === 'antiHeal' || k === 'antiShield' || k === 'spellShield',
+  );
+  const reads = modelValues(m);
+  const valuation: Valuation = !reads
+    ? counter
+      ? 'full'
+      : 'unvalued'
+    : effect.unread.some((u) => u.kind === 'amount') || notModelledParts(m).length > 0
+      ? 'partly'
+      : effect.unread.length > 0
+        ? 'counts'
+        : 'full';
+  cache?.set(effect, valuation);
+  return valuation;
+}
+
 /** Stats and active effects of an inventory; conditions checked against it. */
 export function loadout(
   entries: readonly ItemShopEntry[],
   ctx: GameContext,
   field: Battlefield,
   config: DraftItemConfig,
+  /** Per-decision cache; the holder type is fixed within one decision. */
+  cache?: ValuationCache,
 ): Loadout {
   const stats = sumStats(entries, ctx.ranged);
   const seen = new Set<string>();
@@ -157,6 +189,7 @@ export function loadout(
   const unreadCounts: string[] = [];
   const active: ActiveEffect[] = [];
   for (const { entry, effect, m } of all) {
+    const kind = classify(effect, m, cache);
     const c = effect.conditions;
     const label = effectLabel(entry, effect);
     const unmet =
@@ -166,22 +199,12 @@ export function loadout(
       inactive.push(label);
       continue;
     }
-    // Counters carry a kind but rarely a number: the engine values them with
-    // a game constant or a fixed share (see `raw`), so they count as valued.
-    const counter = effect.kinds.some(
-      (k) => k === 'antiHeal' || k === 'antiShield' || k === 'spellShield',
-    );
-    const reads = modelValues(m);
-    if (!reads && !counter) {
+    if (kind === 'unvalued') {
       unvalued.push(label);
       continue;
     }
-    if (reads) {
-      const unread = effect.unread;
-      if (unread.some((u) => u.kind === 'amount') || notModelledParts(m).length > 0) {
-        partlyValued.push(label);
-      } else if (unread.length > 0) unreadCounts.push(label);
-    }
+    if (kind === 'partly') partlyValued.push(label);
+    else if (kind === 'counts') unreadCounts.push(label);
     // Effects that need a moment (stacks, being hit, a takedown, being out
     // of combat) are up for part of a fight; one gated on my low health is
     // up more often the more the enemies burst.

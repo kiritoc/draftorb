@@ -55,7 +55,7 @@ import {
   type PriorLevel,
   type PriorShare,
 } from './draft-prior.js';
-import { termVector, valuer, type Terms } from './draft-value.js';
+import { battlefield, termVector, valuer, type Terms } from './draft-value.js';
 
 export type { Lead } from './draft-context.js';
 
@@ -345,8 +345,10 @@ export function prepareDraft(input: DraftItemInput): DraftPreparation {
     );
   };
   const hasBoots = ownedEntries.some((e) => e.kind === 'boots' && e.cost > 300);
-  const value = valuer(ctx, shop, owned, config);
-  const neutral = valuer(ctx, shop, owned, config, true);
+  // The enemy field is built once per decision; the neutral one starts from it.
+  const field = battlefield(ctx, shop);
+  const value = valuer(ctx, shop, owned, config, false, undefined, field);
+  const neutral = valuer(ctx, shop, owned, config, true, undefined, field);
   const base = baseWeights(ctx, config);
   // The path is chosen on the real game; the neutral terms ride along at zero weight.
   const baseVector = [...VALUE_TERMS.map((t) => base[t]), ...VALUE_TERMS.map(() => 0)];

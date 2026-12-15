@@ -104,6 +104,12 @@ const W = {
     "Basic attacks deal {{as|'''bonus''' physical damage}} [[on-hit]] equal to {{as|{{rd|9%|6%}} of the target's '''current''' health}}, with a '''maximum''' of 100 against {{tip|minions}} and {{tip|monsters}}.",
   FIRMAMENT:
     "When fully {{tip|Energized}}, your next basic attack [[on-hit]] grants you {{as|{{rd|15|12}} lethality}} for 4 seconds and deals {{as|'''bonus''' physical damage}} equal to {{as|{{rd|8%|6%}} of the target's '''current''' health}}, capped at 200 against non-champions.",
+  WINDS_FURY:
+    'Basic attacks [[on-attack]] fire additional bolts at up to 2 enemies {{tt|in front of you|180{{degree}}}}, each dealing {{as|60% AD}} {{as|physical damage}}. Bolts apply {{tip|on-hit}} effects and are affected by {{tip|critical strike}} modifiers.',
+  ELECTROSPARK:
+    "When fully {{tip|Energized}}, your next basic attack on-hit is empowered to form chain lightning, dealing {{as|60 '''bonus''' magic damage}}, increased to {{as|90|magic damage}} against non-champions. This bounces to the closest target within 500 units, repeating from the new target to strike up to {{pp|4; then+x|1;6;10;14;20|displaymaxlevel=default}} targets, dealing the same damage and applying {{tip|on-hit}} effects to secondary targets hit.",
+  SUPERSONIC:
+    "{{tip|Dash}} 275 units in the target direction, though not through terrain, then unleash an arc of 7 rockets forward which travel up to 1050 units; and upon collision with an enemy or terrain, explode in a {{tip|cr|icononly = true}} {{tt|185-radius|estimated}} area. Enemies within {{tt|85 units|center-to-edge, estimated}} of your dash and ones hit by any rocket's explosion are dealt {{as|135 {{as|(+ 15% AP)}} magic damage|magic damage}}, once per cast.",
   LICH_BANE:
     "After using an [[Champion ability|ability]], your next basic attack within 10 seconds gains {{as|50% '''bonus''' attack speed}} and deals {{as|75% '''base''' AD}} {{as|(+ 45% AP)}} {{as|'''bonus''' magic damage}} [[on-hit]] ({{fd|1.5}} second cooldown, starts after using the empowered attack).",
 } as const;
@@ -420,6 +426,15 @@ describe('per-effect unread numbers', () => {
     expect(parse(W.SEETHING_STRIKE).unread.map((u) => u.kind)).toEqual(['count', 'count']);
     const energized = parse('Moving and basic attacking generates energize stacks, up to 100.');
     expect(energized.unread).toEqual([{ token: '100', family: 'up to N', kind: 'count' }]);
+    // A count of targets that each take the damage multiplies it: an amount.
+    expect(parse(W.WINDS_FURY).unread).toEqual([
+      { token: '2', family: 'count: N enemies', kind: 'amount' },
+    ]);
+    expect(parse(W.ELECTROSPARK).unread.map((u) => u.kind)).toEqual(['amount', 'amount']);
+    // Look-alike: rockets whose damage lands "once per cast" stay a count.
+    expect(parse(W.SUPERSONIC).unread).toEqual([
+      { token: '7', family: 'count: N rockets', kind: 'count' },
+    ]);
     // Look-alike: a cap on an amount against monsters is an amount.
     expect(parse(W.MISTS_EDGE).unread).toEqual([
       { token: '100', family: 'maximum of N', kind: 'amount' },

@@ -43,6 +43,7 @@ import {
   scaledAt,
   type EffectStatus,
   type Stats,
+  type ValuationCache,
 } from './draft-loadout.js';
 import { ratioModelled } from './draft-magnitudes.js';
 
@@ -114,10 +115,11 @@ function raw(
   ctx: GameContext,
   field: Battlefield,
   config: DraftItemConfig,
+  cache?: ValuationCache,
 ): { raw: Raw; status: EffectStatus } {
   const me = ctx.me;
   const level = ctx.levelAhead;
-  const out = loadout(entries, ctx, field, config);
+  const out = loadout(entries, ctx, field, config, cache);
   const s = out.stats;
   const uses = (e: ItemEffect): number =>
     e.cooldown === undefined
@@ -369,18 +371,21 @@ export function valuer(
   neutral = false,
   /** Replaces signals of the real field (tests change one signal alone). */
   fieldOverride?: Partial<Battlefield>,
+  /** The real field when the caller already built it (once per decision). */
+  built?: Battlefield,
 ): Valuer {
-  const real = { ...battlefield(ctx, shop), ...fieldOverride };
+  const real = { ...(built ?? battlefield(ctx, shop)), ...fieldOverride };
   const field = neutral ? neutralField(real, config) : real;
   const entriesOf = (inventory: readonly number[]): ItemShopEntry[] =>
     inventory.flatMap((id) => shop.items[String(id)] ?? []);
-  const base = raw(entriesOf(current), ctx, field, config).raw;
+  const valuations: ValuationCache = new Map();
+  const base = raw(entriesOf(current), ctx, field, config, valuations).raw;
   const cache = new Map<string, { raw: Raw; status: EffectStatus }>();
   const evaluate = (inventory: readonly number[]): { raw: Raw; status: EffectStatus } => {
     const key = [...inventory].sort((a, b) => a - b).join(',');
     let hit = cache.get(key);
     if (hit === undefined) {
-      hit = raw(entriesOf(inventory), ctx, field, config);
+      hit = raw(entriesOf(inventory), ctx, field, config, valuations);
       cache.set(key, hit);
     }
     return hit;

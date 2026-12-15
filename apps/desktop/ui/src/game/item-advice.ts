@@ -12,10 +12,14 @@
  */
 
 import type {
+  ChampionId,
+  ChampionProfiles,
   ChampionTagsMap,
   ItemBuildExport,
   ItemClassesExport,
   ItemId,
+  ItemPriorsExport,
+  ItemShop,
   ItemsMap,
   Role,
   StateScaleExport,
@@ -30,6 +34,7 @@ import {
 import type { LcdGameSnapshot } from '../live-client/live-client-map';
 import { formatPercent } from '../setup/format';
 import { strings } from '../strings';
+import { draftAdvice, type DraftAdviceView } from './draft-advice';
 
 /** Everything `recommendItems` reads, loaded by `data/game-items.ts`. */
 export interface GameItemData {
@@ -40,6 +45,14 @@ export interface GameItemData {
   /** `roles/<ROLE>/builds/<championId>.json`; absent means analytic rules only. */
   readonly build?: ItemBuildExport;
   readonly championTags?: ChampionTagsMap;
+  /**
+   * Both present (and valid): the draft item model view replaces the
+   * options view (D-177). Either absent: the previous options view.
+   */
+  readonly shop?: ItemShop;
+  readonly profiles?: ChampionProfiles;
+  /** `roles/<ROLE>/item-priors.json`: observed purchase order for the draft model. */
+  readonly priors?: ItemPriorsExport;
 }
 
 export interface ItemOptionView {
@@ -69,6 +82,7 @@ export type ItemAdviceView =
       readonly options: readonly ItemOptionView[];
       readonly skip: readonly ItemRefView[];
     }
+  | { readonly kind: 'draft'; readonly role: Role; readonly draft: DraftAdviceView }
   /** The next completed-item slot would be past the inventory. */
   | { readonly kind: 'full'; readonly role: Role }
   /** No candidate scored (no data and no rule result). */
@@ -140,6 +154,7 @@ export function adviseItems(
   snapshot: LcdGameSnapshot,
   role: Role,
   data: GameItemData,
+  focus: readonly ChampionId[] = [],
 ): ItemAdviceView | null {
   const state = snapshot.gameState;
   if (state === null) return null;
@@ -155,6 +170,12 @@ export function adviseItems(
     ...(lane !== undefined ? { lane } : {}),
   });
   if (result.slotIdx >= ITEM_QUEST_SLOT_IDX) return { kind: 'full', role };
+  // The draft view's observed column is this data layer, never its rule fallback.
+  const observed = result.picks
+    .filter((pick) => pick.source === 'data')
+    .map((pick) => optionView(pick, data.items, false));
+  const draft = draftAdvice(snapshot, role, result.slotIdx, data, focus, observed, lane);
+  if (draft !== null) return { kind: 'draft', role, draft };
   if (result.picks.length === 0) return { kind: 'none', role };
   const several = result.picks.length >= 2;
   return {

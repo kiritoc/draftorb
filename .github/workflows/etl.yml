@@ -204,6 +204,11 @@ jobs:
             echo "No stored patch; skipping"
           elif [ -f "data/public/$label/champions.json" ]; then
             echo "Static catalogs for $label already imported"
+            # D-177: the item model inputs come from the wiki, which can fail on
+            # its own; retry only that step, never the whole import.
+            if [ ! -f "data/public/$label/item-shop.json" ]; then
+              pnpm etl item-model-data "$label" || echo "::warning::item model data for patch $label not imported; the app keeps its previous item advice"
+            fi
           else
             pnpm etl static "$label" || echo "::warning::static import for patch $label failed"
           fi

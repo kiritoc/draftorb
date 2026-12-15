@@ -4,7 +4,7 @@ import type { ItemBuildExport, ItemsMap } from '@draftorb/shared';
 
 import { strings } from '../strings';
 import { adviceRole, adviseItems, itemLaneContext, type GameItemData } from './item-advice';
-import { CLASSES, ITEMS, PLAYERS, snapshotOf } from './test-fixtures';
+import { CLASSES, ITEMS, PLAYERS, PRIORS, PROFILES, SHOP, snapshotOf } from './test-fixtures';
 
 /** Janna (SUPPORT, blue) is the local player in these tests. */
 const ME = { localChampionId: 40 };
@@ -88,7 +88,9 @@ describe('adviseItems', () => {
   });
 
   it('never highlights a lone option (no single prescription, D-143 item 3)', () => {
-    const one: ItemsMap = { '3850': ITEMS['3850']!, '3190': ITEMS['3190']! };
+    const { '3865': atlas, '3190': locket } = ITEMS;
+    if (atlas === undefined || locket === undefined) throw new Error('fixture items missing');
+    const one: ItemsMap = { '3865': atlas, '3190': locket };
     const view = adviseItems(snapshotOf(ME), 'SUPPORT', {
       ...DATA,
       items: one,
@@ -119,6 +121,41 @@ describe('adviseItems', () => {
     if (view?.kind !== 'options') throw new Error('expected options');
     expect(view.options.some((o) => o.itemId === 3190)).toBe(false);
     expect(view.skip.some((s) => s.itemId === 3190)).toBe(false);
+  });
+});
+
+describe('adviseItems without the draft model files (D-177)', () => {
+  const previous = adviseItems(snapshotOf(ME), 'SUPPORT', DATA);
+
+  it('switches to the draft view only with the shop, the profiles and the role priors', () => {
+    const view = adviseItems(snapshotOf(ME), 'SUPPORT', {
+      ...DATA,
+      shop: SHOP,
+      profiles: PROFILES,
+      priors: PRIORS,
+    });
+    expect(view?.kind).toBe('draft');
+    const noPriors = adviseItems(snapshotOf(ME), 'SUPPORT', {
+      ...DATA,
+      shop: SHOP,
+      profiles: PROFILES,
+    });
+    expect(noPriors).toEqual(previous);
+  });
+
+  it('shows exactly the previous options view without the shop', () => {
+    expect(previous?.kind).toBe('options');
+    expect(adviseItems(snapshotOf(ME), 'SUPPORT', { ...DATA, profiles: PROFILES })).toEqual(
+      previous,
+    );
+  });
+
+  it('shows exactly the previous options view without the profiles', () => {
+    expect(adviseItems(snapshotOf(ME), 'SUPPORT', { ...DATA, shop: SHOP })).toEqual(previous);
+  });
+
+  it('ignores priors alone', () => {
+    expect(adviseItems(snapshotOf(ME), 'SUPPORT', { ...DATA, priors: PRIORS })).toEqual(previous);
   });
 });
 

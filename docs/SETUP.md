@@ -149,7 +149,14 @@ Implemented:
 
 ```
 pnpm etl migrate [db-path]     # create/upgrade SQLite (also: pnpm migrate)
-pnpm etl static [version]      # Data Dragon import -> data/public/<patch>/
+pnpm etl static [version]      # Data Dragon import -> data/public/<patch>/ (also the wiki item shop and champion profiles, D-177)
+pnpm etl item-model-data <patch> [--wiki-module=<file>]  # only item-shop.json + champion-profiles.json, for a patch already imported (D-177); keeps the wiki module it built from in data/raw/wiki/<patch>/item-data.lua, or rebuilds from a kept one
+pnpm etl item-shop-coverage [--patch=16.24] [--out=<file>]  # which numbers of the legendary and boots effects the parser values, from the kept wiki module (D-177)
+pnpm etl item-harness [--patches=16.23,16.24]   # recorded shop decisions -> data/raw/item-harness/ (needs the DB; D-177)
+pnpm etl item-model-report [--train=16.23] [--test=16.24] [--per-cell=400] [--priors=off] [--config=<run>.json]  # draft item model vs recorded decisions, per role and slot
+pnpm etl item-model-calibrate [--train=16.23] [--test=16.24] [--per-cell=300] [--out=data/raw/reports/<run>.json]  # fit the model weights; writes <run>.json (chosen), .fitted.json, .fit-sweep.json, .sweep.json and .run.json (arguments, counts); copy into draft-config.ts only after item-model-report --config=<run>.json (D-177)
+pnpm etl item-model-scenarios  # named real-data scenarios (owner's pool)
+pnpm etl item-model-fixture --patch-dir=data/public/16.24 --out=packages/engine/test/fixtures/item-model --train=16.23  # regenerate the engine fixture (see its README)
 pnpm etl validate-tags         # validate data/manual/champion-tags.json (also: pnpm validate:tags)
 pnpm etl check-key [platform]  # test the Riot API key (default: euw1)
 pnpm etl players [platform]    # discover players by tier (--tiers, --quota, --reset)

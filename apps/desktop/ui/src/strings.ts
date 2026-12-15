@@ -240,7 +240,7 @@ export const strings = {
   aboutDescription:
     'DraftOrb is a free, personal League of Legends draft companion. It is not affiliated with Riot Games.',
   aboutDataSources:
-    'Match statistics come from the Riot Games API. Champion, item and rune data and images come from Data Dragon.',
+    'Match statistics come from the Riot Games API. Champion, item and rune data and images come from Data Dragon. Shop availability and item effects come from the League of Legends Wiki (CC BY-SA 3.0).',
   legalNotice:
     'DraftOrb is not endorsed by Riot Games and does not reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games and all associated properties are trademarks or registered trademarks of Riot Games, Inc.',
   themeSettingLabel: 'Theme',
@@ -319,6 +319,67 @@ export const strings = {
   gameAdviceNoData: 'No item data is cached yet — the header shows why; restart DraftOrb to retry.',
   gameAdviceLoadFailed: (detail: string) => `Item data could not be loaded: ${detail}`,
   gameSellTitle: 'Items you could sell',
+  draftCalculated: 'Calculated for this draft',
+  draftObserved: 'Observed in similar games',
+  draftNoCalculated: 'Nothing to compare at this stage.',
+  draftNoPopular: 'No match data for this champion and slot.',
+  draftDisclaimer:
+    'Calculated picks rank items by how often players bought them and by a score from their ' +
+    'stats and effects in this draft. The score orders the options; it is not a win rate.',
+  draftLead: { ahead: 'ahead', even: 'even', behind: 'behind' },
+  draftContext: (me: string, team: string, physical: string) =>
+    `You: ${me} · Team: ${team} (estimated from kills and items) · enemy damage ${physical} physical`,
+  draftFed: (enemies: string, allies: string) =>
+    [
+      enemies ? `Enemy threats counted: ${enemies}` : '',
+      allies ? `Fed allies counted: ${allies}` : '',
+    ]
+      .filter(Boolean)
+      .join(' · '),
+  /** Who the observed purchase share is about (prior level, D-177). */
+  draftObservedWho: {
+    champion: 'players of this champion',
+    class: 'players of this champion class',
+    role: 'players in this role',
+  },
+  draftObservedSlot: (share: string, who: string, slot: number, n: number, players: number) =>
+    // Share of the purchases among the items still buyable; n counts purchases.
+    `${share} of item ${slot >= 5 ? '5+' : String(slot)} purchases by ${who}, ` +
+    `among items you can still buy (n≈${Math.round(n)} purchases, ${players} players)`,
+  draftObservedBoots: (share: string, who: string, n: number, players: number) =>
+    `${share} of boots purchases by ${who} (n≈${Math.round(n)} purchases, ${players} players)`,
+  /** Context keys of the item priors (`profile:`, `team:`, `me:`). */
+  draftContextReasons: {
+    'profile:AD': 'Bought more often against AD-heavy teams',
+    'profile:AP': 'Bought more often against AP-heavy teams',
+    'profile:mixed': 'Bought more often against mixed-damage teams',
+    'team:ahead': 'Bought more often when the team is ahead',
+    'team:behind': 'Bought more often when the team is behind',
+    'team:even': 'Bought more often when the teams are even',
+    'me:ahead': 'Bought more often when ahead in lane',
+    'me:behind': 'Bought more often when behind in lane',
+    'me:even': 'Bought more often when even in lane',
+  } as Readonly<Record<string, string>>,
+  draftTermDurability: (gain: string) => `+${gain} effective health against this team`,
+  draftTermDamage: (gain: string) => `+${gain} damage`,
+  draftTermAllyProtect: (gain: string) => `Shields or heals allies (≈${gain} of an ally’s health)`,
+  draftTermTeamAmp: (gain: string) => `Your team deals +${gain} damage`,
+  draftTermCounter: 'Counters their healing, shields or burst',
+  draftTermUtility: 'Haste, speed or mana',
+  draftSoon: (minutes: number) => `Finished in about ${minutes} min`,
+  draftNotValued: (names: string) => `Not valued: ${names}`,
+  draftPartlyValued: (names: string) => `Partly valued: ${names}`,
+  draftInactive: (names: string) => `Inactive now: ${names}`,
+  draftAfterLane: 'Finished only after the laning phase at your role’s income',
+  draftSupportQuest: 'Support quest item (a rule of the role)',
+  draftTiming: (minutes: number) => `Finished in about ${minutes} min at your role’s income`,
+  draftAffordableNow: 'Affordable now with your estimated gold',
+  draftFirstStep: (name: string, minutes: number) => `Buy first: ${name} (about ${minutes} min)`,
+  draftFirstStepNow: (name: string) => `Buy first: ${name} (affordable now)`,
+  draftIfAhead: 'If you are ahead:',
+  draftIfBehind: 'If you are behind:',
+  gameFocus: 'Focus',
+  gameFocusLabel: (name: string) => `Count ${name} as a priority`,
   gameSellDisclaimer: 'Candidates if you are short a slot. Options, not orders: you decide.',
   gameSellFeatured: 'Top candidate',
   gameSellRoomLeft: 'You still have room, so no sell candidate is needed yet.',

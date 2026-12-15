@@ -16,6 +16,13 @@
  */
 import { RiotAuthError } from './riot';
 import { CliError, EXIT, UsageError } from './cli-args';
+import { itemModelReportCommand } from './commands/item-model-report';
+import { itemHarnessCommand } from './commands/item-harness';
+import { itemModelCalibrateCommand } from './commands/item-model-calibrate';
+import { itemModelDataCommand } from './commands/item-model-data';
+import { itemShopCoverageCommand } from './commands/item-shop-coverage';
+import { itemModelScenariosCommand } from './commands/item-model-scenarios';
+import { itemModelFixtureCommand } from './commands/item-model-fixture';
 import { staticCommand } from './commands/static';
 import { backtestCommand } from './commands/backtest';
 import { tunePriorsCommand } from './commands/tune-priors';
@@ -49,6 +56,13 @@ import { log, type Command, findCommand, formatHelp, isHelpFlag } from './comman
 
 const COMMANDS: readonly Command[] = [
   staticCommand,
+  itemModelReportCommand,
+  itemHarnessCommand,
+  itemModelCalibrateCommand,
+  itemModelDataCommand,
+  itemShopCoverageCommand,
+  itemModelScenariosCommand,
+  itemModelFixtureCommand,
   backtestCommand,
   tunePriorsCommand,
   validateTagsCommand,

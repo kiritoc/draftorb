@@ -10,6 +10,7 @@ import { championsMapSchema, itemsMapSchema, runeTreesSchema } from '@draftorb/s
 import {
   fetchLatestVersion,
   getPatchFromVersion,
+  importItemModelData,
   importStaticData,
   mapChampionTagsToRoles,
   transformChampions,
@@ -313,5 +314,129 @@ describe('ddragon ETL utilities', () => {
     await expect(
       importStaticData({ version: '15.1', outputDir: tmpdir(), fetchFn: mockFetch }),
     ).rejects.toThrow(/No Data Dragon version matches patch 15\.1/);
+  });
+});
+
+describe('importItemModelData keeps the wiki module it built from (D-177)', () => {
+  const count = 80;
+  const lua = `return {\n${Array.from(
+    { length: count },
+    (_, k) =>
+      `  ["Item ${String(k)}"] = { ["id"] = ${String(1000 + k)}, ["type"] = {"Legendary"}, ["modes"] = { ["classic sr 5v5"] = true } },`,
+  ).join('\n')}\n}\n`;
+  const items = Object.fromEntries(
+    Array.from({ length: count }, (_, k) => [
+      String(1000 + k),
+      {
+        id: 1000 + k,
+        name: `Item ${String(k)}`,
+        icon: 'i.png',
+        goldTotal: 3000,
+        purchasable: true,
+        tags: [],
+        from: [],
+        into: [],
+        stats: {},
+      },
+    ]),
+  );
+  const wikiFetch =
+    (served: string): typeof fetch =>
+    async (input) => {
+      const url = String(input);
+      if (url.includes('Module:ItemData')) return new Response(served, { status: 200 });
+      return new Response(JSON.stringify({ data: {} }), { status: 200 });
+    };
+
+  it('saves the fetched module under the raw directory, per patch', async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'draftorb-wiki-'));
+    try {
+      const itemsPath = path.join(dir, 'public', '16.24', 'items.json');
+      await mkdir(path.dirname(itemsPath), { recursive: true });
+      await writeFile(itemsPath, JSON.stringify(items));
+      const rawWikiDir = path.join(dir, 'raw', 'wiki');
+
+      const warnings = await importItemModelData('16.24.1', itemsPath, wikiFetch(lua), {
+        rawWikiDir,
+      });
+
+      expect(warnings).toEqual([]);
+      expect(await readFile(path.join(rawWikiDir, '16.24', 'item-data.lua'), 'utf-8')).toBe(lua);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('still writes item-shop.json when the module cannot be kept, and says so', async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'draftorb-wiki-'));
+    try {
+      const itemsPath = path.join(dir, 'public', '16.24', 'items.json');
+      await mkdir(path.dirname(itemsPath), { recursive: true });
+      await writeFile(itemsPath, JSON.stringify(items));
+      // A file where the raw directory should be: the save fails on every OS.
+      const rawWikiDir = path.join(dir, 'not-a-dir');
+      await writeFile(rawWikiDir, '');
+      const notices: string[] = [];
+
+      const warnings = await importItemModelData('16.24.1', itemsPath, wikiFetch(lua), {
+        rawWikiDir,
+        onNotice: (message) => notices.push(message),
+      });
+
+      expect(warnings).toEqual([]);
+      const shop = JSON.parse(
+        await readFile(path.join(dir, 'public', '16.24', 'item-shop.json'), 'utf-8'),
+      ) as { items: Record<string, unknown> };
+      expect(Object.keys(shop.items)).toHaveLength(count);
+      expect(notices).toEqual([expect.stringMatching(/^wiki module not kept: /)]);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('keeps the previous module when the fetched page does not build', async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'draftorb-wiki-'));
+    try {
+      const itemsPath = path.join(dir, 'public', '16.24', 'items.json');
+      await mkdir(path.dirname(itemsPath), { recursive: true });
+      await writeFile(itemsPath, JSON.stringify(items));
+      const rawWikiDir = path.join(dir, 'raw', 'wiki');
+      const kept = path.join(rawWikiDir, '16.24', 'item-data.lua');
+      await mkdir(path.dirname(kept), { recursive: true });
+      await writeFile(kept, lua);
+
+      const warnings = await importItemModelData('16.24.1', itemsPath, wikiFetch('broken'), {
+        rawWikiDir,
+      });
+
+      expect(warnings).toEqual([expect.stringMatching(/^item-shop\.json not updated: /)]);
+      expect(await readFile(kept, 'utf-8')).toBe(lua);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('rebuilds the shop from a saved module without fetching the wiki', async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'draftorb-wiki-'));
+    try {
+      const itemsPath = path.join(dir, 'public', '16.24', 'items.json');
+      await mkdir(path.dirname(itemsPath), { recursive: true });
+      await writeFile(itemsPath, JSON.stringify(items));
+      const saved = path.join(dir, 'saved.lua');
+      await writeFile(saved, lua);
+
+      const warnings = await importItemModelData('16.24.1', itemsPath, wikiFetch('broken'), {
+        rawWikiDir: path.join(dir, 'raw', 'wiki'),
+        wikiModule: saved,
+      });
+
+      expect(warnings).toEqual([]);
+      const shop = JSON.parse(
+        await readFile(path.join(dir, 'public', '16.24', 'item-shop.json'), 'utf-8'),
+      ) as { items: Record<string, unknown> };
+      expect(Object.keys(shop.items)).toHaveLength(count);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 });

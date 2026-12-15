@@ -294,6 +294,24 @@ describe('loadPickData', () => {
     expect(readNames).not.toContain('16.22/roles/SUPPORT/runes/412.json');
   });
 
+  it('skips the Game-screen draft model files, so an older shop file cannot break it (D-177)', async () => {
+    // A version-1 item-shop.json and malformed profiles/priors: the Game
+    // screen treats them as absent; the Pick screen never reads them.
+    seedCache({
+      patchFiles: {
+        'item-shop.json': { patch: '16.22', source: { url: 'u', license: 'l' }, items: {} },
+        'champion-profiles.json': { '412': { class: 'not-a-class' } },
+        'roles/SUPPORT/item-priors.json': { schemaVersion: 99 },
+      },
+    });
+    const pick = await loadPickData('SUPPORT');
+    expect(pick?.data.baselines).toHaveLength(1);
+    const readNames = mockRead.mock.calls.map(([name]) => name);
+    expect(readNames).not.toContain('16.22/item-shop.json');
+    expect(readNames).not.toContain('16.22/champion-profiles.json');
+    expect(readNames).not.toContain('16.22/roles/SUPPORT/item-priors.json');
+  });
+
   it('rejects a malformed pick-rate-samples.json (fail-closed)', async () => {
     seedCache({
       patchFiles: { 'pick-rate-samples.json': { SUPPORT: { '412': -1 } } },

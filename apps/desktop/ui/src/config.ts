@@ -24,3 +24,6 @@ export const PICKER_RESULT_LIMIT = 20;
 /** Public aggregates tarball (BL-004/D-111, SPECS §20): no token required. */
 export const PUBLIC_DATA_URL =
   'https://github.com/kiritoc/draftorb/releases/download/data-latest/aggregates.tar.gz';
+
+/** Reasons shown per draft-model option (D-177): read at the shop in a few seconds. */
+export const DRAFT_MAX_REASONS = 3;

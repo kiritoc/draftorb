@@ -11,7 +11,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 
-import type { Role } from '@draftorb/shared';
+import type { ChampionId, Role } from '@draftorb/shared';
 
 import { GameBoard, type GameAdviceState } from '../components/GameBoard';
 import { loadChampionIconVersion } from '../data/champion-icons';
@@ -19,6 +19,7 @@ import { loadChampionCatalog, type ChampionCatalog } from '../data/export-data';
 import { loadGameItemData } from '../data/game-items';
 import { buildItemIndex, loadItemCatalog, type ItemIconInfo } from '../data/items';
 import type { DraftHandoff } from '../draft-handoff';
+import { trackGame, type GameIdentity } from '../game/game-identity';
 import { describeGameStatus, isOutOfGame } from '../game/game-status';
 import { championLookup, localHint, type LocalChoiceOption } from '../game/game-teams';
 import { adviceRole, adviseItems, type GameItemData } from '../game/item-advice';
@@ -43,6 +44,7 @@ type ItemLoad =
   | { readonly kind: 'error'; readonly message: string };
 
 const NO_ITEMS: ReadonlyMap<number, ItemIconInfo> = new Map();
+const NO_FOCUS: ReadonlySet<ChampionId> = new Set();
 
 export function GameScreen({
   fallbackRole,
@@ -57,9 +59,14 @@ export function GameScreen({
   const [iconVersion, setIconVersion] = useState<string | null>(null);
   const [itemLoad, setItemLoad] = useState<{ key: string; load: ItemLoad } | null>(null);
 
+  // Champions highlighted by the player for the item model. Per game: reset
+  // when the poller shows another game (see `game/game-identity.ts`).
+  const [focus, setFocus] = useState<ReadonlySet<ChampionId>>(NO_FOCUS);
+
   const enabledRef = useRef(liveClientEnabled);
   const mapOptionsRef = useRef<LcdMapOptions>({});
   const pollerRef = useRef<LiveClientPoller | null>(null);
+  const gameRef = useRef<GameIdentity | null>(null);
 
   useEffect(() => {
     enabledRef.current = liveClientEnabled;
@@ -87,6 +94,9 @@ export function GameScreen({
       onState: (state) => {
         setPollState(state);
         if (isOutOfGame(state)) setChoice(null);
+        const tracked = trackGame(gameRef.current, state);
+        gameRef.current = tracked.identity;
+        if (tracked.newGame) setFocus(NO_FOCUS);
       },
     });
     pollerRef.current = poller;
@@ -141,16 +151,23 @@ export function GameScreen({
     };
   }, [role, meChampionId, dataReadyNonce]);
 
+  const toggleFocus = (championId: ChampionId): void => {
+    setFocus((previous) => {
+      const next = new Set(previous);
+      if (!next.delete(championId)) next.add(championId);
+      return next;
+    });
+  };
   const load = itemLoad !== null && itemLoad.key === itemKey ? itemLoad.load : null;
   const advice = useMemo((): GameAdviceState => {
     if (snapshot === null || snapshot.gameState === null) return { kind: 'waitingForYou' };
     if (load === null) return { kind: 'loading' };
     if (load.kind !== 'ready') return load;
-    const view = adviseItems(snapshot, role, load.data);
+    const view = adviseItems(snapshot, role, load.data, [...focus]);
     if (view === null) return { kind: 'waitingForYou' };
     const sell = adviseSells(snapshot, role, load.data);
     return { kind: 'ready', view, ...(sell === null ? {} : { sell }) };
-  }, [snapshot, role, load]);
+  }, [snapshot, role, load, focus]);
 
   return (
     <GameBoard
@@ -162,6 +179,8 @@ export function GameScreen({
       advice={advice}
       chosenIndex={choice?.index ?? null}
       onChoose={setChoice}
+      focus={focus}
+      onToggleFocus={toggleFocus}
     />
   );
 }

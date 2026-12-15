@@ -151,12 +151,15 @@ export function publishTempDir(
 /** Static catalogs written by `pnpm etl static` into the same patch directory. */
 export const STATIC_CATALOG_FILES = ['champions.json', 'items.json', 'runes.json'] as const;
 
+/** Item-model inputs (D-177): published when present, never required. */
+export const OPTIONAL_STATIC_FILES = ['item-shop.json', 'champion-profiles.json'] as const;
+
 /** Reads existing static catalogs from `patchDir` so they survive re-publish. */
 export function readStaticCatalogs(
   patchDir: string,
 ): Array<{ relativePath: string; content: string }> {
   const found: Array<{ relativePath: string; content: string }> = [];
-  for (const relativePath of STATIC_CATALOG_FILES) {
+  for (const relativePath of [...STATIC_CATALOG_FILES, ...OPTIONAL_STATIC_FILES]) {
     const fullPath = join(patchDir, relativePath);
     if (existsSync(fullPath)) {
       found.push({ relativePath, content: readFileSync(fullPath, 'utf8') });

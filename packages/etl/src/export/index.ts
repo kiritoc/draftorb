@@ -43,6 +43,7 @@ import { defaultManualDataDir, defaultPublicDataDir } from '../config/paths';
 import { loadItemClasses } from '../item-classes';
 import { buildManifest } from './manifest.js';
 import { buildRuneFiles } from './runes.js';
+import { buildItemPriorFiles } from './item-priors.js';
 import { buildBuildFiles } from './builds.js';
 import { buildSummonerFiles, type SummonerCtxRow as SummonerExportRow } from './summoners.js';
 import { buildStarterFiles, type StarterCtxRow as StarterExportRow } from './starters.js';
@@ -420,6 +421,18 @@ export function exportJson(db: Database.Database, options: ExportOptions = {}): 
     warnings.push('export: no item classes found; item-classes.json omitted');
   }
 
+  // Observed finished-item order per role (D-177), read from the timelines.
+  const priorResult = buildItemPriorFiles(db, {
+    patchDir: sourcePatchDir,
+    targetPatch,
+    roles: fullLayoutRoles,
+    classes: itemClasses,
+    championTags,
+    config,
+  });
+  filesToWrite.push(...priorResult.files);
+  warnings.push(...priorResult.warnings);
+
   const scaleRows = all<{
     patch: string;
     timeBucket: string;
@@ -462,7 +475,8 @@ export function exportJson(db: Database.Database, options: ExportOptions = {}): 
   // Carry over static catalogs from `pnpm etl static` so publishing does not
   // delete them, and list them in the manifest.
   const staticCatalogs = readStaticCatalogs(targetDir);
-  if (staticCatalogs.length < STATIC_CATALOG_FILES.length) {
+  const required = new Set<string>(STATIC_CATALOG_FILES);
+  if (staticCatalogs.filter((f) => required.has(f.relativePath)).length < required.size) {
     warnings.push(
       `export: missing static catalog(s) in ${targetDir}; run \`pnpm etl static ${targetPatch}\``,
     );

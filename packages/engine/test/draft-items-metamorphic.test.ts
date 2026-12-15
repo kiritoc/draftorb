@@ -758,8 +758,8 @@ describe('role', () => {
       expect(s).toBeLessThan(t);
     });
     // Only with priors (the shipped configuration): the value model alone
-    // weighs time less for supports (calibrated affordWeight SUPPORT 0.078
-    // against TOP 0.306), so cheapness as a support lives in the observed order.
+    // weighs time less for supports (calibrated affordWeight SUPPORT 0.019
+    // against TOP 0.154), so cheapness as a support lives in the observed order.
     (mode === 'priors' ? it : it.skip)(
       `as SUPPORT, cheap items (cost <= 2500) rank better than as TOP [${mode}]`,
       () => {

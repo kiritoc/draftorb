@@ -19,9 +19,9 @@ Committed inputs of the item model for engine tests. Tests must not read the git
 ## Regenerate
 
 ```
-pnpm etl static 16.24
+pnpm etl item-model-data 16.24 --wiki-module=data/raw/wiki/16.24/item-data.lua   # from the kept wiki module
 pnpm etl item-harness --patches=16.23,16.24   # needs the local database
 pnpm etl item-model-fixture --patch-dir=data/public/16.24 --out=packages/engine/test/fixtures/item-model --train=16.23
 ```
 
-`pnpm etl static` keeps the wiki module it parsed in `data/raw/wiki/16.24/item-data.lua`; `pnpm etl item-model-data 16.24 --wiki-module=data/raw/wiki/16.24/item-data.lua` rebuilds `item-shop.json` from that copy, so a parser change is compared on the same source (this fixture's `item-shop.json` was rebuilt so from the module fetched on 2026-12-14, D-177 phase 1). `pnpm etl static` rewrites `data/public/16.24` and deletes its `manifest.json` (restore or re-export it afterwards). Regenerate only when the item model inputs change on purpose, and review the diff: engine test expectations depend on these values.
+`item-shop.json` is built from the wiki module kept in `data/raw/wiki/16.24/item-data.lua` (fetched on 2026-12-14, SHA-256 `d7aa5012...b0dd5ee`), so a parser change is compared on the same source. It was last rebuilt on 2026-12-15 (D-177 phase 4: the champion's size classified as not a value); `pnpm etl item-model-fixture` then rewrote the directory byte for byte. Only a first run needs `pnpm etl static 16.24`: it fetches the wiki again, keeps the module, rewrites `data/public/16.24` and deletes its `manifest.json` (restore or re-export it afterwards). Regenerate only when the item model inputs change on purpose, and review the diff: engine test expectations depend on these values and on the shipped weights of `draft-config.ts` (run `calibration-phase4`).

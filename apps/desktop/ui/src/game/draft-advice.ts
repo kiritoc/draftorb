@@ -10,8 +10,9 @@
  * layer fell back to analytic rules.
  *
  * Honesty rules: each option shows the reasons that drove its rank, in the
- * engine's order; effects the model gave no value, or that are inactive with
- * this inventory, are named on the option so nobody reads them as valued.
+ * engine's order; effects the model gave no value, valued only in part, or
+ * that are inactive with this inventory, are named on the option so nobody
+ * reads them as fully valued.
  * Guardrails (D-140, D-143): several options with one highlighted, never a
  * lone highlighted option.
  */
@@ -36,7 +37,11 @@ export interface DraftOptionView extends ItemRefView {
   /** The one option featured among several (D-140); never set on a lone option. */
   readonly highlighted: boolean;
   readonly lines: readonly string[];
-  /** "Not valued: ..." / "Inactive now: ...": effects that earned no value. */
+  /**
+   * "Not valued: ..." / "Partly valued: ..." / "Inactive now: ...": effects
+   * that earned no value or only part of it, each named once; then the
+   * after-lane line.
+   */
   readonly caveats: readonly string[];
 }
 
@@ -121,11 +126,25 @@ export function draftPickLines(
   return lines;
 }
 
-/** Effects of the option that earned no value, named so they are never read as valued. */
+/**
+ * Effects of the option that earned no value or only part of it, named so
+ * they are never read as fully valued. Each effect is named once, in the
+ * list of its strongest caveat: inactive now, then not valued, then partly
+ * valued (the engine assigns them in that order; the screen enforces it).
+ * Shown in the order Not valued, Partly valued, Inactive now, then the
+ * after-lane line. `pick.unreadCounts` is not shown: a count the model did
+ * not read leaves the effect's amount valued (D-177).
+ */
 export function draftPickCaveats(pick: DraftPick): string[] {
+  const inactive = pick.inactive;
+  const unvalued = pick.unvalued.filter((name) => !inactive.includes(name));
+  const partly = pick.partlyValued.filter(
+    (name) => !inactive.includes(name) && !unvalued.includes(name),
+  );
   return [
-    ...(pick.unvalued.length > 0 ? [strings.draftNotValued(pick.unvalued.join(', '))] : []),
-    ...(pick.inactive.length > 0 ? [strings.draftInactive(pick.inactive.join(', '))] : []),
+    ...(unvalued.length > 0 ? [strings.draftNotValued(unvalued.join(', '))] : []),
+    ...(partly.length > 0 ? [strings.draftPartlyValued(partly.join(', '))] : []),
+    ...(inactive.length > 0 ? [strings.draftInactive(inactive.join(', '))] : []),
     ...(pick.afterLane ? [strings.draftAfterLane] : []),
   ];
 }

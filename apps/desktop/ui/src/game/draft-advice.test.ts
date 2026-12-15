@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type * as Engine from '@draftorb/engine';
 import {
+  modelValues,
+  notModelledParts,
   recommendDraftItems,
   type DraftItemResult,
   type DraftPick,
@@ -206,6 +208,42 @@ describe('draftPickCaveats', () => {
       draftPickCaveats(pick(6617, { unvalued: ['Starlit Grace'], inactive: ['A', 'B'] })),
     ).toEqual(['Not valued: Starlit Grace', 'Inactive now: A, B']);
   });
+
+  it('shows each caveat alone', () => {
+    expect(draftPickCaveats(pick(1, { unvalued: ['A'] }))).toEqual(['Not valued: A']);
+    expect(draftPickCaveats(pick(1, { partlyValued: ['B', 'C'] }))).toEqual([
+      'Partly valued: B, C',
+    ]);
+    expect(draftPickCaveats(pick(1, { inactive: ['D'] }))).toEqual(['Inactive now: D']);
+    expect(draftPickCaveats(pick(1, { afterLane: true }))).toEqual([strings.draftAfterLane]);
+  });
+
+  it('orders them: Not valued, Partly valued, Inactive now, then the after-lane line', () => {
+    expect(
+      draftPickCaveats(
+        pick(1, { unvalued: ['A'], partlyValued: ['B'], inactive: ['C'], afterLane: true }),
+      ),
+    ).toEqual(['Not valued: A', 'Partly valued: B', 'Inactive now: C', strings.draftAfterLane]);
+  });
+
+  it('never shows effects with only unread counts', () => {
+    expect(draftPickCaveats(pick(1, { unreadCounts: ['Carve'] }))).toEqual([]);
+  });
+
+  // Precedence, as the engine assigns the lists: an effect inactive now earns
+  // nothing, so it is named under "Inactive now" only; an effect not valued is
+  // never also partly valued. Each effect is named once per option.
+  it('names an effect once: inactive before not valued before partly valued', () => {
+    expect(
+      draftPickCaveats(pick(1, { partlyValued: ['Lifeline', 'Rapids'], inactive: ['Lifeline'] })),
+    ).toEqual(['Partly valued: Rapids', 'Inactive now: Lifeline']);
+    expect(draftPickCaveats(pick(1, { unvalued: ['Fray'], partlyValued: ['Fray'] }))).toEqual([
+      'Not valued: Fray',
+    ]);
+    expect(draftPickCaveats(pick(1, { unvalued: ['Fray'], inactive: ['Fray'] }))).toEqual([
+      'Inactive now: Fray',
+    ]);
+  });
 });
 
 describe('adviseItems with the draft item model (D-177)', () => {
@@ -287,6 +325,37 @@ describe('adviseItems with the draft item model (D-177)', () => {
       'If you are ahead:',
       'If you are behind:',
     ]);
+  });
+
+  it('names a partly valued effect of the real engine result, and never a fully valued one', () => {
+    const draft = draftView();
+    const effectsOf = (id: number) => SHOP.items[String(id)]?.effects ?? [];
+    // Selected by parsed property: the model reads a magnitude and leaves an
+    // amount unread or a part not modelled (the ally share of a buff).
+    const partly = (id: number) =>
+      effectsOf(id)
+        .filter(
+          (e) =>
+            modelValues(e.magnitudes) &&
+            (e.unread.some((u) => u.kind === 'amount') ||
+              notModelledParts(e.magnitudes).length > 0),
+        )
+        .map((e) => e.name ?? e.slot);
+    const full = (id: number) =>
+      effectsOf(id)
+        .filter((e) => modelValues(e.magnitudes) && !partly(id).includes(e.name ?? e.slot))
+        .map((e) => e.name ?? e.slot);
+    const shown = draft.calculated;
+    const withPartly = shown.filter((o) => partly(o.itemId).length > 0);
+    expect(withPartly.length).toBeGreaterThan(0);
+    for (const option of withPartly) {
+      expect(option.caveats).toContain(`Partly valued: ${partly(option.itemId).join(', ')}`);
+    }
+    const fullNames = shown.flatMap((o) => full(o.itemId).map((n) => [o, n] as const));
+    expect(fullNames.length).toBeGreaterThan(0);
+    for (const [option, name] of fullNames) {
+      expect(option.caveats.join(' | ')).not.toContain(name);
+    }
   });
 
   it("passes the priors, and keeps the previous advice without the role's priors (D-177)", () => {

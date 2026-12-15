@@ -45,6 +45,8 @@ Needed: yes. D-177 stays PROPOSED; accepting it is the owner's decision. Owner q
 
 ## What is left
 
+- D-178 (PROPOSED): the stand-out pick is measured, not shown; its threshold and three more questions are open (`d177-standout-pick.md`).
+
 - The owner questions above, and accepting or amending D-177.
 - B-189 (`lane_snapshots.gold` mixes two meanings in 16.23) and B-190 (ids used twice) stay OPEN.
 - MID and ADC keep uncalibrated priors (D-097); starting items have no prior (the draft view shows only the observed column at slot 0).
@@ -79,6 +81,8 @@ Needed: yes. D-177 stays PROPOSED; accepting it is the owner's decision. Owner q
 | `822cbe2` | Phase 4 documents: D-177 amendment, calibration report, metrics, scratch scripts                                                                                                       |
 | `afece35` | This pull request description                                                                                                                                                          |
 | `7cd31c3` | Phase 4 follow-ups: anti-shield guard narrowed, caveat test over the full real ranking, probe with priors, value model alone re-run at phase 0, lift grid to x128, JUNGLE slot 5 cause |
+| `cb6fc8b` | The pull request description lists the follow-up commit                                                                                                                                |
+| (next)    | Owner decisions (context weights as fitted, lift grid bounded at x32); D-178 stand-out pick, measurement only (engine function and tests, report)                                      |
 
 ## How to reproduce every number
 

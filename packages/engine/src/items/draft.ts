@@ -55,7 +55,7 @@ import {
   type PriorLevel,
   type PriorShare,
 } from './draft-prior.js';
-import { battlefield, termVector, valuer, type Terms } from './draft-value.js';
+import { battlefield, termVector, valuer, type Battlefield, type Terms } from './draft-value.js';
 
 export type { Lead } from './draft-context.js';
 
@@ -318,9 +318,23 @@ export interface DraftPreparation {
   readonly owned: readonly ItemId[];
   readonly hasBoots: boolean;
   readonly plan: (kind: Kind) => Planned[];
+  /** The real enemy field the candidates were valued on. */
+  readonly field: Battlefield;
 }
 
-export function prepareDraft(input: DraftItemInput): DraftPreparation {
+export interface PrepareOptions {
+  /**
+   * Measurement only (D-177 stand-out pick): replaces the real field the
+   * candidates are valued on (e.g. the neutral field). The ranking never
+   * passes it.
+   */
+  readonly field?: (built: Battlefield) => Battlefield;
+}
+
+export function prepareDraft(
+  input: DraftItemInput,
+  options: PrepareOptions = {},
+): DraftPreparation {
   const config = input.config ?? DEFAULT_DRAFT_ITEM_CONFIG;
   const { state, shop } = input;
   const ctx = buildContext(input, config);
@@ -346,7 +360,8 @@ export function prepareDraft(input: DraftItemInput): DraftPreparation {
   };
   const hasBoots = ownedEntries.some((e) => e.kind === 'boots' && e.cost > 300);
   // The enemy field is built once per decision; the neutral one starts from it.
-  const field = battlefield(ctx, shop);
+  const built = battlefield(ctx, shop);
+  const field = options.field === undefined ? built : options.field(built);
   const value = valuer(ctx, shop, owned, config, false, undefined, field);
   const neutral = valuer(ctx, shop, owned, config, true, undefined, field);
   const base = baseWeights(ctx, config);
@@ -392,7 +407,7 @@ export function prepareDraft(input: DraftItemInput): DraftPreparation {
           firstStep: purchase.steps.length > 1 ? (purchase.steps[0] ?? null) : null,
         };
       });
-  return { ctx, config, base, value, owned, hasBoots, plan };
+  return { ctx, config, base, value, owned, hasBoots, plan, field };
 }
 
 export function recommendDraftItems(input: DraftItemInput): DraftItemResult {

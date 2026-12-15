@@ -1,12 +1,12 @@
 # Pull request: D-177 draft item model over the full ranked shop
 
-Suggested title: `D-177: draft item model over the full ranked shop` (branch `feat/draft-item-model`, base `main`). Not pushed, not opened.
+Suggested title: `feat(engine): draft item model over the full ranked shop (BL-079)` (branch `feat/bl-079-draft-item-model`, base `main`). The branch `feat/draft-item-model` was split for review: this pull request carries every commit up to `3945621`; the D-178 stand-out pick commits (`64aa501`, `f025faa`) ship in the stacked BL-080 pull request.
 
 ## Summary
 
 The Game screen gets a draft item model: every ranked-shop item is a candidate for the next finished item, scored by the observed purchase order of players (champion, class, role), observed context lifts, the item's value in this exact game (six terms, effects valued from the wiki item data, conditions checked) and its timing. It is shown beside the like-for-like observed picks and only with the role's priors; the value model is never shown alone. Each option names the effects that earned no value, only part of it, or are inactive now. Decision D-177 (amendment, PROPOSED): the decision, its measured results and the owner questions.
 
-Closes #\_\_\_ (the issue number was not checked: no `gh` access in these sessions). Also fixes B-191, B-192, B-193, B-194, B-195, B-196 (`docs/BUGS.md`).
+Closes #275. Also fixes B-191, B-192, B-193, B-194, B-195, B-196 (`docs/BUGS.md`).
 
 ## Acceptance criteria
 

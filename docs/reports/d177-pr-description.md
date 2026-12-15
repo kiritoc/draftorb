@@ -82,7 +82,8 @@ Needed: yes. D-177 stays PROPOSED; accepting it is the owner's decision. Owner q
 | `afece35` | This pull request description                                                                                                                                                          |
 | `7cd31c3` | Phase 4 follow-ups: anti-shield guard narrowed, caveat test over the full real ranking, probe with priors, value model alone re-run at phase 0, lift grid to x128, JUNGLE slot 5 cause |
 | `cb6fc8b` | The pull request description lists the follow-up commit                                                                                                                                |
-| (next)    | Owner decisions (context weights as fitted, lift grid bounded at x32); D-178 stand-out pick, measurement only (engine function and tests, report)                                      |
+| `3945621` | Owner decision: the lift grid of the context-weight rule ends at x32, a stated limit                                                                                                   |
+| `64aa501` | D-178 stand-out pick, measurement only (engine function and tests, report); D-177 owner answers recorded                                                                               |
 
 ## How to reproduce every number
 

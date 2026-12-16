@@ -1178,3 +1178,984 @@ for (const role of FIXTURE_ROLES) {
 console.log(rows.join('\n'));
 console.log(`range of medians: ${Math.min(...all).toFixed(1)}-${Math.max(...all).toFixed(1)} ms`);
 ```
+
+## Stand-out pick, second round (D-178, BL-082)
+
+Run from the repository root with `npx tsx`. `reference-field.ts` writes `data/raw/scratch/reference-field.json`; `standout2-measure.ts` writes `data/raw/scratch/standout2-decisions.jsonl` (one line per recorded decision, about 40 minutes) and prints the per-call cost; `standout2-tables.ts` aggregates it; `standout2-owner.ts` prints the owner sample. Outputs kept for the report: `standout2-probe.out.txt`, `standout2-scenarios.out.txt`, `standout2-bench.out.txt`, `standout2-tables.out.txt`, `standout2-owner.out.txt`.
+
+### `bench-field.ts`
+
+Cost check before the reference-field measurement: buildContext + battlefield per recorded 16.23 decision.
+
+```ts
+import { performance } from 'node:perf_hooks';
+import {
+  buildContext,
+  battlefield,
+  DEFAULT_DRAFT_ITEM_CONFIG,
+} from '../../../packages/engine/src/index';
+import { loadModelData } from '../../../packages/etl/src/item-model-report';
+import { readDecisions } from '../../../packages/etl/src/item-harness/report';
+import type { DraftItemInput } from '../../../packages/engine/src/index';
+
+const data = loadModelData('data/public/16.24', 'data/manual/champion-tags.json');
+let n = 0,
+  ms = 0;
+for await (const r of readDecisions('data/raw/item-harness', ['16.23'])) {
+  if (n >= 300) break;
+  if (!['SUPPORT', 'TOP', 'JUNGLE'].includes(r.role)) continue;
+  const { goldDiff: _h, ...live } = r.state;
+  const input = {
+    state: live,
+    shop: data.shop,
+    profiles: data.profiles,
+    items: data.items,
+    role: r.role,
+    lane: r.lane,
+    stage: 'finished' as const,
+  } as DraftItemInput;
+  const t = performance.now();
+  const ctx = buildContext(input, DEFAULT_DRAFT_ITEM_CONFIG);
+  battlefield(ctx, data.shop);
+  ms += performance.now() - t;
+  n += 1;
+}
+console.log(`${n} records, ${(ms / n).toFixed(3)} ms each`);
+```
+
+### `reference-field.ts`
+
+The measured average enemy field per role on the 16.23 decisions (mean and spread of every signal neutralField replaces), printed beside the neutral values and written to reference-field.json.
+
+```ts
+// Scratch (D-178 round 2, BL-082): the measured average enemy field per role
+// on the recorded 16.23 decisions — every signal `neutralField` replaces,
+// mean and spread — printed beside the neutral values, and written to
+// data/raw/scratch/reference-field.json for the other stand-out scripts.
+import { writeFileSync } from 'node:fs';
+import {
+  buildContext,
+  battlefield,
+  DEFAULT_DRAFT_ITEM_CONFIG,
+  neutralField,
+  type Battlefield,
+  type DraftItemInput,
+} from '../../../packages/engine/src/index';
+import type { Role } from '../../../packages/shared/src/index';
+import { loadModelData } from '../../../packages/etl/src/item-model-report';
+import { readDecisions } from '../../../packages/etl/src/item-harness/report';
+
+const data = loadModelData('data/public/16.24', 'data/manual/champion-tags.json');
+const SIGNALS = [
+  'physicalShare',
+  'healing',
+  'shields',
+  'burst',
+  'crowdControl',
+  'autoReliance',
+  'critShare',
+  'allyHealing',
+  'allyShielding',
+  'alliesPhysical',
+] as const;
+
+interface Acc {
+  n: number;
+  sum: Record<string, number>;
+  sq: Record<string, number>;
+  bring: Map<string, number>;
+}
+const byRole = new Map<Role, Acc>();
+for await (const r of readDecisions('data/raw/item-harness', ['16.23'])) {
+  const { goldDiff: _h, ...live } = r.state;
+  const input = {
+    state: live,
+    shop: data.shop,
+    profiles: data.profiles,
+    items: data.items,
+    role: r.role,
+    lane: r.lane,
+    stage: 'finished' as const,
+  } as DraftItemInput;
+  const ctx = buildContext(input, DEFAULT_DRAFT_ITEM_CONFIG);
+  const f = battlefield(ctx, data.shop);
+  const acc = byRole.get(r.role) ?? { n: 0, sum: {}, sq: {}, bring: new Map() };
+  acc.n += 1;
+  for (const s of SIGNALS) {
+    const v = f[s];
+    acc.sum[s] = (acc.sum[s] ?? 0) + v;
+    acc.sq[s] = (acc.sq[s] ?? 0) + v * v;
+  }
+  for (const family of f.alliesBring) acc.bring.set(family, (acc.bring.get(family) ?? 0) + 1);
+  byRole.set(r.role, acc);
+}
+
+const neutral = neutralField({} as Battlefield, DEFAULT_DRAFT_ITEM_CONFIG);
+const out: Record<string, unknown> = {};
+const lines: string[] = [
+  '| Role | n | Signal | Reference mean | Spread (sd) | Neutral value |',
+  '| --- | ---: | --- | ---: | ---: | ---: |',
+];
+for (const [role, acc] of [...byRole.entries()].sort()) {
+  const entry: Record<string, unknown> = { n: acc.n, signals: {}, alliesBring: {} };
+  for (const s of SIGNALS) {
+    const mean = (acc.sum[s] ?? 0) / acc.n;
+    const variance = Math.max(0, (acc.sq[s] ?? 0) / acc.n - mean * mean);
+    const neutralValue = neutral[s];
+    entry.signals[s] = { mean, sd: Math.sqrt(variance) };
+    lines.push(
+      `| ${role} | ${acc.n} | ${s} | ${mean.toFixed(3)} | ${Math.sqrt(variance).toFixed(3)} | ${neutralValue.toFixed(3)} |`,
+    );
+  }
+  const bring: Record<string, number> = {};
+  for (const [family, count] of [...acc.bring.entries()].sort((a, b) => b[1] - a[1])) {
+    const share = count / acc.n;
+    bring[family] = share;
+    lines.push(
+      `| ${role} | ${acc.n} | alliesBring:${family} | ${share >= 0.5 ? 'yes' : 'no'} (${share.toFixed(3)}) | - | no |`,
+    );
+  }
+  entry.alliesBring = bring;
+  out[role] = entry;
+}
+console.log(lines.join('\n'));
+writeFileSync('data/raw/scratch/reference-field.json', JSON.stringify(out, null, 2) + '\n');
+console.log('wrote data/raw/scratch/reference-field.json');
+```
+
+### `standout2-probe.ts`
+
+The probe games (slot 2, the role's priors): the stand-out candidate in each context, its context part and reason signal, whether it is one of the property-selected probe items, and the rank by context part of the case's best item. Writes the stop-rule counts.
+
+```ts
+// Scratch (D-178 round 2, BL-082): the probe games (slot 2, the role's
+// priors), the stand-out candidate in each context, its context part and
+// reason signal, whether it is one of the property-selected probe items,
+// and the rank by context part of the case's best item. Games and property
+// selections as in situational-probe.ts / d177 standout-probe.ts.
+import { readFileSync } from 'node:fs';
+import type {
+  ChampionId,
+  ChampionProfile,
+  ItemEffect,
+  ItemId,
+} from '../../../packages/shared/src/index';
+import {
+  FIXTURE_ROLES,
+  MIXED_DAMAGE,
+  PRIORS,
+  SHOP,
+  allyTeam,
+  baseLineup,
+  enemyTeam,
+  entryOf,
+  followedItems,
+  gameAt,
+  inputOf,
+  profile,
+  type FixtureRole,
+  type Lineup,
+} from '../../../packages/engine/test/item-model-fixture';
+import {
+  DEFAULT_DRAFT_ITEM_CONFIG,
+  recommendDraftItems,
+  standoutPick,
+  type DraftItemInput,
+  type StandoutReference,
+} from '../../../packages/engine/src/index';
+
+// The role's measured average field (16.23 decisions, reference-field.ts).
+const measured = JSON.parse(
+  readFileSync('data/raw/scratch/reference-field.json', 'utf8'),
+) as Record<
+  string,
+  { signals: Record<string, { mean: number }>; alliesBring: Record<string, number> }
+>;
+const referenceOf = (role: string): StandoutReference => {
+  const m = measured[role];
+  if (m === undefined) throw new Error(`no reference for ${role}`);
+  const s = m.signals;
+  return {
+    physicalShare: s.physicalShare?.mean ?? 0.55,
+    healing: s.healing?.mean ?? 0.3,
+    shields: s.shields?.mean ?? 0.2,
+    burst: s.burst?.mean ?? 0.35,
+    crowdControl: s.crowdControl?.mean ?? 0.55,
+    autoReliance: s.autoReliance?.mean ?? 0.4,
+    critShare: s.critShare?.mean ?? 0.05,
+    allyHealing: s.allyHealing?.mean ?? 0.3,
+    allyShielding: s.allyShielding?.mean ?? 0.2,
+    alliesPhysical: s.alliesPhysical?.mean ?? 0.55,
+    alliesBring: Object.entries(m.alliesBring)
+      .filter(([, share]) => share >= 0.5)
+      .map(([family]) => family),
+  };
+};
+
+const LOW_HEALTH: ItemId[] = Object.entries(SHOP.items)
+  .filter(
+    ([, e]) =>
+      (e.kind === 'legendary' || e.kind === 'boots') &&
+      e.effects.some(
+        (f) =>
+          f.conditions.healthBelow !== undefined &&
+          (f.kinds.includes('selfHeal') || f.kinds.includes('selfShield')),
+      ),
+  )
+  .map(([id]) => Number(id));
+const withMagnitude = (test: (m: ItemEffect['magnitudes']) => boolean): ItemId[] =>
+  Object.entries(SHOP.items)
+    .filter(
+      ([, e]) =>
+        (e.kind === 'legendary' || e.kind === 'boots') && e.effects.some((f) => test(f.magnitudes)),
+    )
+    .map(([id]) => Number(id));
+const ATTACK_SPEED_REDUCTION = withMagnitude((m) => m.attackSpeedSlow !== undefined);
+const HEALING_RECEIVED = withMagnitude((m) => m.received !== undefined);
+type Classes = readonly ChampionProfile['class'][];
+const ofClass = (c: Classes) => (id: ChampionId) => c.includes(profile(id).class);
+const notOfClass = (c: Classes) => (id: ChampionId) => !c.includes(profile(id).class);
+function enemiesWhere(role: FixtureRole, test: (id: ChampionId) => boolean): Lineup {
+  const base = baseLineup(role);
+  const used = new Set<ChampionId>([base.me, ...base.allies.map((a) => a.championId)]);
+  return {
+    ...base,
+    enemies: enemyTeam(
+      (r) => MIXED_DAMAGE[r],
+      used,
+      (id) => test(id),
+    ),
+  };
+}
+function alliesWhere(role: FixtureRole, test: (id: ChampionId) => boolean): Lineup {
+  const base = baseLineup(role);
+  const used = new Set<ChampionId>([base.me, ...base.enemies.map((e) => e.championId)]);
+  return { ...base, allies: allyTeam(role, used, (id) => test(id)) };
+}
+const CASES = [
+  {
+    name: 'Low-health heal or shield',
+    items: LOW_HEALTH,
+    games: [
+      {
+        label: 'burst enemies',
+        lineup: (r: FixtureRole) => enemiesWhere(r, ofClass(['assassin', 'mage'])),
+      },
+      {
+        label: 'no burst enemy',
+        lineup: (r: FixtureRole) => enemiesWhere(r, notOfClass(['assassin', 'mage'])),
+      },
+    ],
+  },
+  {
+    name: 'Attack-speed reduction',
+    items: ATTACK_SPEED_REDUCTION,
+    games: [
+      {
+        label: 'basic-attack enemies',
+        lineup: (r: FixtureRole) => enemiesWhere(r, ofClass(['marksman', 'fighter'])),
+      },
+      {
+        label: 'caster enemies',
+        lineup: (r: FixtureRole) => enemiesWhere(r, ofClass(['mage', 'enchanter'])),
+      },
+    ],
+  },
+  {
+    name: 'Healing and shielding received',
+    items: HEALING_RECEIVED,
+    games: [
+      {
+        label: 'enchanter allies',
+        lineup: (r: FixtureRole) => alliesWhere(r, ofClass(['enchanter'])),
+      },
+      {
+        label: 'no enchanter ally',
+        lineup: (r: FixtureRole) => alliesWhere(r, notOfClass(['enchanter'])),
+      },
+    ],
+  },
+];
+const ALL = new Set([...LOW_HEALTH, ...ATTACK_SPEED_REDUCTION, ...HEALING_RECEIVED]);
+const name = (id: ItemId) => entryOf(id)?.name ?? String(id);
+console.log(
+  `Property-selected items: low-health ${LOW_HEALTH.map(name).join(', ')}; attack-speed reduction ${ATTACK_SPEED_REDUCTION.map(name).join(', ')}; healing received ${HEALING_RECEIVED.map(name).join(', ')}.`,
+);
+const THRESHOLDS = [0.5, 1.0, 1.5, 2.0];
+const rows: string[] = [];
+// Stop-rule counts: [threshold][for|contrast] -> picks that are property-selected of that case.
+const counts: Record<number, { for: number; contrast: number; forN: number; contrastN: number }> =
+  Object.fromEntries(THRESHOLDS.map((t) => [t, { for: 0, contrast: 0, forN: 0, contrastN: 0 }]));
+for (const c of CASES) {
+  for (const role of FIXTURE_ROLES) {
+    for (const [gi, g] of c.games.entries()) {
+      const forGame = gi === 0;
+      const game = gameAt(role, g.lineup(role), 2, followedItems(role, baseLineup(role), 1));
+      const input: DraftItemInput = {
+        ...inputOf(game, { priors: PRIORS[role] }),
+        config: DEFAULT_DRAFT_ITEM_CONFIG,
+      };
+      const res = recommendDraftItems(input);
+      const shown = [...res.picks.map((p) => p.itemId), ...(res.boots ? [res.boots.itemId] : [])];
+      const reference = referenceOf(role);
+      const pick = standoutPick(input, { shown, threshold: -Infinity, reference });
+      // Where the case's own items stand among the not-shown candidates, by context part.
+      let bestOwn: { id: ItemId; c: number; rank: number } | null = null;
+      const seen = [...shown];
+      for (let k = 1; k <= 120 && bestOwn === null; k += 1) {
+        const next = standoutPick(input, { shown: seen, threshold: -Infinity, reference });
+        if (next === null) break;
+        if (c.items.includes(next.itemId)) bestOwn = { id: next.itemId, c: next.context, rank: k };
+        seen.push(next.itemId);
+      }
+      const own = pick !== null && c.items.includes(pick.itemId);
+      const other = pick !== null && !own && ALL.has(pick.itemId);
+      for (const t of THRESHOLDS) {
+        if (pick !== null && pick.context >= t) {
+          if (forGame) counts[t].forN += 1;
+          else counts[t].contrastN += 1;
+          if (own) {
+            if (forGame) counts[t].for += 1;
+            else counts[t].contrast += 1;
+          }
+        }
+      }
+      rows.push(
+        `| ${c.name} | ${role} | ${g.label} | ${res.picks.map((p) => name(p.itemId)).join(', ')} | ${pick ? `${name(pick.itemId)} | ${pick.context.toFixed(2)} | ${pick.signal} (${pick.signalPart.toFixed(2)})` : '- | - | - | -'} | ${own ? 'yes, this case' : other ? 'yes, another case' : 'no'} | ${bestOwn ? `${name(bestOwn.id)}: ${bestOwn.c.toFixed(2)}, ${bestOwn.rank}` : '-'} |`,
+      );
+    }
+  }
+}
+console.log(
+  '| Case | Role | Game | Shown (top 3) | Stand-out candidate | Context (sd) | Signal (part, sd) | Property-selected | Best item of the case: context (sd), rank by context |',
+);
+console.log('| --- | --- | --- | --- | --- | ---: | --- | --- | --- |');
+console.log(rows.join('\n'));
+console.log('\nStop-rule counts (property-selected of the case, pick exists at threshold):');
+for (const t of THRESHOLDS) {
+  const c = counts[t];
+  console.log(
+    `- ${t} sd: for games ${c.for}/9 (picks in ${c.forN}/9), contrasting ${c.contrast}/9 (picks in ${c.contrastN}/9)`,
+  );
+}
+```
+
+### `standout2-scenarios.ts`
+
+The 12 named scenarios: shown options, stand-out candidate, context part, reason signal and the item bought.
+
+```ts
+// Scratch (D-178 round 2, BL-082): the 12 named scenarios, the shown options
+// and the stand-out candidate with its reason.
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import {
+  DEFAULT_DRAFT_ITEM_CONFIG,
+  recommendDraftItems,
+  standoutPick,
+  type StandoutReference,
+} from '../../../packages/engine/src/index';
+import type { Role } from '../../../packages/shared/src/index';
+import {
+  isLegendaryDecision,
+  legendarySlot,
+  readDecisions,
+} from '../../../packages/etl/src/item-harness/report';
+import { loadModelData, trainingPriors } from '../../../packages/etl/src/item-model-report';
+import type { DecisionRecord } from '../../../packages/etl/src/item-harness/types';
+import { SCENARIOS } from '../../../packages/etl/src/commands/item-model-scenarios';
+
+const measured = JSON.parse(
+  readFileSync('data/raw/scratch/reference-field.json', 'utf8'),
+) as Record<
+  string,
+  { signals: Record<string, { mean: number }>; alliesBring: Record<string, number> }
+>;
+const referenceOf = (role: string): StandoutReference => {
+  const m = measured[role];
+  if (m === undefined) throw new Error(`no reference for ${role}`);
+  const s = m.signals;
+  return {
+    physicalShare: s.physicalShare?.mean ?? 0.55,
+    healing: s.healing?.mean ?? 0.3,
+    shields: s.shields?.mean ?? 0.2,
+    burst: s.burst?.mean ?? 0.35,
+    crowdControl: s.crowdControl?.mean ?? 0.55,
+    autoReliance: s.autoReliance?.mean ?? 0.4,
+    critShare: s.critShare?.mean ?? 0.05,
+    allyHealing: s.allyHealing?.mean ?? 0.3,
+    allyShielding: s.allyShielding?.mean ?? 0.2,
+    alliesPhysical: s.alliesPhysical?.mean ?? 0.55,
+    alliesBring: Object.entries(m.alliesBring)
+      .filter(([, share]) => share >= 0.5)
+      .map(([family]) => family),
+  };
+};
+
+const data = loadModelData('data/public/16.24', 'data/manual/champion-tags.json');
+const roles: Role[] = ['SUPPORT', 'TOP', 'JUNGLE'];
+const dir = join('data', 'raw', 'item-harness');
+const train: DecisionRecord[] = [];
+for await (const r of readDecisions(dir, ['16.23'])) if (roles.includes(r.role)) train.push(r);
+const test: DecisionRecord[] = [];
+for await (const r of readDecisions(dir, ['16.24'])) if (roles.includes(r.role)) test.push(r);
+const exclude = Object.entries(data.itemClasses.items)
+  .filter(([, c]) => c.cls === 'quest_line')
+  .map(([id]) => Number(id));
+const priors = trainingPriors(data, train, roles, ['16.23']);
+const name = (id: number): string => data.items[String(id)]?.name ?? String(id);
+const out: string[] = [
+  '| Scenario | Shown (top 3) | Stand-out candidate | Context (sd) | Signal (part, sd) | Bought |',
+  '| --- | --- | --- | ---: | --- | --- |',
+];
+for (const spec of SCENARIOS) {
+  const record = test
+    .filter(
+      (r) =>
+        r.role === spec.role &&
+        r.champ === spec.champion &&
+        isLegendaryDecision(r, data.shop) &&
+        Math.min(5, legendarySlot(r, data.shop)) === spec.slot &&
+        (spec.enemies === undefined || spec.enemies(r, data)),
+    )
+    .sort((a, b) => a.m - b.m || a.decisionAt - b.decisionAt)[0];
+  if (record === undefined) {
+    out.push(`| ${spec.name} | (no recorded decision) | | | | |`);
+    continue;
+  }
+  const { goldDiff: _hidden, ...state } = record.state;
+  const prior = priors.get(spec.role);
+  const input = {
+    state,
+    shop: data.shop,
+    profiles: data.profiles,
+    items: data.items,
+    role: spec.role,
+    lane: record.lane,
+    exclude,
+    config: DEFAULT_DRAFT_ITEM_CONFIG,
+    stage: 'finished' as const,
+    ...(prior !== undefined ? { priors: prior } : {}),
+    ...(data.championTags !== undefined ? { championTags: data.championTags } : {}),
+  };
+  const res = recommendDraftItems(input);
+  const shown = [...res.picks.map((p) => p.itemId), ...(res.boots ? [res.boots.itemId] : [])];
+  const p = standoutPick(input, {
+    shown,
+    threshold: -Infinity,
+    reference: referenceOf(spec.role),
+  });
+  out.push(
+    `| ${spec.name} | ${res.picks.map((x) => name(x.itemId)).join(', ')} | ${p ? `${name(p.itemId)} | ${p.context.toFixed(2)} | ${p.signal} (${p.signalPart.toFixed(2)})` : '- | - | -'} | ${name(record.bought)} |`,
+  );
+}
+console.log(out.join('\n'));
+```
+
+### `bench2.ts`
+
+Quick cost check of the round-2 standoutPick on fixture inputs before the recorded-decisions run.
+
+```ts
+import { performance } from 'node:perf_hooks';
+import { readFileSync } from 'node:fs';
+import {
+  DEFAULT_DRAFT_ITEM_CONFIG,
+  recommendDraftItems,
+  standoutPick,
+  type StandoutReference,
+} from '../../../packages/engine/src/index';
+import {
+  FIXTURE_ROLES,
+  PRIORS,
+  baseLineup,
+  followedItems,
+  gameAt,
+  inputOf,
+} from '../../../packages/engine/test/item-model-fixture';
+
+const measured = JSON.parse(readFileSync('data/raw/scratch/reference-field.json', 'utf8'));
+const referenceOf = (role: string): StandoutReference => {
+  const s = measured[role].signals;
+  return {
+    physicalShare: s.physicalShare.mean,
+    healing: s.healing.mean,
+    shields: s.shields.mean,
+    burst: s.burst.mean,
+    crowdControl: s.crowdControl.mean,
+    autoReliance: s.autoReliance.mean,
+    critShare: s.critShare.mean,
+    allyHealing: s.allyHealing.mean,
+    allyShielding: s.allyShielding.mean,
+    alliesPhysical: s.alliesPhysical.mean,
+    alliesBring: [],
+  };
+};
+for (const role of FIXTURE_ROLES) {
+  const lineup = baseLineup(role);
+  for (const slot of [1, 3, 5]) {
+    const game = gameAt(role, lineup, slot, followedItems(role, lineup, slot - 1));
+    const input = { ...inputOf(game, { priors: PRIORS[role] }), config: DEFAULT_DRAFT_ITEM_CONFIG };
+    const times: number[] = [];
+    for (let i = 0; i < 10; i += 1) {
+      const t = performance.now();
+      const r = recommendDraftItems(input);
+      const shown = [...r.picks.map((p) => p.itemId), ...(r.boots ? [r.boots.itemId] : [])];
+      standoutPick(input, { shown, threshold: 0.5, reference: referenceOf(role) });
+      times.push(performance.now() - t);
+    }
+    times.sort((a, b) => a - b);
+    console.log(
+      `${role} slot ${slot}: median ${(times[5] ?? 0).toFixed(1)} ms, max ${(times[9] ?? 0).toFixed(1)} ms`,
+    );
+  }
+}
+```
+
+### `standout2-measure.ts`
+
+Recorded 16.24 decisions (up to 400 per cell, the report's sample): shown options, the stand-out candidate (no threshold), the same after a poll 5 s later and after two more minions, and every 50th decision the same game at the reference team. JSON lines to standout2-decisions.jsonl (about 40 minutes).
+
+```ts
+// Scratch (D-178 round 2, BL-082): per recorded 16.24 decision (up to 400
+// per cell, the report's sample), the screen's options, the stand-out
+// candidate (no threshold), the item ranked fourth is not needed this
+// round; the candidate after a poll 5 s later and after two more minions;
+// and, on a subset, the same game at the reference team. JSON lines to
+// data/raw/scratch/standout2-decisions.jsonl.
+import { readFileSync, writeFileSync } from 'node:fs';
+import { performance } from 'node:perf_hooks';
+import {
+  DEFAULT_DRAFT_ITEM_CONFIG,
+  recommendDraftItems,
+  standoutPick,
+  type DraftItemInput,
+  type StandoutReference,
+} from '../../../packages/engine/src/index';
+import type { Role } from '../../../packages/shared/src/index';
+import { loadDecisions, sample } from '../../../packages/etl/src/item-harness/report';
+import { loadModelData, trainingPriors } from '../../../packages/etl/src/item-model-report';
+import type { DecisionRecord } from '../../../packages/etl/src/item-harness/types';
+
+const measured = JSON.parse(
+  readFileSync('data/raw/scratch/reference-field.json', 'utf8'),
+) as Record<
+  string,
+  { signals: Record<string, { mean: number }>; alliesBring: Record<string, number> }
+>;
+const referenceOf = (role: string): StandoutReference => {
+  const m = measured[role];
+  if (m === undefined) throw new Error(`no reference for ${role}`);
+  const s = m.signals;
+  return {
+    physicalShare: s.physicalShare?.mean ?? 0.55,
+    healing: s.healing?.mean ?? 0.3,
+    shields: s.shields?.mean ?? 0.2,
+    burst: s.burst?.mean ?? 0.35,
+    crowdControl: s.crowdControl?.mean ?? 0.55,
+    autoReliance: s.autoReliance?.mean ?? 0.4,
+    critShare: s.critShare?.mean ?? 0.05,
+    allyHealing: s.allyHealing?.mean ?? 0.3,
+    allyShielding: s.allyShielding?.mean ?? 0.2,
+    alliesPhysical: s.alliesPhysical?.mean ?? 0.55,
+    alliesBring: Object.entries(m.alliesBring)
+      .filter(([, share]) => share >= 0.5)
+      .map(([family]) => family),
+  };
+};
+
+const data = loadModelData('data/public/16.24', 'data/manual/champion-tags.json');
+const roles: Role[] = ['SUPPORT', 'TOP', 'JUNGLE'];
+const train: DecisionRecord[] = [];
+const test = await loadDecisions('data/raw/item-harness', ['16.24'], data.shop, 5);
+await loadDecisions('data/raw/item-harness', ['16.23'], data.shop, 5, (r) => {
+  if (roles.includes(r.role)) train.push(r);
+});
+const priors = trainingPriors(data, train, roles, ['16.23']);
+const quest = Object.entries(data.itemClasses.items)
+  .filter(([, c]) => c.cls === 'quest_line')
+  .map(([id]) => Number(id));
+
+const inputOf = (r: DecisionRecord, state = r.state): DraftItemInput => {
+  const { goldDiff: _h, ...live } = state;
+  const prior = priors.get(r.role);
+  return {
+    state: live,
+    shop: data.shop,
+    profiles: data.profiles,
+    items: data.items,
+    role: r.role,
+    lane: r.lane,
+    exclude: quest,
+    stage: 'finished',
+    config: DEFAULT_DRAFT_ITEM_CONFIG,
+    ...(prior !== undefined ? { priors: prior } : {}),
+    ...(data.championTags !== undefined ? { championTags: data.championTags } : {}),
+  };
+};
+const shownOf = (input: DraftItemInput): number[] => {
+  const res = recommendDraftItems(input);
+  return [...res.picks.map((p) => p.itemId), ...(res.boots === null ? [] : [res.boots.itemId])];
+};
+const lines: string[] = [];
+let msStandout = 0;
+let calls = 0;
+let refChecked = 0;
+let refNonZero = 0;
+for (const role of roles) {
+  for (const slot of [1, 2, 3, 4, 5]) {
+    for (const r of sample(test.get(`${role}|${slot}`) ?? [], 400)) {
+      const input = inputOf(r);
+      const shown = shownOf(input);
+      const reference = referenceOf(role);
+      const t = performance.now();
+      const pick = standoutPick(input, { shown, threshold: -Infinity, reference });
+      msStandout += performance.now() - t;
+      calls += 1;
+      const later = inputOf(r, { ...r.state, time: r.state.time + 5 });
+      const minions = inputOf(r, {
+        ...r.state,
+        me: { ...r.state.me, cs: (r.state.me.cs ?? 0) + 2 },
+      });
+      const p5 = standoutPick(later, {
+        shown: shownOf(later),
+        threshold: -Infinity,
+        reference,
+      });
+      const pcs = standoutPick(minions, {
+        shown: shownOf(minions),
+        threshold: -Infinity,
+        reference,
+      });
+      // Every 50th decision: the same game at the reference team.
+      let refGame: { c: number } | null = null;
+      if (calls % 50 === 0) {
+        const rp = standoutPick(input, {
+          shown,
+          threshold: -Infinity,
+          reference,
+          referenceGame: true,
+        });
+        refChecked += 1;
+        if (rp !== null && rp.context !== 0) refNonZero += 1;
+        refGame = rp === null ? null : { c: rp.context };
+      }
+      lines.push(
+        JSON.stringify({
+          role,
+          slot,
+          m: r.m,
+          player: r.player,
+          champ: r.champ,
+          decisionAt: r.decisionAt,
+          bought: r.bought,
+          shown,
+          pick: pick && {
+            id: pick.itemId,
+            c: pick.context,
+            signal: pick.signal,
+            part: pick.signalPart,
+          },
+          later: p5 && { id: p5.itemId, c: p5.context },
+          minions: pcs && { id: pcs.itemId, c: pcs.context },
+          refGame,
+        }),
+      );
+    }
+    console.error(`${role} ${slot} done`);
+  }
+}
+writeFileSync('data/raw/scratch/standout2-decisions.jsonl', lines.join('\n') + '\n');
+console.log(
+  `${calls} decisions, standout ${(msStandout / calls).toFixed(1)} ms per call; ` +
+    `reference game: ${refNonZero}/${refChecked} non-zero contexts`,
+);
+```
+
+### `standout2-tables.ts`
+
+Aggregates standout2-decisions.jsonl into the per-threshold tables of d178-standout-round2.md (pick exists, pick = bought for continuity only, bought not shown, reference-team game, stability, reason signals).
+
+```ts
+// Scratch (D-178 round 2, BL-082): aggregates data/raw/scratch/standout2-decisions.jsonl
+// into the per-threshold tables of the report (pick exists, pick = bought for
+// continuity only, bought not shown, reference-team game, stability, reason
+// signals). Usage: npx tsx standout2-tables.ts
+import { readFileSync } from 'node:fs';
+
+interface Row {
+  role: string;
+  slot: number;
+  bought: number;
+  shown: number[];
+  pick: { id: number; c: number; signal: string; part: number } | null;
+  later: { id: number; c: number } | null;
+  minions: { id: number; c: number } | null;
+  refGame: { c: number } | null;
+}
+const rows: Row[] = readFileSync('data/raw/scratch/standout2-decisions.jsonl', 'utf8')
+  .split('\n')
+  .filter((l) => l.trim() !== '')
+  .map((l) => JSON.parse(l) as Row);
+
+const THRESHOLDS = [0.5, 1.0, 1.5, 2.0];
+const pct = (v: number, d: number): string =>
+  d === 0 ? '   -' : `${((100 * v) / d).toFixed(1).padStart(5)}`;
+/** The pick at threshold t: its id, or null below it / when there is none. */
+const at = (c: { id: number; c: number } | null, t: number): number | null =>
+  c !== null && c.c >= t ? c.id : null;
+
+for (const t of THRESHOLDS) {
+  const lines: string[] = [
+    `#### Threshold ${t} sd`,
+    '',
+    '| Cell | n | Pick exists | Pick = bought (of all) | Pick = bought (of picks) | Bought not shown | Reference game has a pick | Stable (5 s, +2 cs) |',
+    '| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |',
+  ];
+  const cells = [...new Set(rows.map((r) => `${r.role} ${r.slot}`))].sort();
+  const agg = {
+    n: 0,
+    has: 0,
+    bought: 0,
+    notShownHas: 0,
+    notShownMatch: 0,
+    refN: 0,
+    refHas: 0,
+    stableN: 0,
+    stable: 0,
+  };
+  for (const cell of [...cells, 'All']) {
+    const cellRows = cell === 'All' ? rows : rows.filter((r) => `${r.role} ${r.slot}` === cell);
+    const hasRows = cellRows.filter((r) => at(r.pick, t) !== null);
+    const bought = hasRows.filter((r) => r.pick?.id === r.bought).length;
+    const notShownHasRows = cellRows.filter(
+      (r) => !r.shown.includes(r.bought) && at(r.pick, t) !== null,
+    );
+    const notShownMatch = notShownHasRows.filter((r) => r.pick?.id === r.bought).length;
+    const refRows = cellRows.filter((r) => r.refGame !== null);
+    const refHas = refRows.filter((r) => (r.refGame?.c ?? 0) >= t).length;
+    // Stability among the decisions where any of the three has a pick.
+    let stableN = 0;
+    let stable = 0;
+    for (const r of cellRows) {
+      const ids = [at(r.pick, t), at(r.later, t), at(r.minions, t)];
+      if (ids.every((x) => x === null)) continue;
+      stableN += 1;
+      if (ids[0] === ids[1] && ids[0] === ids[2]) stable += 1;
+    }
+    lines.push(
+      `| ${cell} | ${cellRows.length} | ${pct(hasRows.length, cellRows.length)} | ${pct(bought, cellRows.length)} | ${pct(bought, hasRows.length)} | ${pct(notShownMatch, notShownHasRows.length)} | ${pct(refHas, refRows.length)} | ${pct(stable, stableN)} (${stableN}) |`,
+    );
+    if (cell === 'All') {
+      agg.n = cellRows.length;
+      agg.has = hasRows.length;
+      agg.bought = bought;
+      agg.notShownHas = notShownHasRows.length;
+      agg.notShownMatch = notShownMatch;
+      agg.refN = refRows.length;
+      agg.refHas = refHas;
+      agg.stableN = stableN;
+      agg.stable = stable;
+    }
+  }
+  lines.push('', 'Reason signals (share of picks):');
+  const signals = new Map<string, number>();
+  for (const r of rows) {
+    if (at(r.pick, t) === null) continue;
+    const s = r.pick?.signal ?? '?';
+    signals.set(s, (signals.get(s) ?? 0) + 1);
+  }
+  const total = [...signals.values()].reduce((s, v) => s + v, 0);
+  lines.push(
+    '| Signal | Picks | Share |',
+    '| --- | ---: | ---: |',
+    ...[...signals.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .map(([s, v]) => `| ${s} | ${v} | ${pct(v, total)} |`),
+    '',
+  );
+  console.log(lines.join('\n'));
+}
+```
+
+### `standout2-bench.ts`
+
+Cost per snapshot plus pick on fixture inputs, per role and slot: medians of 30 calls and the slowest call.
+
+```ts
+// Scratch (D-178 round 2, BL-082): cost of one Game-screen snapshot plus the
+// stand-out pick (finished items, boots, both scenarios) on the committed
+// fixture inputs, per role and slot; medians of 30 calls and the slowest
+// single call, against the 50 ms budget. Usage: npx tsx standout2-bench.ts
+import { readFileSync } from 'node:fs';
+import { performance } from 'node:perf_hooks';
+import {
+  DEFAULT_DRAFT_ITEM_CONFIG,
+  recommendDraftItems,
+  standoutPick,
+  type StandoutReference,
+} from '../../../packages/engine/src/index';
+import {
+  FIXTURE_ROLES,
+  PRIORS,
+  baseLineup,
+  followedItems,
+  gameAt,
+  inputOf,
+} from '../../../packages/engine/test/item-model-fixture';
+
+const measured = JSON.parse(readFileSync('data/raw/scratch/reference-field.json', 'utf8'));
+const referenceOf = (role: string): StandoutReference => {
+  const s = measured[role].signals;
+  return {
+    physicalShare: s.physicalShare.mean,
+    healing: s.healing.mean,
+    shields: s.shields.mean,
+    burst: s.burst.mean,
+    crowdControl: s.crowdControl.mean,
+    autoReliance: s.autoReliance.mean,
+    critShare: s.critShare.mean,
+    allyHealing: s.allyHealing.mean,
+    allyShielding: s.allyShielding.mean,
+    alliesPhysical: s.alliesPhysical.mean,
+    alliesBring: [],
+  };
+};
+const REPS = 30;
+const rows: string[] = [];
+const medians: number[] = [];
+let slowest = 0;
+for (const role of FIXTURE_ROLES) {
+  const lineup = baseLineup(role);
+  for (const slot of [1, 2, 3, 4, 5]) {
+    const game = gameAt(role, lineup, slot, followedItems(role, lineup, slot - 1));
+    const base = inputOf(game, { priors: PRIORS[role] });
+    const input = {
+      ...base,
+      config: DEFAULT_DRAFT_ITEM_CONFIG,
+      scenarios: true,
+      stage: 'finished' as const,
+    };
+    const reference = referenceOf(role);
+    const snapshot = (): void => {
+      const r = recommendDraftItems(input);
+      const shown = [...r.picks.map((p) => p.itemId), ...(r.boots ? [r.boots.itemId] : [])];
+      standoutPick(input, { shown, threshold: 0.5, reference });
+    };
+    for (let i = 0; i < 5; i += 1) snapshot();
+    const times: number[] = [];
+    for (let i = 0; i < REPS; i += 1) {
+      const t = performance.now();
+      snapshot();
+      const ms = performance.now() - t;
+      times.push(ms);
+      if (ms > slowest) slowest = ms;
+    }
+    times.sort((a, b) => a - b);
+    const median = times[Math.floor(REPS / 2)] ?? 0;
+    medians.push(median);
+    rows.push(
+      `${role} slot ${slot}: median ${median.toFixed(1)} ms (min ${times[0]?.toFixed(1)}, max ${times[REPS - 1]?.toFixed(1)})`,
+    );
+  }
+}
+console.log(rows.join('\n'));
+console.log(
+  `range of medians: ${Math.min(...medians).toFixed(1)}-${Math.max(...medians).toFixed(1)} ms; slowest single call ${slowest.toFixed(1)} ms`,
+);
+```
+
+### `standout2-owner.ts`
+
+30 decisions drawn with a fixed seed among those with a pick at 1.5 sd, 10 per role (only 11 exist), for the owner: both teams by class, enemy items, the three shown options, the pick, its reason and the item bought.
+
+```ts
+// Scratch (D-178 round 2, BL-082): 30 recorded 16.24 decisions drawn with a
+// fixed seed among those with a pick at 1.5 sd, 10 per role, for the owner:
+// both teams by class, enemy items, the three shown options, the pick, its
+// reason and the item bought. Reads standout2-decisions.jsonl.
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { loadModelData } from '../../../packages/etl/src/item-model-report';
+import { readDecisions } from '../../../packages/etl/src/item-harness/report';
+import type { DecisionRecord } from '../../../packages/etl/src/item-harness/types';
+import type { Role } from '../../../packages/shared/src/index';
+
+interface Row {
+  role: Role;
+  slot: number;
+  m: number;
+  player: number;
+  champ: number;
+  decisionAt: number;
+  bought: number;
+  shown: number[];
+  pick: { id: number; c: number; signal: string; part: number } | null;
+}
+const rows: Row[] = readFileSync('data/raw/scratch/standout2-decisions.jsonl', 'utf8')
+  .split('\n')
+  .filter((l) => l.trim() !== '')
+  .map((l) => JSON.parse(l) as Row);
+
+// Fixed-seed draw (mulberry32): reproducible, no Math.random.
+const SEED = 0xd1782;
+const rand = (): number => {
+  SEED_STATE = (SEED_STATE + 0x6d2b79f5) >>> 0;
+  let t = SEED_STATE;
+  t = Math.imul(t ^ (t >>> 15), t | 1);
+  t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+};
+let SEED_STATE = SEED;
+
+const data = loadModelData('data/public/16.24', 'data/manual/champion-tags.json');
+const name = (id: number): string => data.items[String(id)]?.name ?? String(id);
+const classOf = (id: number): string => {
+  const p = data.profiles[String(id)];
+  return p?.class ?? '?';
+};
+const dir = join('data', 'raw', 'item-harness');
+const wanted = new Map<string, Row>();
+for (const role of ['SUPPORT', 'TOP', 'JUNGLE'] as const) {
+  const pool = rows.filter((r) => r.role === role && r.pick !== null && r.pick.c >= 1.5);
+  // Deterministic shuffle, then 10.
+  const shuffled = [...pool];
+  for (let i = shuffled.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(rand() * (i + 1));
+    const tmp = shuffled[i] as Row;
+    shuffled[i] = shuffled[j] as Row;
+    shuffled[j] = tmp;
+  }
+  for (const r of shuffled.slice(0, 10)) wanted.set(`${r.m}|${r.player}|${r.decisionAt}`, r);
+}
+console.log(
+  `${wanted.size} decisions drawn (seed ${SEED}), of ${rows.filter((r) => r.pick !== null && r.pick.c >= 1.5).length} with a pick at 1.5 sd`,
+);
+
+const found = new Map<string, DecisionRecord>();
+for await (const r of readDecisions(dir, ['16.24'])) {
+  const key = `${r.m}|${r.player}|${r.decisionAt}`;
+  if (wanted.has(key)) found.set(key, r);
+}
+const out: string[] = [];
+for (const [key, row] of [...wanted.entries()].sort()) {
+  const record = found.get(key);
+  if (record === undefined) {
+    out.push(`| ${row.role} slot ${row.slot} | (record not found) |`);
+    continue;
+  }
+  const st = record.state;
+  const team = (players: readonly { championId: number; items: readonly number[] }[]): string =>
+    players.map((p) => `${classOf(p.championId)}[${p.items.map(name).join(', ')}]`).join(' ; ');
+  const pick = row.pick;
+  out.push(
+    `### ${record.role} slot ${row.slot} — ${record.champ} (pick ${pick === null ? '-' : `${name(pick.id)} (${pick.c.toFixed(2)} sd, ${pick.signal})`}, bought ${name(record.bought)})`,
+    '',
+    `- Me + allies: ${team([st.me, ...st.allies])}`,
+    `- Enemies: ${team(st.enemies)}`,
+    `- Shown: ${row.shown.map(name).join(', ')}`,
+    '',
+  );
+}
+console.log(out.join('\n'));
+```

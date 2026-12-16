@@ -40,7 +40,7 @@ Before any work, read the ticket: `gh issue view <n> --comments`. If you cannot 
 
 ```
 pnpm install
-pnpm dev            # web app
+pnpm dev            # desktop app (Tauri dev)
 pnpm test           # all unit tests (vitest)
 pnpm typecheck
 pnpm lint
@@ -54,8 +54,7 @@ pnpm etl <command>  # data pipeline (see docs/SETUP.md)
 packages/shared   types + zod schemas (single source of truth)
 packages/engine   pure scoring/recommendation logic
 packages/etl      Riot API client, SQLite, aggregation, JSON export
-apps/web          legacy Vite + React static site, frozen until deleted (D-121)
-apps/desktop      Tauri shell around the TypeScript engine (D-115)
+apps/desktop      Tauri shell around the TypeScript engine (D-115) — the only app; the legacy web app was deleted (D-121, BL-083)
 data/             generated JSON (public), hand-written tags (manual) + raw/sqlite (gitignored)
 docs/             all project docs
 ```

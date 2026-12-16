@@ -1400,6 +1400,8 @@ Owner delegated the choice ("choose, best practice"; translated from French). Am
 
 `apps/web` is frozen until it is deleted: no new features and no alignment with new contracts or decisions (e.g. the `banned` pool reason label, the D-117 dual patch label, the 300-line convention for `DraftScreen.tsx`). The only allowed changes are the minimum needed to keep `pnpm check` green when shared contracts change. All product work goes to `apps/desktop` (D-115). Review findings on `apps/web` are closed as "frozen" unless they are security issues.
 
+Deleted 2026-12-16 (BL-083, #281): `apps/web` and its wiring are gone; `apps/desktop` is the only app.
+
 ### D-122 — DB size alert thresholds and raw-timeline retention plan — ACCEPTED (owner, 2026-11-21)
 
 Report: `docs/reports/bl-007-db-size.md` (state release `state-20261112T1035Z`, DB 1.208 GiB / ~209 MiB gzipped (local `gzip -6` estimate; the published asset size is authoritative), ~81% derived aggregate tables + ~19% raw `participants`, all raw timeline tables empty).

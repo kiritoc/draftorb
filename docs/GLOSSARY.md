@@ -54,4 +54,4 @@ Updated 2026-11-15 after the goal interview. Terms marked (new) or (changed) dif
 - **Rule fallback** (new): when item data is thin, show a labeled rule-based suggestion instead of a statistic (D-093, D-103).
 - **Starter bundle** (new): the net items bought in the first `starterWindowSeconds` (default 45 s) of the game (D-086). `profile-sync` also records it per profile game (`profile_games.starter_bundle_json`, exported as `starterItems` in profile schema v3, BL-059) so "my data" starters can use it.
 - **Role quest** (new): the per-role quest added in patch 26.1. ADC gets a seventh slot for boots; Mid gets free tier 3 boots; Support gets a slot for up to 2 Control Wards; Top's quest upgrades Teleport (D-106).
-- **Companion program** (new): the Windows 11 desktop program that replaces the web page (D-099).
+- **Companion program** (new): the Windows 11 desktop program (D-099).

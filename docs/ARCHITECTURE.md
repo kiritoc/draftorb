@@ -1,6 +1,6 @@
 # ARCHITECTURE
 
-Status: `packages/shared` (types + zod schemas), `packages/engine` (role-generic recommendation engine) and `packages/etl` (Riot client, SQLite ingestion, aggregation, JSON export) exist. `apps/web` is the legacy browser app (draft screen, pool, runes panel), frozen until it is deleted (D-121); the Tauri desktop app replaces it (D-115). `apps/desktop` is the Tauri app skeleton (BL-010a: React shell, SUPPORT-only role selector, theme and program-stored settings); data download (BL-010b) and the pick screen (BL-011+) are not built yet.
+Status: `packages/shared` (types + zod schemas), `packages/engine` (role-generic recommendation engine) and `packages/etl` (Riot client, SQLite ingestion, aggregation, JSON export) exist. `apps/desktop` is the only app: the Tauri desktop program (D-115) with the React UI in `apps/desktop/ui` (pick screen, setup screen, pool editor, game screen). The legacy browser app was deleted (D-121, BL-083).
 
 Update (2026-11-08, D-078/D-079): the app is **local-only** — no hosting, no deploy workflow. ETL state lives in release assets of a private repo; `data/public` is gitignored and reaches the app via `pnpm etl pull`.
 
@@ -13,11 +13,11 @@ Update (2026-11-08, D-078/D-079): the app is **local-only** — no hosting, no d
                         data/public/<patch>/*.json  (gitignored; packed into public-exports.tar.gz)
                         data/public/profiles/*.json (pipeline-synced configured profiles)
                                   │ pnpm etl pull (gh CLI)
-              ┌───────────────────┴──────────────────┐
-              ▼                                      ▼
-        apps/web (local static app)            apps/desktop (Tauri, D-115)
-              └──────────── packages/engine (pure) ───────────┘
-                           packages/shared (types/zod)
+                                  ▼
+                        apps/desktop (Tauri, D-115 — the only app)
+                                  │
+                                  ▼
+                    packages/engine (pure)  ◄──  packages/shared (types/zod)
 ```
 
 - ETL runs on the owner's PC and in the scheduled GitHub Action `etl.yml` (D-057/D-070/D-078). Output = versioned JSON served locally. No backend, no login, no sessions, no hosting (D-067, D-079).
@@ -41,20 +41,19 @@ GitHub Secrets (RIOT_API_KEY)          data/profiles.config.json (committed, no 
         │                                     ▼
         │                              pnpm etl pull -> data/public
         ▼                                            ▼
-  next run restores newest release      local app: browser loads profile JSON,
+  next run restores newest release      local app loads profile JSON,
                                         runs engine.personalize(...)
-                                        pool + favorites toggle stay in localStorage (D-024/D-074)
+                                        pool stays program-stored (D-101/D-114)
 ```
 
 ## Packages
 
-| Package | Responsibilities                                                                           | Forbidden                    |
-| ------- | ------------------------------------------------------------------------------------------ | ---------------------------- |
-| shared  | Types, zod schemas, enums, constants                                                       | Logic with side effects      |
-| engine  | rank weighting, shrinkage, role inference, scoring, runes/items recommendation             | DOM, fs, network, Node APIs  |
-| etl     | Riot client, rate limiter, SQLite, ingestion, aggregation, JSON export, Data Dragon import | UI code                      |
-| web     | React UI, data loading (fetch JSON), state                                                 | Business logic (call engine) |
-| desktop | Tauri shell (D-115), LCU/Live adapters, capture, overlay                                   | Business logic               |
+| Package | Responsibilities                                                                           | Forbidden                   |
+| ------- | ------------------------------------------------------------------------------------------ | --------------------------- |
+| shared  | Types, zod schemas, enums, constants                                                       | Logic with side effects     |
+| engine  | rank weighting, shrinkage, role inference, scoring, runes/items recommendation             | DOM, fs, network, Node APIs |
+| etl     | Riot client, rate limiter, SQLite, ingestion, aggregation, JSON export, Data Dragon import | UI code                     |
+| desktop | Tauri shell (D-115), React UI, LCU/Live adapters, capture, overlay                         | Business logic              |
 
 ## Stack
 
@@ -63,7 +62,7 @@ Node 22 (CI and minimum, enforced by `engines` and CI matrix; Node 20 unsupporte
 ## Data flow (draft)
 
 1. `pnpm etl pull` refreshes `data/public` from the newest state release (D-079); locally generated exports work the same way.
-2. Web loads `data/public/latest.json` to learn the current patch, then `<patch>/manifest.json` (patch, files, generatedAt) (D-051, T-029; written by export).
+2. The app loads `data/public/latest.json` to learn the current patch, then `<patch>/manifest.json` (patch, files, generatedAt) (D-051, T-029; written by export).
 3. Loads static data (champions, tags) + the role tables listed in `manifest.roles` (`roles/<ROLE>/...`, DATA_MODEL.md), plus `data/public/profiles/index.json` and the configured profile's JSON when present (D-068, SPECS §18).
 4. User input -> `engine.recommend(draftInput, dataBundle)` -> `DraftResult` (SPECS §7) -> UI lists; when a profile is loaded, `engine.personalize(...)` produces the separate profile-labeled list (SPECS §18, `score(c)` unchanged).
 

@@ -11,7 +11,7 @@ All code, comments, docs, commit messages, tickets, bug reports, logs, error mes
 - Types live in `packages/shared`; never duplicate them.
 - Naming: files `kebab-case.ts`, types `PascalCase`, functions/vars `camelCase`, constants `UPPER_SNAKE`, enums as string literal unions (`'SUPPORT'`).
 - Percentages: store as fractions (0.53) internally; deltas in percentage points named `...Pp`.
-- Config numbers (weights, thresholds) live in `packages/engine/src/config.ts` — no magic numbers in logic. UI-only constants (page size, pool limits) live in `apps/web/src/config.ts`.
+- Config numbers (weights, thresholds) live in `packages/engine/src/config.ts` — no magic numbers in logic. UI-only constants (page size, pool limits) live in `apps/desktop/ui/src/config.ts`.
 
 ## Engine rules
 
@@ -20,7 +20,7 @@ All code, comments, docs, commit messages, tickets, bug reports, logs, error mes
 
 ## Tests
 
-- Vitest, file `*.test.ts`. Engine and shared tests live in `packages/<pkg>/test/` (never in `src/`): importing vitest transitively pulls `@types/node` into the type-check program, which would break the `types: []` isolation of the production tsconfigs (B-021). ETL and web tests stay next to source. See TESTING.md.
+- Vitest, file `*.test.ts`. Engine and shared tests live in `packages/<pkg>/test/` (never in `src/`): importing vitest transitively pulls `@types/node` into the type-check program, which would break the `types: []` isolation of the production tsconfigs (B-021). ETL and desktop UI tests stay next to source. See TESTING.md.
 - Tests that need Node APIs directly (file I/O, e.g. the engine golden runner) also live in `packages/<pkg>/test/`. They have their own `tsconfig.json` and are type-checked by `pnpm typecheck`.
 
 ## React/Web
@@ -28,7 +28,7 @@ All code, comments, docs, commit messages, tickets, bug reports, logs, error mes
 - Function components + hooks, Tailwind utility classes, no business logic in components (call engine).
 - State: React state/Zustand if needed. Keep champion pickers keyboard accessible.
 - Light/dark toggle remembering the last choice; first launch follows the Windows theme; light direction C (D-107). Responsive.
-- Browser storage (legacy web app only): keys prefixed `draftorb.` and versioned (`.v1`), every access in try/catch, every read validated with a shared zod schema, never trust stored data (D-024). The desktop program stores the champion pool itself, not in browser localStorage (D-101/D-114); the same validation rules apply: versioned, zod-validated reads, never trust stored data.
+- Program storage (desktop app): the champion pool is versioned data, not browser localStorage — the screen pool lives in the program's config directory and the repo copy in `data/pool.config.json` (D-101/D-114, SPECS §19.3). Every read is validated with a shared zod schema and never trusted as stored.
 
 ## ETL
 

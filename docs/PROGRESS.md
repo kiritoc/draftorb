@@ -15,6 +15,17 @@ Live handoff log for DraftOrb. Newest entries first. Historical session logs liv
 
 ## Current handoff
 
+- Date: 2026-12-16
+- Branch/PR: `feat/bl-083-delete-web-app`, title carries `BL-083`, body `Closes #281`.
+- State: REVIEW
+- Done: legacy `apps/web` deleted (D-121, BL-083); `apps/desktop` is the only app. Wiring removed (root `dev` now `tauri dev`, tsconfig/vitest/eslint entries, CI build gate now `build:ui`, check-secrets scans `apps/desktop/ui/dist`, lockfile regenerated). Dead exports removed: `championPoolSchema`/`ChampionPool`, engine `PersonalizeResult`/`PersonalizedEntry` re-exports. Kept: `recommendRunes` + `RunePagePick`/`RuneRecommendationResult` (live via `recommendSetupRunes`, SPECS §18.5). Docs updated to one app; D-121 deletion line added.
+- Files touched: `apps/web/**` (deleted), `package.json`, `tsconfig.json`, `vitest.config.ts`, `eslint.config.mjs`, `pnpm-lock.yaml`, `.github/workflows/ci.yml`, `scripts/check-secrets.{mjs,test.ts}`, `packages/shared/src/{index,schemas/draft}.ts` + tests, `packages/engine/src/personalize.ts`, `apps/desktop/ui/src/{pick/pagination.ts,data/backtest-report.ts}`, `docs/{AGENTS,ARCHITECTURE,CONVENTIONS,SPECS,DATA_MODEL,SETUP,TESTING,WORKFLOW,DECISIONS,GLOSSARY,RIOT_API,PROGRESS}.md`.
+- Tests: `pnpm check` green — 240 files / 2,972 tests (was 262 / 3,081; −22 files = deleted web test files, −109 tests incl. the removed shared pool-schema test). `pnpm --filter @draftorb/desktop build:ui` green; `node scripts/check-secrets.mjs` passes on the real tree + desktop UI dist.
+- Blockers / next step: owner reviews and merges; the `windows` CI job and `tauri build` were not run locally (macOS) — CI covers them. PROMPTS.md/TICKETS.md keep historical `apps/web` mentions (obsolete docs, next ticket).
+- Pitfalls: `recommendRunes` is NOT dead — `setup.ts` calls it for the top-players mode; only its direct web-app import was removed. SPECS §8.1/§18.5 still describe it as live.
+
+### Previous handoff (BL-046 sell advice)
+
 - Date: 2026-12-12
 - Branch/PR: `feat/bl-046-sell-advice`, title `feat(engine): sell candidates from owned items (BL-046)`, body `Closes #106`.
 - State: REVIEW

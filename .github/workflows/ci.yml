@@ -163,7 +163,7 @@ jobs:
       # Production build gate (B-056): PR checks must catch build failures
       # that only appear on a clean checkout (e.g. missing project-reference
       # declarations), before the deploy workflow runs them post-merge.
-      - run: pnpm --filter @draftorb/web build
+      - run: pnpm --filter @draftorb/desktop build:ui
         if: ${{ !cancelled() }}
       # T-092: fail if a Riot key reached committed files or the built site.
       # The literal key value is only scanned when the secret is available

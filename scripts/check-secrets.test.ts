@@ -196,16 +196,16 @@ describe('check-secrets', () => {
 
   it('scans the dist directory when present', () => {
     const root = tempDir();
-    const dist = join(root, 'apps', 'web', 'dist');
+    const dist = join(root, 'apps', 'desktop', 'ui', 'dist');
     mkdirSync(dist, { recursive: true });
     writeFileSync(join(dist, 'app.js'), `key=${PLANTED_KEY}`);
     const result = runCheck(['--root', root]);
     expect(result.status).toBe(1);
-    expect(result.stderr.replace(/\\/g, '/')).toContain('apps/web/dist/app.js');
+    expect(result.stderr.replace(/\\/g, '/')).toContain('apps/desktop/ui/dist/app.js');
   });
 
   it('passes on the real repository tree', () => {
-    // Uses git ls-files + apps/web/dist if a build exists; the committed tree
+    // Uses git ls-files + apps/desktop/ui/dist if a build exists; the committed tree
     // only contains placeholders and redaction fixtures.
     const result = runCheck(['--root', repoRoot]);
     expect(result.status).toBe(0);

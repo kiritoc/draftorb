@@ -60,7 +60,6 @@ export type {
 export {
   slotSchema,
   draftInputSchema,
-  championPoolSchema,
   insufficientDataEntrySchema,
   poolUnavailableEntrySchema,
   draftResultSchema,
@@ -68,7 +67,6 @@ export {
 export type {
   Slot,
   DraftInput,
-  ChampionPool,
   InsufficientDataEntry,
   PoolUnavailableEntry,
   DraftResult,

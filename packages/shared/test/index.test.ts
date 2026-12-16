@@ -10,7 +10,6 @@ import {
   allyPairEntrySchema,
   baselineEntrySchema,
   championIdSchema,
-  championPoolSchema,
   championRangeSchema,
   championRoleProbabilitiesSchema,
   championSchema,
@@ -460,21 +459,6 @@ describe('shared schemas', () => {
     expect(() =>
       baselineEntrySchema.parse([41, 'MASTER_PLUS', 52.4, 100.0, 250.0, 120]),
     ).not.toThrow();
-  });
-
-  it('validates champion pool storage envelope', () => {
-    const pool = {
-      version: 1,
-      pools: {
-        SUPPORT: [41, 18, 34, 54],
-        ADC: [18, 54],
-      },
-    };
-    expect(championPoolSchema.parse(pool)).toEqual(pool);
-
-    expect(() => championPoolSchema.parse({ version: 2, pools: {} })).toThrow();
-    expect(() => championPoolSchema.parse({ version: 1, pools: { TOP: [-1] } })).toThrow();
-    expect(() => championPoolSchema.parse({ version: 1, pools: { SUPPORT: [41, 41] } })).toThrow();
   });
 
   it('validates DraftResult with insufficientData and pool recommendations', () => {

@@ -77,16 +77,9 @@ describe('shared schema parity (D-011)', () => {
     expect(result.success).toBe(true);
   });
 
-  it('exports draft input and pool schemas', () => {
+  it('exports draft input schemas', () => {
     expect(shared.slotSchema).toBeDefined();
     expect(shared.draftInputSchema).toBeDefined();
-    expect(shared.championPoolSchema).toBeDefined();
-
-    const pool = shared.championPoolSchema.safeParse({
-      version: 1,
-      pools: { SUPPORT: [41] },
-    });
-    expect(pool.success).toBe(true);
   });
 
   it('exports DraftResult with insufficientData, poolRecommendations, poolUnavailable', () => {

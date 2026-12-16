@@ -11,8 +11,6 @@ export default tseslint.config(
           allowDefaultProject: [
             'eslint.config.mjs',
             'vitest.config.ts',
-            'apps/web/postcss.config.mjs',
-            'apps/web/scripts/copy-public-data.mjs',
             'scripts/check-secrets.mjs',
             'scripts/check-secrets.test.ts',
             'scripts/check-public-paths.mjs',
@@ -288,7 +286,7 @@ export default tseslint.config(
   },
   {
     // Plain Node scripts are not covered by the TS project service globals.
-    files: ['scripts/**/*.mjs', 'apps/web/scripts/**/*.mjs'],
+    files: ['scripts/**/*.mjs'],
     languageOptions: {
       globals: {
         process: 'readonly',

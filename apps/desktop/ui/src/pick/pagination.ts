@@ -1,5 +1,5 @@
 /**
- * Pagination helper (pure), ported from apps/web (SPECS §7.1, D-024).
+ * Pagination helper (pure) (SPECS §7.1, D-024).
  * Splits a flat list into fixed-size pages so "Show more" reveals exactly
  * one page at a time until the list is exhausted.
  */

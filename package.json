@@ -5,7 +5,7 @@
   "type": "module",
   "description": "Free League of Legends draft and itemization assistant",
   "scripts": {
-    "dev": "pnpm --filter @draftorb/web dev",
+    "dev": "pnpm --filter @draftorb/desktop tauri dev",
     "test": "vitest run",
     "test:watch": "vitest",
     "typecheck": "tsc --build && tsc -p packages/engine/test && tsc -p packages/shared/test",

@@ -7,8 +7,9 @@
  * current manifest still lists it — a republish without the report leaves
  * matchup layers off even if a stale file survives in the cache.
  *
- * `matchupConfigFromReport` is a port of the web app's
- * `apps/web/src/data/backtest-validation.ts`; keep the two in sync.
+ * `matchupConfigFromReport` ports the retired web app's
+ * `backtest-validation.ts`; the web app is deleted (BL-083), this is now
+ * the only copy.
  */
 
 import type { Role } from '@draftorb/shared';

@@ -123,11 +123,6 @@ export interface PersonalizeContext {
 /** Fallback levels, L1 (most specific) to L5 (champion overall). */
 export type FallbackLevel = 1 | 2 | 3 | 4 | 5;
 
-// The output contract lives in @draftorb/shared (`personalizedResultSchema`,
-// B-142); these names stay exported because the frozen apps/web imports them.
-export type { PersonalizedEntry } from '@draftorb/shared';
-export type PersonalizeResult = PersonalizedResult;
-
 interface WeightedGame {
   readonly game: ProfileGame;
   readonly weight: number;
@@ -282,7 +277,7 @@ export function personalize(
   data: RecommendData,
   nowMs: number,
   config: PersonalizeConfig = DEFAULT_PERSONALIZE_CONFIG,
-): PersonalizeResult {
+): PersonalizedResult {
   const nowDays = nowMs / DAY_MS;
   const signatureCache = new Map<number, string>();
   const tags = data.tags;

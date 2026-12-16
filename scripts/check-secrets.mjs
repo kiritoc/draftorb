@@ -20,7 +20,7 @@
  * Scans `git ls-files` (committed files; falls back to a recursive walk when
  * the root is not a git checkout, e.g. tests), `data/public` when it exists
  * (gitignored generated exports, T-110/D-079 — packed into the state release)
- * and `apps/web/dist` when it exists. Matches are reported as
+ * and `apps/desktop/ui/dist` when it exists. Matches are reported as
  * `path: <needle name>` — the secret value itself is never printed. Text
  * files are scanned in streamed 8 MiB pieces cut only at a character that
  * cannot belong to a secret, so large generated exports (the role pair tables
@@ -75,7 +75,7 @@ export function parseArgs(argv, root = repoRoot) {
   }
   options.dist =
     distOverride === undefined
-      ? join(options.root, 'apps', 'web', 'dist')
+      ? join(options.root, 'apps', 'desktop', 'ui', 'dist')
       : distOverride === 'off'
         ? null
         : resolve(distOverride);

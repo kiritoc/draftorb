@@ -1,10 +1,7 @@
 /**
  * @draftorb/shared — Draft input and result schemas.
  *
- * `DraftInput` is the user's partial draft knowledge (SPECS §2). `ChampionPool`
- * is the versioned browser-storage envelope for the user's personal pool (D-024).
- * `poolMaxSize` (default 40 per role) is enforced by `apps/web/src/config.ts`,
- * not by this schema. Each role's array rejects duplicate champion ids.
+ * `DraftInput` is the user's partial draft knowledge (SPECS §2).
  * `DraftResult` carries the full recommendation ranking,
  * insufficient-data entries, and optional pool recommendations.
  */
@@ -52,20 +49,6 @@ export const draftInputSchema = z
     });
   });
 export type DraftInput = z.infer<typeof draftInputSchema>;
-
-const poolChampionsSchema = z
-  .array(championIdSchema)
-  .refine((ids) => new Set(ids).size === ids.length, {
-    message: 'duplicate champion ids are not allowed in a role pool',
-  });
-
-export const championPoolSchema = z
-  .object({
-    version: z.literal(1),
-    pools: z.partialRecord(roleSchema, poolChampionsSchema),
-  })
-  .strict();
-export type ChampionPool = z.infer<typeof championPoolSchema>;
 
 export const insufficientDataEntrySchema = z
   .object({

@@ -47,6 +47,10 @@ export interface AggregatePairTablesOptions {
   config?: RankWeightingConfig;
   /** Snapshot patch: newer matches are excluded and recency is relative to it. */
   patch?: string;
+  /** Set to false to write the tables without returning rows (millions of them). */
+  collectRows?: boolean;
+  /** Receives the number of rows written per table. */
+  onCounts?: (counts: Record<keyof PairTableResult, number>) => void;
 }
 
 export interface PairTableResult {

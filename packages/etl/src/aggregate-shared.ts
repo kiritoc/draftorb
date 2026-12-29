@@ -233,3 +233,25 @@ export function partitionByTeam<P extends { teamId: number }>(
   }
   return teams;
 }
+
+/*
+ * Memory bound: in-memory accumulators (and their per-player maps) grow with
+ * the database, so aggregators keyed by champion process one champion at a
+ * time and write its rows before loading the next one.
+ */
+export function listChampionIds(db: Database.Database): number[] {
+  return db
+    .prepare('SELECT DISTINCT champion_id FROM participants ORDER BY champion_id')
+    .pluck()
+    .all() as number[];
+}
+
+/**
+ * FROM clause yielding every participant `p` (with its match `m`) of the
+ * matches where the champion bound to `?` was played. CROSS JOIN pins the join
+ * order so each champion reads only its own matches, not the whole table.
+ */
+export const CHAMPION_MATCHES_FROM = `
+  FROM (SELECT DISTINCT match_id FROM participants WHERE champion_id = ?) c
+  CROSS JOIN matches m ON m.match_id = c.match_id
+  CROSS JOIN participants p ON p.match_id = c.match_id`;

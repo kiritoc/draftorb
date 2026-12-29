@@ -15,6 +15,14 @@ import { ensurePatchCoverage, latestPatchIndex, lookupPatchIndex } from '../patc
 import { CliError, UsageError } from '../cli-args';
 import { parsePositionals, type Command } from './shared';
 
+/** Counts a result so its rows can be garbage-collected right away. */
+function summarize(rows: ReadonlyArray<{ championId: number }>): {
+  rows: number;
+  champions: number;
+} {
+  return { rows: rows.length, champions: new Set(rows.map((row) => row.championId)).size };
+}
+
 async function runAggregate(args: string[]): Promise<void> {
   const [patch] = parsePositionals(args, 1, 'aggregate [patch]');
   if (patch !== undefined && !PATCH_PATTERN.test(patch)) {
@@ -83,39 +91,44 @@ async function runAggregate(args: string[]): Promise<void> {
       );
     }
 
-    const pairTables = aggregatePairTables(db, { patch });
-    const pairCount =
-      pairTables.pairAlly.length +
-      pairTables.pairEnemy.length +
-      pairTables.laneVs.length +
-      pairTables.laneFull.length;
+    // Millions of rows: keep the counts only, never the rows.
+    let pairs = { pairAlly: 0, pairEnemy: 0, laneVs: 0, laneFull: 0 };
+    aggregatePairTables(db, {
+      patch,
+      collectRows: false,
+      onCounts: (counts) => {
+        pairs = counts;
+      },
+    });
+    const pairCount = pairs.pairAlly + pairs.pairEnemy + pairs.laneVs + pairs.laneFull;
     if (pairCount === 0) {
       console.log(
         `No contributing games${patch === undefined ? '' : ` up to patch ${patch}`}; pair tables left unchanged.`,
       );
     } else {
       console.log(
-        `Aggregated pair tables: ${pairTables.pairAlly.length} ally, ${pairTables.pairEnemy.length} enemy, ${pairTables.laneVs.length} lane_vs, ${pairTables.laneFull.length} lane_full row(s) written.`,
+        `Aggregated pair tables: ${pairs.pairAlly} ally, ${pairs.pairEnemy} enemy, ${pairs.laneVs} lane_vs, ${pairs.laneFull} lane_full row(s) written.`,
       );
     }
 
     let runeCtxWritten = false;
-    const runeRows = aggregateRunesByContext(db, {
-      patch,
-      onWrite: () => {
-        runeCtxWritten = true;
-      },
-    });
-    if (runeRows.length === 0) {
+    const runes = summarize(
+      aggregateRunesByContext(db, {
+        patch,
+        onWrite: () => {
+          runeCtxWritten = true;
+        },
+      }),
+    );
+    if (runes.rows === 0) {
       console.log(
         runeCtxWritten
           ? `All contributing rune contexts were suppressed by the evidence rule${patch === undefined ? '' : ` up to patch ${patch}`}; rune_ctx cleared.`
           : `No contributing games${patch === undefined ? '' : ` up to patch ${patch}`}; rune_ctx left unchanged.`,
       );
     } else {
-      const champions = new Set(runeRows.map((row) => row.championId)).size;
       console.log(
-        `Aggregated rune contexts: ${runeRows.length} row(s) for ${champions} champion(s) written to rune_ctx.`,
+        `Aggregated rune contexts: ${runes.rows} row(s) for ${runes.champions} champion(s) written to rune_ctx.`,
       );
     }
 
@@ -143,42 +156,49 @@ async function runAggregate(args: string[]): Promise<void> {
     // Summoner pairs and starter bundles run after item builds: starter_ctx
     // reads participant_starters, which aggregateItemBuilds rewrites.
     let summonerCtxWritten = false;
-    const summonerRows = aggregateSummonersByContext(db, {
+    let summoners = { rows: 0, champions: 0 };
+    aggregateSummonersByContext(db, {
       patch,
+      collectRows: false,
+      onCounts: (counts) => {
+        summoners = counts;
+      },
       onWrite: () => {
         summonerCtxWritten = true;
       },
     });
-    if (summonerRows.length === 0) {
+    if (summoners.rows === 0) {
       console.log(
         summonerCtxWritten
           ? `All contributing summoner contexts were suppressed by the evidence rule${patch === undefined ? '' : ` up to patch ${patch}`}; summoner_ctx cleared.`
           : `No contributing games${patch === undefined ? '' : ` up to patch ${patch}`}; summoner_ctx left unchanged.`,
       );
     } else {
-      const champions = new Set(summonerRows.map((row) => row.championId)).size;
       console.log(
-        `Aggregated summoner contexts: ${summonerRows.length} row(s) for ${champions} champion(s) written to summoner_ctx.`,
+        `Aggregated summoner contexts: ${summoners.rows} row(s) for ${summoners.champions} champion(s) written to summoner_ctx.`,
       );
     }
 
     let starterCtxWritten = false;
-    const starterRows = aggregateStarterBundles(db, {
+    let starters = 0;
+    aggregateStarterBundles(db, {
       patch,
+      collectRows: false,
+      onCounts: (counts) => {
+        starters = counts.rows;
+      },
       onWrite: () => {
         starterCtxWritten = true;
       },
     });
-    if (starterRows.length === 0) {
+    if (starters === 0) {
       console.log(
         starterCtxWritten
           ? `All contributing starter bundles were suppressed by the evidence rule${patch === undefined ? '' : ` up to patch ${patch}`}; starter_ctx cleared.`
           : `No starter bundles${patch === undefined ? '' : ` up to patch ${patch}`}; starter_ctx left unchanged.`,
       );
     } else {
-      console.log(
-        `Aggregated starter bundles: ${starterRows.length} row(s) written to starter_ctx.`,
-      );
+      console.log(`Aggregated starter bundles: ${starters} row(s) written to starter_ctx.`);
     }
 
     // Record which patch-catalog state the aggregates were computed against
@@ -188,14 +208,11 @@ async function runAggregate(args: string[]): Promise<void> {
     const wroteRows =
       rows.length +
         baselineRows.length +
-        pairTables.pairAlly.length +
-        pairTables.pairEnemy.length +
-        pairTables.laneVs.length +
-        pairTables.laneFull.length +
-        runeRows.length +
+        pairCount +
+        runes.rows +
         itemRows.length +
-        summonerRows.length +
-        starterRows.length >
+        summoners.rows +
+        starters >
       0;
     if (wroteRows) {
       const snapshotLabel = patch ?? latestPatch(db) ?? null;

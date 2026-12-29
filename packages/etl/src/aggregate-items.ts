@@ -86,6 +86,8 @@ import {
   finalizeEvidenceCounts,
   groupRowsByMatch,
   loadPatchWindow,
+  CHAMPION_MATCHES_FROM,
+  listChampionIds,
   partitionByTeam,
   type EvidenceWeighted,
 } from './aggregate-shared';
@@ -190,8 +192,8 @@ function laneKeyOf(slots: readonly LaneSlot[]): string {
   return `lane:${slots.map(formatSlot).join('|')}`;
 }
 
-/** Clears `item_build` and rewrites it in one transaction (idempotent). */
-function writeItemBuildRows(db: Database.Database, rows: readonly ItemBuildRow[]): void {
+/** Clears `item_build` and returns an inserter; the caller owns the transaction. */
+function prepareItemBuildWriter(db: Database.Database): (rows: readonly ItemBuildRow[]) => void {
   const clear = db.prepare('DELETE FROM item_build');
   const insert = db.prepare(
     `INSERT INTO item_build (
@@ -199,8 +201,8 @@ function writeItemBuildRows(db: Database.Database, rows: readonly ItemBuildRow[]
       profile_key, lane_key, decision_kind, item_id, wins_w, games_w, games_w2, players
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   );
-  const write = db.transaction(() => {
-    clear.run();
+  clear.run();
+  return (rows) => {
     for (const row of rows) {
       insert.run(
         row.championId,
@@ -218,27 +220,26 @@ function writeItemBuildRows(db: Database.Database, rows: readonly ItemBuildRow[]
         row.players,
       );
     }
-  });
-  write.immediate();
+  };
 }
 
-/** Rebuilds `participant_starters` from raw events (idempotent). */
-function writeParticipantStarters(
+/** Clears `participant_starters` and returns an inserter; the caller owns the transaction. */
+function prepareStarterRowWriter(
   db: Database.Database,
+): (
   rows: Array<{ matchId: string; participantId: number; puuid: string; bundle: string }>,
-): void {
+) => void {
   const clear = db.prepare('DELETE FROM participant_starters');
   const insert = db.prepare(
     `INSERT OR REPLACE INTO participant_starters
      (match_id, participant_id, puuid, bundle_json) VALUES (?, ?, ?, ?)`,
   );
-  const write = db.transaction(() => {
-    clear.run();
+  clear.run();
+  return (rows) => {
     for (const row of rows) {
       insert.run(row.matchId, row.participantId, row.puuid, row.bundle);
     }
-  });
-  write.immediate();
+  };
 }
 
 /** Recomputes `item_state_scale` from first-purchase gold diffs per team. */
@@ -418,7 +419,6 @@ export async function aggregateItemBuilds(
   );
 
   const accum = new Map<string, ItemBuildAccum>();
-  let sawContribution = false;
   const starterRows: Array<{
     matchId: string;
     participantId: number;
@@ -426,9 +426,8 @@ export async function aggregateItemBuilds(
     bundle: string;
   }> = [];
 
-  const rows = db
-    .prepare(
-      `SELECT
+  const rowsStmt = db.prepare(
+    `SELECT
          p.match_id AS matchId,
          p.champion_id AS championId,
          p.role AS role,
@@ -446,13 +445,11 @@ export async function aggregateItemBuilds(
          m.patch AS patch,
          m.rank_known_count AS rankKnownCount,
          m.avg_rank_score AS rankScore
-       FROM participants p
-       JOIN matches m ON m.match_id = p.match_id
+       ${CHAMPION_MATCHES_FROM}
        LEFT JOIN match_participant_ids mpi
          ON mpi.match_id = p.match_id AND mpi.puuid = p.puuid
-       ORDER BY p.match_id`,
-    )
-    .iterate() as IterableIterator<MatchParticipantRow>;
+       ORDER BY c.match_id`,
+  );
 
   const toTimelineEvents = (raw: ItemEventRow[]): ItemTimelineEvent[] =>
     raw.map((e) => ({
@@ -464,7 +461,7 @@ export async function aggregateItemBuilds(
       after_id: e.after_id,
     }));
 
-  const processMatch = async (group: MatchParticipantRow[]): Promise<void> => {
+  const processMatch = async (group: MatchParticipantRow[], championId: number): Promise<void> => {
     const first = group[0];
     if (first === undefined) return;
     const pIdx = patchIndex.get(first.patch);
@@ -557,6 +554,7 @@ export async function aggregateItemBuilds(
     };
 
     for (const me of group) {
+      if (me.championId !== championId) continue;
       // Starter bundles are recorded for EVERY participant (not just
       // experts): they describe what was bought, independent of expertise.
       const starterPid =
@@ -744,38 +742,62 @@ export async function aggregateItemBuilds(
         for (let i = 0; i < times; i += 1) {
           accumulatePlayerWeighted(accum, key, me.puuid, baseW, me.win, entry.create);
         }
-        sawContribution = true;
       }
     }
   };
 
-  for (const group of groupRowsByMatch(rows)) {
-    if (group[0] !== undefined && !patchIndex.has(group[0].patch)) continue;
-    await processMatch(group);
-  }
-
   const result: ItemBuildRow[] = [];
-  for (const entry of accum.values()) {
-    const counts = finalizeEvidenceCounts(entry, config.evidencePlayerWeightCap);
-    if (counts.players < config.evidenceMinDistinctPlayers) continue;
-    result.push({
-      championId: entry.championId,
-      myRole: entry.myRole,
-      slotIdx: entry.slotIdx,
-      timeBucket: entry.timeBucket,
-      stateBucket: entry.stateBucket,
-      profileKey: entry.profileKey,
-      laneKey: entry.laneKey,
-      decisionKind: entry.decisionKind,
-      itemId: entry.itemId,
-      winsW: counts.winsW,
-      gamesW: counts.gamesW,
-      gamesW2: counts.gamesW2,
-      players: counts.players,
-    });
-  }
+  let wrote = false;
 
-  writeParticipantStarters(db, starterRows);
+  // Manual transaction: processMatch is async (catalog fetch), which
+  // db.transaction() does not support.
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const writeStarters = prepareStarterRowWriter(db);
+    let writer: ReturnType<typeof prepareItemBuildWriter> | undefined;
+    for (const championId of listChampionIds(db)) {
+      const rows = rowsStmt.iterate(championId) as IterableIterator<MatchParticipantRow>;
+      for (const group of groupRowsByMatch(rows)) {
+        if (group[0] !== undefined && !patchIndex.has(group[0].patch)) continue;
+        await processMatch(group, championId);
+      }
+
+      const chunk: ItemBuildRow[] = [];
+      for (const entry of accum.values()) {
+        const counts = finalizeEvidenceCounts(entry, config.evidencePlayerWeightCap);
+        if (counts.players < config.evidenceMinDistinctPlayers) continue;
+        chunk.push({
+          championId: entry.championId,
+          myRole: entry.myRole,
+          slotIdx: entry.slotIdx,
+          timeBucket: entry.timeBucket,
+          stateBucket: entry.stateBucket,
+          profileKey: entry.profileKey,
+          laneKey: entry.laneKey,
+          decisionKind: entry.decisionKind,
+          itemId: entry.itemId,
+          winsW: counts.winsW,
+          gamesW: counts.gamesW,
+          gamesW2: counts.gamesW2,
+          players: counts.players,
+        });
+      }
+      const contributed = accum.size > 0;
+      accum.clear();
+      writeStarters(starterRows);
+      starterRows.length = 0;
+
+      if (!contributed) continue;
+      writer ??= prepareItemBuildWriter(db);
+      wrote = true;
+      writer(chunk);
+      for (const row of chunk) result.push(row);
+    }
+    db.exec('COMMIT');
+  } catch (error) {
+    if (db.inTransaction) db.exec('ROLLBACK');
+    throw error;
+  }
 
   if (unclassified.size > 0) {
     const sample = [...unclassified].sort((a, b) => a - b).slice(0, 5);
@@ -785,10 +807,7 @@ export async function aggregateItemBuilds(
     );
   }
 
-  if (result.length === 0 && !sawContribution) return result;
-
-  writeItemBuildRows(db, result);
-  options.onWrite?.();
+  if (wrote) options.onWrite?.();
 
   return result;
 }

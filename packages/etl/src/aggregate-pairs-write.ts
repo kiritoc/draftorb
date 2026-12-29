@@ -8,8 +8,11 @@ import type Database from 'better-sqlite3';
 
 import type { PairTableResult } from './aggregate-pairs-types';
 
-/** Clears the four tables and rewrites them in one transaction (idempotent). */
-export function writePairTables(db: Database.Database, result: PairTableResult): void {
+/**
+ * Clears the four tables and returns an inserter for successive chunks. The
+ * caller owns the surrounding transaction.
+ */
+export function preparePairWriter(db: Database.Database): (result: PairTableResult) => void {
   const clearPairAlly = db.prepare('DELETE FROM pair_ally');
   const clearPairEnemy = db.prepare('DELETE FROM pair_enemy');
   const clearLaneVs = db.prepare('DELETE FROM lane_vs');
@@ -36,11 +39,12 @@ export function writePairTables(db: Database.Database, result: PairTableResult):
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   );
 
-  const write = db.transaction(() => {
-    clearPairAlly.run();
-    clearPairEnemy.run();
-    clearLaneVs.run();
-    clearLaneFull.run();
+  clearPairAlly.run();
+  clearPairEnemy.run();
+  clearLaneVs.run();
+  clearLaneFull.run();
+
+  return (result) => {
     for (const row of result.pairAlly) {
       insertPairAlly.run(
         row.championId,
@@ -90,6 +94,5 @@ export function writePairTables(db: Database.Database, result: PairTableResult):
         row.gamesW2,
       );
     }
-  });
-  write.immediate();
+  };
 }

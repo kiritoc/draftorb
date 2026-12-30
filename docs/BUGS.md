@@ -280,6 +280,13 @@ Review notes that predate the bug log live in [Review history](#review-history) 
 - Fix (PR): split oversized gzip archives into ordered byte parts below GitHub's limit, and reassemble them when downloading or restoring the database.
 - Verification: `pnpm check` and database-asset round-trip tests.
 
+### B-200 — ETL aggregation memory grew with the full participant database — FIXED
+
+- Severity / Area: S2 / ETL aggregation (`aggregate-pairs.ts`, `aggregate-items.ts`, `aggregate-summoners.ts`, `aggregate-starters.ts`)
+- Expected / Actual: aggregators should bound in-memory accumulators as the database grows; pair, item, summoner and starter aggregation accumulated data across the entire database in memory.
+- Fix (PR): process data one champion at a time and write each chunk within a transaction. The aggregate CLI avoids collecting large pair, summoner and starter result arrays when it only needs counts.
+- Verification: ETL tests and project typecheck.
+
 ### B-187 — Mode-exclusive items leaked into item advice via the lone map-11 flag — FIXED
 
 - Severity / Area: S2 / etl (`packages/etl/src/item-classes.ts` `classifyItem`/`isModeVariant`, `data/item-classes.generated.json`; surfaced on the desktop Game screen, `recommendItems` analytic fallback). Renumbered from B-185 on 2026-12-12: main already carried a different B-185 (BL-046) when this branch merged.

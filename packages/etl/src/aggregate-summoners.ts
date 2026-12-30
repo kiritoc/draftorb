@@ -39,6 +39,8 @@ import {
   gameBucketIndex,
   groupRowsByMatch,
   loadPatchWindow,
+  CHAMPION_MATCHES_FROM,
+  listChampionIds,
   partitionByTeam,
   type EvidenceWeighted,
 } from './aggregate-shared';
@@ -78,6 +80,10 @@ export interface AggregateSummonersOptions {
   tagsPath?: string;
   /** Called after `summoner_ctx` is cleared and rewritten (including an empty rewrite). */
   onWrite?: () => void;
+  /** Set to false to write the table without returning its rows. */
+  collectRows?: boolean;
+  /** Receives the number of rows and champions written. */
+  onCounts?: (counts: { rows: number; champions: number }) => void;
 }
 
 interface SummonerAccum extends EvidenceWeighted {
@@ -98,8 +104,8 @@ interface MatchParticipantRow extends MatchParticipant {
   summoner2Id: number | null;
 }
 
-/** Clears `summoner_ctx` and rewrites it in one transaction (idempotent). */
-function writeSummonerCtxRows(db: Database.Database, rows: readonly SummonerCtxRow[]): void {
+/** Clears `summoner_ctx` and returns an inserter; the caller owns the transaction. */
+function prepareSummonerWriter(db: Database.Database): (rows: readonly SummonerCtxRow[]) => void {
   const clear = db.prepare('DELETE FROM summoner_ctx');
   const insert = db.prepare(
     `INSERT INTO summoner_ctx (
@@ -107,8 +113,8 @@ function writeSummonerCtxRows(db: Database.Database, rows: readonly SummonerCtxR
       wins_w, games_w, games_w2, players
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   );
-  const write = db.transaction(() => {
-    clear.run();
+  clear.run();
+  return (rows) => {
     for (const row of rows) {
       insert.run(
         row.championId,
@@ -123,8 +129,7 @@ function writeSummonerCtxRows(db: Database.Database, rows: readonly SummonerCtxR
         row.players,
       );
     }
-  });
-  write.immediate();
+  };
 }
 
 export function aggregateSummonersByContext(
@@ -167,9 +172,8 @@ export function aggregateSummonersByContext(
   const accum = new Map<string, SummonerAccum>();
   let sawContribution = false;
 
-  const rows = db
-    .prepare(
-      `SELECT
+  const rowsStmt = db.prepare(
+    `SELECT
          p.match_id AS matchId,
          p.champion_id AS championId,
          p.role AS role,
@@ -183,13 +187,11 @@ export function aggregateSummonersByContext(
          m.patch AS patch,
          m.rank_known_count AS rankKnownCount,
          m.avg_rank_score AS rankScore
-       FROM participants p
-       JOIN matches m ON m.match_id = p.match_id
-       ORDER BY p.match_id`,
-    )
-    .iterate() as IterableIterator<MatchParticipantRow>;
+       ${CHAMPION_MATCHES_FROM}
+       ORDER BY c.match_id`,
+  );
 
-  const processMatch = (group: MatchParticipantRow[]): void => {
+  const processMatch = (group: MatchParticipantRow[], championId: number): void => {
     const first = group[0];
     if (first === undefined) return;
     const pIdx = patchIndex.get(first.patch);
@@ -212,6 +214,7 @@ export function aggregateSummonersByContext(
     const teams = partitionByTeam(group);
 
     for (const me of group) {
+      if (me.championId !== championId) continue;
       if (me.summoner1Id === null || me.summoner2Id === null) continue;
       const pair = spellPairKey(me.summoner1Id, me.summoner2Id);
 
@@ -265,35 +268,54 @@ export function aggregateSummonersByContext(
     }
   };
 
-  for (const group of groupRowsByMatch(rows)) {
-    if (group[0] !== undefined && !patchIndex.has(group[0].patch)) continue;
-    processMatch(group);
-  }
-
+  const collect = options.collectRows ?? true;
   const result: SummonerCtxRow[] = [];
-  for (const entry of accum.values()) {
-    const counts = finalizeEvidenceCounts(entry, config.evidencePlayerWeightCap);
-    if (counts.players < config.evidenceMinDistinctPlayers) continue;
-    result.push({
-      championId: entry.championId,
-      myRole: entry.myRole,
-      rankBucket: entry.rankBucket,
-      contextKey: entry.contextKey,
-      contextLevel: entry.contextLevel,
-      spellPair: entry.spellPair,
-      winsW: counts.winsW,
-      gamesW: counts.gamesW,
-      gamesW2: counts.gamesW2,
-      players: counts.players,
-    });
-  }
+  const written = { rows: 0, champions: 0 };
+  let wrote = false;
 
-  // No contributing games: leave existing rows unchanged (same as runes).
-  // Contributing games suppressed by the evidence rule still clear the table.
-  if (result.length === 0 && !sawContribution) return result;
+  db.transaction(() => {
+    let writer: ReturnType<typeof prepareSummonerWriter> | undefined;
+    for (const championId of listChampionIds(db)) {
+      sawContribution = false;
+      const rows = rowsStmt.iterate(championId) as IterableIterator<MatchParticipantRow>;
+      for (const group of groupRowsByMatch(rows)) {
+        if (group[0] !== undefined && !patchIndex.has(group[0].patch)) continue;
+        processMatch(group, championId);
+      }
 
-  writeSummonerCtxRows(db, result);
-  options.onWrite?.();
+      const chunk: SummonerCtxRow[] = [];
+      for (const entry of accum.values()) {
+        const counts = finalizeEvidenceCounts(entry, config.evidencePlayerWeightCap);
+        if (counts.players < config.evidenceMinDistinctPlayers) continue;
+        chunk.push({
+          championId: entry.championId,
+          myRole: entry.myRole,
+          rankBucket: entry.rankBucket,
+          contextKey: entry.contextKey,
+          contextLevel: entry.contextLevel,
+          spellPair: entry.spellPair,
+          winsW: counts.winsW,
+          gamesW: counts.gamesW,
+          gamesW2: counts.gamesW2,
+          players: counts.players,
+        });
+      }
+      accum.clear();
+
+      // No contributing games: leave existing rows unchanged (same as runes).
+      // Contributing games suppressed by the evidence rule still clear the table.
+      if (!sawContribution) continue;
+      writer ??= prepareSummonerWriter(db);
+      wrote = true;
+      writer(chunk);
+      written.rows += chunk.length;
+      if (chunk.length > 0) written.champions += 1;
+      if (collect) for (const row of chunk) result.push(row);
+    }
+  }).immediate();
+
+  if (wrote) options.onWrite?.();
+  options.onCounts?.(written);
 
   return result;
 }

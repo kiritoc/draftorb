@@ -32,9 +32,11 @@ import {
   gameBucketIndex,
   groupRowsByMatch,
   loadPatchWindow,
+  CHAMPION_MATCHES_FROM,
+  listChampionIds,
   partitionByTeam,
 } from './aggregate-shared';
-import { writePairTables } from './aggregate-pairs-write';
+import { preparePairWriter } from './aggregate-pairs-write';
 import type {
   AggregatePairTablesOptions,
   LaneFullRow,
@@ -167,11 +169,8 @@ export function aggregatePairTables(
     rankScore: number;
   }
 
-  // Stream all participants with match info, grouped by match so lane context
-  // (which needs all participants of a match) can be resolved.
-  const rows = db
-    .prepare(
-      `SELECT
+  const rowsStmt = db.prepare(
+    `SELECT
          p.match_id AS matchId,
          p.champion_id AS championId,
          p.role AS role,
@@ -181,13 +180,11 @@ export function aggregatePairTables(
          m.patch AS patch,
          m.rank_known_count AS rankKnownCount,
          m.avg_rank_score AS rankScore
-       FROM participants p
-       JOIN matches m ON m.match_id = p.match_id
-       ORDER BY p.match_id`,
-    )
-    .iterate() as IterableIterator<MatchParticipantRow>;
+       ${CHAMPION_MATCHES_FROM}
+       ORDER BY c.match_id`,
+  );
 
-  const processMatch = (group: MatchParticipantRow[]): void => {
+  const processMatch = (group: MatchParticipantRow[], championId: number): void => {
     const first = group[0];
     if (first === undefined) return;
     const pIdx = patchIndex.get(first.patch);
@@ -198,6 +195,7 @@ export function aggregatePairTables(
     const gameBucketIdx = gameBucketIndex(first.rankScore);
 
     for (const me of group) {
+      if (me.championId !== championId) continue;
       const myTeam = teams.get(me.teamId);
       if (myTeam === undefined) continue;
       const allies = myTeam.filter((p) => p.puuid !== me.puuid);
@@ -250,33 +248,60 @@ export function aggregatePairTables(
     }
   };
 
-  // Rows are ordered by match_id: aggregate each match as soon as it is
-  // complete so only one match's participants are held in memory.
-  for (const group of groupRowsByMatch(rows)) {
-    if (group[0] !== undefined && !patchIndex.has(group[0].patch)) continue;
-    processMatch(group);
-  }
-
-  const toArray = <T>(map: Map<string, T>): T[] => [...map.values()];
-
+  const collect = options.collectRows ?? true;
   const result: PairTableResult = {
-    pairAlly: toArray(pairAlly),
-    pairEnemy: toArray(pairEnemy),
-    laneVs: toArray(laneVs),
-    laneFull: toArray(laneFull),
+    pairAlly: [],
+    pairEnemy: [],
+    laneVs: [],
+    laneFull: [],
   };
+  const counts = { pairAlly: 0, pairEnemy: 0, laneVs: 0, laneFull: 0 };
 
-  // No contributing games: leave existing tables unchanged (same as baseline).
-  if (
-    result.pairAlly.length === 0 &&
-    result.pairEnemy.length === 0 &&
-    result.laneVs.length === 0 &&
-    result.laneFull.length === 0
-  ) {
-    return result;
-  }
+  // One champion at a time (bounded memory), all in one transaction so
+  // readers never see a half-rewritten set of tables.
+  db.transaction(() => {
+    let writer: ReturnType<typeof preparePairWriter> | undefined;
+    for (const championId of listChampionIds(db)) {
+      const rows = rowsStmt.iterate(championId) as IterableIterator<MatchParticipantRow>;
+      // Rows are ordered by match_id: only one match is held at a time.
+      for (const group of groupRowsByMatch(rows)) {
+        if (group[0] !== undefined && !patchIndex.has(group[0].patch)) continue;
+        processMatch(group, championId);
+      }
 
-  writePairTables(db, result);
+      const chunk: PairTableResult = {
+        pairAlly: [...pairAlly.values()],
+        pairEnemy: [...pairEnemy.values()],
+        laneVs: [...laneVs.values()],
+        laneFull: [...laneFull.values()],
+      };
+      for (const map of [pairAlly, pairEnemy, laneVs, laneFull]) map.clear();
+      const size =
+        chunk.pairAlly.length +
+        chunk.pairEnemy.length +
+        chunk.laneVs.length +
+        chunk.laneFull.length;
+      if (size === 0) continue;
+
+      // Tables are cleared only once something contributes: with no
+      // contributing games they are left unchanged (same as baseline).
+      writer ??= preparePairWriter(db);
+      writer(chunk);
+      counts.pairAlly += chunk.pairAlly.length;
+      counts.pairEnemy += chunk.pairEnemy.length;
+      counts.laneVs += chunk.laneVs.length;
+      counts.laneFull += chunk.laneFull.length;
+      if (collect) {
+        // No spread into push(): large chunks overflow the call stack.
+        for (const row of chunk.pairAlly) result.pairAlly.push(row);
+        for (const row of chunk.pairEnemy) result.pairEnemy.push(row);
+        for (const row of chunk.laneVs) result.laneVs.push(row);
+        for (const row of chunk.laneFull) result.laneFull.push(row);
+      }
+    }
+  }).immediate();
+
+  options.onCounts?.(counts);
 
   return result;
 }

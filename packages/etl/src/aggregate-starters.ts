@@ -47,6 +47,7 @@ import {
   gameBucketIndex,
   groupRowsByMatch,
   loadPatchWindow,
+  listChampionIds,
   partitionByTeam,
   type EvidenceWeighted,
 } from './aggregate-shared';
@@ -79,6 +80,10 @@ export interface AggregateStartersOptions {
   patch?: string;
   /** Called after `starter_ctx` is cleared and rewritten (including an empty rewrite). */
   onWrite?: () => void;
+  /** Set to false to write the table without returning its rows. */
+  collectRows?: boolean;
+  /** Receives the number of rows written. */
+  onCounts?: (counts: { rows: number }) => void;
 }
 
 interface StarterAccum extends EvidenceWeighted {
@@ -112,8 +117,8 @@ interface MatchParticipantRow extends MatchParticipant {
   rankScore: number;
 }
 
-/** Clears `starter_ctx` and rewrites it in one transaction (idempotent). */
-function writeStarterCtxRows(db: Database.Database, rows: readonly StarterCtxRow[]): void {
+/** Clears `starter_ctx` and returns an inserter; the caller owns the transaction. */
+function prepareStarterWriter(db: Database.Database): (rows: readonly StarterCtxRow[]) => void {
   const clear = db.prepare('DELETE FROM starter_ctx');
   const insert = db.prepare(
     `INSERT INTO starter_ctx (
@@ -121,8 +126,8 @@ function writeStarterCtxRows(db: Database.Database, rows: readonly StarterCtxRow
       wins_w, games_w, games_w2, players
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   );
-  const write = db.transaction(() => {
-    clear.run();
+  clear.run();
+  return (rows) => {
     for (const row of rows) {
       insert.run(
         row.championId,
@@ -137,8 +142,7 @@ function writeStarterCtxRows(db: Database.Database, rows: readonly StarterCtxRow
         row.players,
       );
     }
-  });
-  write.immediate();
+  };
 }
 
 export function aggregateStarterBundles(
@@ -192,19 +196,30 @@ export function aggregateStarterBundles(
      ORDER BY p.match_id`,
   );
 
-  const starterRows = db
-    .prepare(
-      `SELECT ps.match_id AS matchId, ps.participant_id AS participantId,
-              ps.puuid AS puuid, ps.bundle_json AS bundleKey
-       FROM participant_starters ps
-       ORDER BY ps.match_id`,
-    )
-    .iterate() as IterableIterator<StarterMatchRow>;
+  const starterSql = `SELECT ps.match_id AS matchId, ps.participant_id AS participantId,
+              ps.puuid AS puuid, ps.bundle_json AS bundleKey`;
+  const allStartersStmt = db.prepare(
+    `${starterSql} FROM participant_starters ps ORDER BY ps.match_id`,
+  );
+  const championStartersStmt = db.prepare(
+    `${starterSql}
+       FROM (SELECT DISTINCT match_id FROM participants WHERE champion_id = ?) c
+       CROSS JOIN participant_starters ps ON ps.match_id = c.match_id
+       ORDER BY c.match_id`,
+  );
 
   const accum = new Map<string, StarterAccum>();
   let sawContribution = false;
 
-  const processMatch = (starters: StarterMatchRow[], participants: MatchParticipantRow[]): void => {
+  // One pass aggregates either one champion (lane + champion levels) or one
+  // rank bucket of the cross-champion levels (role + global).
+  type Pass = { championId: number } | { rankBucket: RankBucket };
+
+  const processMatch = (
+    starters: StarterMatchRow[],
+    participants: MatchParticipantRow[],
+    pass: Pass,
+  ): void => {
     const first = participants[0];
     if (first === undefined) return;
     const pIdx = patchIndex.get(first.patch);
@@ -230,6 +245,7 @@ export function aggregateStarterBundles(
     for (const starter of starters) {
       const me = byPuuid.get(starter.puuid);
       if (me === undefined || starter.bundleKey === '') continue;
+      if ('championId' in pass && me.championId !== pass.championId) continue;
 
       const windowGames = me.championGames - (futureGames.get(`${me.puuid}|${me.championId}`) ?? 0);
       const masteryExpert =
@@ -252,36 +268,40 @@ export function aggregateStarterBundles(
         championId: number | null;
         myRole: string | null;
       }> = [];
-      if (laneKey !== '') {
+      if ('championId' in pass) {
+        if (laneKey !== '') {
+          contexts.push({
+            contextKey: laneKey,
+            contextLevel: STARTER_CONTEXT_LEVELS.lane,
+            championId: me.championId,
+            myRole: me.role,
+          });
+        }
         contexts.push({
-          contextKey: laneKey,
-          contextLevel: STARTER_CONTEXT_LEVELS.lane,
-          championId: me.championId,
-          myRole: me.role,
-        });
-      }
-      contexts.push(
-        {
           contextKey: 'champion',
           contextLevel: STARTER_CONTEXT_LEVELS.champion,
           championId: me.championId,
           myRole: me.role,
-        },
-        {
-          contextKey: 'role',
-          contextLevel: STARTER_CONTEXT_LEVELS.role,
-          championId: null,
-          myRole: me.role,
-        },
-        {
-          contextKey: 'global',
-          contextLevel: STARTER_CONTEXT_LEVELS.global,
-          championId: null,
-          myRole: null,
-        },
-      );
+        });
+      } else {
+        contexts.push(
+          {
+            contextKey: 'role',
+            contextLevel: STARTER_CONTEXT_LEVELS.role,
+            championId: null,
+            myRole: me.role,
+          },
+          {
+            contextKey: 'global',
+            contextLevel: STARTER_CONTEXT_LEVELS.global,
+            championId: null,
+            myRole: null,
+          },
+        );
+      }
 
       for (const { rankBucket, w } of bucketWeights) {
+        if ('rankBucket' in pass && rankBucket !== pass.rankBucket) continue;
         for (const ctx of contexts) {
           // NULLs cannot appear in the string key: use sentinels.
           const key =
@@ -305,39 +325,65 @@ export function aggregateStarterBundles(
     }
   };
 
-  for (const group of groupRowsByMatch(starterRows)) {
-    const matchId = group[0]?.matchId;
-    if (matchId === undefined) continue;
-    const participants = participantsStmt.all(matchId) as MatchParticipantRow[];
-    if (participants.length === 0) continue;
-    if (!patchIndex.has(participants[0]?.patch ?? '')) continue;
-    processMatch(group, participants);
-  }
-
+  const collect = options.collectRows ?? true;
   const result: StarterCtxRow[] = [];
-  for (const entry of accum.values()) {
-    const counts = finalizeEvidenceCounts(entry, config.evidencePlayerWeightCap);
-    if (counts.players < config.evidenceMinDistinctPlayers) continue;
-    result.push({
-      championId: entry.championId,
-      myRole: entry.myRole,
-      rankBucket: entry.rankBucket,
-      contextKey: entry.contextKey,
-      contextLevel: entry.contextLevel,
-      bundleKey: entry.bundleKey,
-      winsW: counts.winsW,
-      gamesW: counts.gamesW,
-      gamesW2: counts.gamesW2,
-      players: counts.players,
-    });
-  }
+  let writtenRows = 0;
+  let wrote = false;
 
-  // No contributing games: leave existing rows unchanged (same as runes).
-  // Contributing games suppressed by the evidence rule still clear the table.
-  if (result.length === 0 && !sawContribution) return result;
+  db.transaction(() => {
+    let writer: ReturnType<typeof prepareStarterWriter> | undefined;
 
-  writeStarterCtxRows(db, result);
-  options.onWrite?.();
+    const runPass = (pass: Pass): void => {
+      sawContribution = false;
+      const starters = (
+        'championId' in pass
+          ? championStartersStmt.iterate(pass.championId)
+          : allStartersStmt.iterate()
+      ) as IterableIterator<StarterMatchRow>;
+      for (const group of groupRowsByMatch(starters)) {
+        const matchId = group[0]?.matchId;
+        if (matchId === undefined) continue;
+        const participants = participantsStmt.all(matchId) as MatchParticipantRow[];
+        if (participants.length === 0) continue;
+        if (!patchIndex.has(participants[0]?.patch ?? '')) continue;
+        processMatch(group, participants, pass);
+      }
+
+      const chunk: StarterCtxRow[] = [];
+      for (const entry of accum.values()) {
+        const counts = finalizeEvidenceCounts(entry, config.evidencePlayerWeightCap);
+        if (counts.players < config.evidenceMinDistinctPlayers) continue;
+        chunk.push({
+          championId: entry.championId,
+          myRole: entry.myRole,
+          rankBucket: entry.rankBucket,
+          contextKey: entry.contextKey,
+          contextLevel: entry.contextLevel,
+          bundleKey: entry.bundleKey,
+          winsW: counts.winsW,
+          gamesW: counts.gamesW,
+          gamesW2: counts.gamesW2,
+          players: counts.players,
+        });
+      }
+      accum.clear();
+
+      // No contributing games: leave existing rows unchanged (same as runes).
+      // Contributing games suppressed by the evidence rule still clear the table.
+      if (!sawContribution) return;
+      writer ??= prepareStarterWriter(db);
+      wrote = true;
+      writer(chunk);
+      writtenRows += chunk.length;
+      if (collect) for (const row of chunk) result.push(row);
+    };
+
+    for (const championId of listChampionIds(db)) runPass({ championId });
+    for (const rankBucket of RANK_BUCKET_ORDER) runPass({ rankBucket });
+  }).immediate();
+
+  if (wrote) options.onWrite?.();
+  options.onCounts?.({ rows: writtenRows });
 
   return result;
 }

@@ -273,6 +273,13 @@ Review notes that predate the bug log live in [Review history](#review-history) 
 
 ## Fixed
 
+### B-201 — State database releases could exceed GitHub's per-asset size limit — FIXED
+
+- Severity / Area: S2 / ETL release assets (`.github/workflows/etl.yml`, `commands/publish.ts`, `commands/pull.ts`)
+- Expected / Actual: database snapshots should be restorable and publishable as they grow; GitHub rejects an individual release asset of 2 GiB or more.
+- Fix (PR): split oversized gzip archives into ordered byte parts below GitHub's limit, and reassemble them when downloading or restoring the database.
+- Verification: `pnpm check` and database-asset round-trip tests.
+
 ### B-187 — Mode-exclusive items leaked into item advice via the lone map-11 flag — FIXED
 
 - Severity / Area: S2 / etl (`packages/etl/src/item-classes.ts` `classifyItem`/`isModeVariant`, `data/item-classes.generated.json`; surfaced on the desktop Game screen, `recommendItems` analytic fallback). Renumbered from B-185 on 2026-12-12: main already carried a different B-185 (BL-046) when this branch merged.

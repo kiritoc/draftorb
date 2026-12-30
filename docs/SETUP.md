@@ -65,7 +65,7 @@ Updates: there is no auto-update — download and run the installer of the newer
 
 The ETL (scheduled since D-094; local runs still supported) persists the SQLite database and the `data/public` exports as assets of **releases** in a private GitHub repo — default name `draftorb-state`, no workflows inside. Each run publishes a release tagged `state-<UTC yyyymmddThhmmZ>` with two assets:
 
-- `DraftOrb.sqlite.gz` — the gzipped database (~58 MB today);
+- `DraftOrb.sqlite.gz` (or `.part-000`, `.part-001`, ... past 1900 MiB, since GitHub caps assets at 2 GiB) — the gzipped database (~58 MB today);
 - `public-exports.tar.gz` — the contents of `data/public` (only uploaded when the pipeline succeeded).
 
 Auth uses a **fine-grained personal access token** limited to that one repo with **Contents: read/write**, stored as the Actions secret `STATE_REPO_TOKEN` (Settings → Secrets and variables → Actions). `GITHUB_TOKEN` cannot reach another repo. Tokens expire (at most one year): record the expiry date here when the token is created — **expiry: \____-**-** (to verify at creation)** — and rotate before it lapses; the workflow fails early with a clear message if the token is rejected.

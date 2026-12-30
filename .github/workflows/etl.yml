@@ -116,8 +116,9 @@ jobs:
           # exports-only `pnpm etl publish` must not break the restore (B-121).
           TAG=$(gh api "repos/$STATE_REPO/releases?per_page=100" \
             | jq -r --arg db "$DB_FILE" '[.[]
-                | select((.tag_name | test("^state-[0-9]{8}T[0-9]{4,6}Z$"))
-                  and any(.assets[]?; .name == $db))
+                | select((.draft | not)
+                  and (.tag_name | test("^state-[0-9]{8}T[0-9]{4,6}Z$"))
+                  and any(.assets[]?; .name == $db or .name == ($db + ".part-000")))
                 | .tag_name]
               | sort_by(.[6:14] + ((.[15:-1] + "000000")[0:6])) | last // ""')
           if [ -z "$TAG" ]; then
@@ -126,11 +127,13 @@ jobs:
           fi
           echo "Restoring database from release $TAG"
           if ! gh release download "$TAG" --repo "$STATE_REPO" \
-            --pattern "$DB_FILE" --dir "$STATE_DIR" --clobber; then
+            --pattern "$DB_FILE*" --dir "$STATE_DIR" --clobber; then
             echo "::error::Could not download $DB_FILE from release $TAG in '$STATE_REPO'"
             exit 1
           fi
-          gunzip -c "$STATE_DIR/$DB_FILE" > "$DRAFTORB_DB_PATH"
+          # One file, or byte slices of it (.part-000, ...) past 1900 MiB.
+          cat "$STATE_DIR/$DB_FILE"* | gunzip -c > "$DRAFTORB_DB_PATH"
+          rm -f "$STATE_DIR/$DB_FILE"*
           echo "Database restored from $TAG"
 
       - name: Apply pending migrations
@@ -232,7 +235,7 @@ jobs:
         id: compact
         if: always()
         run: |
-          set -e
+          set -eo pipefail
           if [ ! -f "$DRAFTORB_DB_PATH" ]; then
             echo "No database file; nothing to save"
             exit 0
@@ -272,13 +275,20 @@ jobs:
           # gzip warns "file size changed while zipping" (exit 0) when the
           # file is modified mid-read — treat it as fatal: the upload step
           # is gated on this step's outcome, so nothing bad is published.
-          if ! gzip -6 -n -c "$DRAFTORB_DB_PATH" > "$RUNNER_TEMP/$DB_FILE" \
-            2> "$RUNNER_TEMP/gzip.log"; then
+          # GitHub rejects assets of 2 GiB or more (HTTP 422): cut the gzip
+          # stream into parts; a single part keeps the usual file name.
+          OUT="$RUNNER_TEMP/db"
+          mkdir -p "$OUT"
+          if ! gzip -6 -n -c "$DRAFTORB_DB_PATH" 2> "$RUNNER_TEMP/gzip.log" \
+            | split -b 1900M -d -a 3 - "$OUT/$DB_FILE.part-"; then
             echo "::error::gzip failed:"; cat "$RUNNER_TEMP/gzip.log"; exit 1
           fi
           if grep -q "file size changed" "$RUNNER_TEMP/gzip.log"; then
             echo "::error::Database changed while gzipping; snapshot discarded"
             exit 1
+          fi
+          if [ ! -f "$OUT/$DB_FILE.part-001" ]; then
+            mv "$OUT/$DB_FILE.part-000" "$OUT/$DB_FILE"
           fi
 
       # The DB asset is uploaded even when the pipeline failed (if: always())
@@ -292,8 +302,9 @@ jobs:
           STATE_REPO_TOKEN: ${{ secrets.STATE_REPO_TOKEN }}
         run: |
           set -euo pipefail
-          DB_GZ="$RUNNER_TEMP/$DB_FILE"
-          if [ ! -f "$DB_GZ" ]; then
+          shopt -s nullglob
+          DB_ASSETS=("$RUNNER_TEMP/db/$DB_FILE"*)
+          if [ "${#DB_ASSETS[@]}" -eq 0 ]; then
             echo "No compressed database; skipping state upload"
             exit 0
           fi
@@ -304,9 +315,9 @@ jobs:
           export GH_TOKEN="$STATE_REPO_TOKEN"
           TAG="state-$(date -u +%Y%m%dT%H%MZ)"
           if gh release view "$TAG" --repo "$STATE_REPO" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$DB_GZ" --repo "$STATE_REPO" --clobber
+            gh release upload "$TAG" "${DB_ASSETS[@]}" --repo "$STATE_REPO" --clobber
           else
-            gh release create "$TAG" "$DB_GZ" --repo "$STATE_REPO" \
+            gh release create "$TAG" "${DB_ASSETS[@]}" --repo "$STATE_REPO" \
               --title "ETL state $TAG" \
               --notes "Automated ETL state snapshot (D-078)."
           fi

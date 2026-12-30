@@ -17,6 +17,25 @@ import { CliError, UsageError } from './cli-args';
 export const STATE_RELEASE_TAG_PATTERN = /^state-\d{8}T\d{4,6}Z$/;
 export const EXPORTS_ASSET_NAME = 'public-exports.tar.gz';
 export const DB_ASSET_NAME = 'DraftOrb.sqlite.gz';
+/** GitHub rejects release assets of 2 GiB or more: larger databases are split. */
+export const DB_PART_BYTES = 1900 * 1024 * 1024;
+const DB_PART_PATTERN = /^DraftOrb\.sqlite\.gz\.part-\d{3}$/;
+
+export function dbPartName(index: number): string {
+  return `${DB_ASSET_NAME}.part-${String(index).padStart(3, '0')}`;
+}
+
+export function isDbPartName(name: string): boolean {
+  return DB_PART_PATTERN.test(name);
+}
+
+/** A split database counts as carrying the database asset. */
+function hasAsset(assets: readonly string[], required: string): boolean {
+  return (
+    assets.includes(required) || (required === DB_ASSET_NAME && assets.includes(dbPartName(0)))
+  );
+}
+
 export const DEFAULT_STATE_REPO_NAME = 'draftorb-state';
 export const STATE_REPO_ENV = 'DRAFTORB_STATE_REPO';
 
@@ -64,7 +83,7 @@ export function pickNewestStateTagWithAssets(
   const tags = releases
     .filter(
       (release) =>
-        STATE_RELEASE_TAG_PATTERN.test(release.tag) && release.assets.includes(requiredAsset),
+        STATE_RELEASE_TAG_PATTERN.test(release.tag) && hasAsset(release.assets, requiredAsset),
     )
     .map((release) => release.tag)
     .sort(compareStateTags);

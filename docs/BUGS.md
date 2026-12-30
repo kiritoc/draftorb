@@ -273,6 +273,13 @@ Review notes that predate the bug log live in [Review history](#review-history) 
 
 ## Fixed
 
+### B-201 — State database releases could exceed GitHub's per-asset size limit — FIXED
+
+- Severity / Area: S2 / ETL release assets (`.github/workflows/etl.yml`, `commands/publish.ts`, `commands/pull.ts`)
+- Expected / Actual: database snapshots should be restorable and publishable as they grow; GitHub rejects an individual release asset of 2 GiB or more.
+- Fix (PR): split oversized gzip archives into ordered byte parts below GitHub's limit, and reassemble them when downloading or restoring the database.
+- Verification: `pnpm check` and database-asset round-trip tests.
+
 ### B-200 — ETL aggregation memory grew with the full participant database — FIXED
 
 - Severity / Area: S2 / ETL aggregation (`aggregate-pairs.ts`, `aggregate-items.ts`, `aggregate-summoners.ts`, `aggregate-starters.ts`)

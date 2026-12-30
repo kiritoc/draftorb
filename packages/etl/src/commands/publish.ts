@@ -5,8 +5,8 @@
  * via the `gh` CLI (the user's own auth — no token handling, no new
  * dependency). Two asset tiers per D-091:
  *   - `public-exports.tar.gz` always (small; keeps `pnpm etl pull` working),
- *   - `DraftOrb.sqlite.gz` only with `--db` (periodic backups; the DB is
- *     ~475 MiB gzipped, near the asset cap — never publish it every run).
+ *   - `DraftOrb.sqlite.gz` only with `--db` (periodic backups; it is
+ *     large, split into parts past the 2 GiB asset cap — never publish it every run).
  * Old `state-*` releases are pruned to `--keep` (default 8, 0 disables).
  */
 
@@ -39,6 +39,7 @@ import {
   resolveStateRepo,
   selectStateReleasesToPrune,
 } from '../state-release';
+import { splitDbAsset } from '../db-asset';
 import { createTarGz } from '../tar-create';
 import { assertPrivate } from './check-state-private';
 import { execGh, log, originRemoteUrl, walkFiles, type Command } from './shared';
@@ -153,8 +154,8 @@ async function runPublish(args: string[]): Promise<void> {
       log.info('Checkpointing, verifying and gzipping the database (this can take a while)...');
       const gzPath = join(workDir, DB_ASSET_NAME);
       await backupDatabase(dbPath, options.vacuum, gzPath);
-      assets.push(gzPath);
       log.info(`Database backup written (${(statSync(gzPath).size / 1048576).toFixed(0)} MiB)`);
+      assets.push(...(await splitDbAsset(gzPath, workDir)));
     }
 
     // 3. create release

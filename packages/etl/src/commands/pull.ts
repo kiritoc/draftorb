@@ -6,6 +6,7 @@ import { parseArgs } from 'node:util';
 
 import { CliError, UsageError } from '../cli-args';
 import { defaultPublicDataDir, resolveDbPath } from '../config/paths';
+import { joinDbAsset } from '../db-asset';
 import { gunzipFile } from '../gunzip-file';
 import {
   DB_ASSET_NAME,
@@ -113,7 +114,9 @@ async function runPull(args: string[]): Promise<void> {
     }
     log.info(`Downloading state release ${tag} from ${repo}...`);
 
-    const patterns = options.withDb ? [EXPORTS_ASSET_NAME, DB_ASSET_NAME] : [EXPORTS_ASSET_NAME];
+    const patterns = options.withDb
+      ? [EXPORTS_ASSET_NAME, `${DB_ASSET_NAME}*`]
+      : [EXPORTS_ASSET_NAME];
     downloadReleaseAssets(repo, tag, workDir, patterns);
 
     const archivePath = join(workDir, EXPORTS_ASSET_NAME);
@@ -128,8 +131,8 @@ async function runPull(args: string[]): Promise<void> {
     log.info(`Extracted ${written.length} file(s) into ${targetDir}`);
 
     if (options.withDb) {
-      const dbAsset = join(workDir, DB_ASSET_NAME);
-      if (!existsSync(dbAsset)) {
+      const dbAsset = await joinDbAsset(workDir);
+      if (dbAsset === null) {
         throw new CliError(`Release ${tag} has no ${DB_ASSET_NAME} asset (--db requested).`);
       }
       const dbPath = resolveDbPath();

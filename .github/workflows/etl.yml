@@ -53,9 +53,8 @@ env:
   DRAFTORB_DB_PATH: ${{ github.workspace }}/data/DraftOrb.sqlite
   EXPORTS_FILE: public-exports.tar.gz
   # BL-078: wall-clock bound of the draft backtest step (GNU `timeout`
-  # duration). Ingest budgets (240 + 60 min) plus the other steps already
-  # take up to ~5h10 of the 360-minute job; the indexed backtest (B-184)
-  # measures ~30 min on the current database, so the bound is 45 min.
+  # duration). The indexed backtest (B-184) measured ~30 min, so the bound
+  # is 45 min.
   BACKTEST_TIME_LIMIT: 45m
   PUBLIC_ASSET: aggregates.tar.gz
 
@@ -158,16 +157,17 @@ jobs:
       # writer alive, the compact step then refuses to snapshot (B-070) and the
       # whole run's progress is lost. Budgets are checked at player boundaries
       # and cursors are saved, so a backlog drains over several runs.
-      # 240 + 60 min of ingest leaves ~60 min for the other steps.
+      # 135 + 45 min of ingest leaves ~3h for the other steps, which grow with
+      # the database (aggregate, VACUUM, gzip, backtest).
       - name: Refresh already-ingested players
         env:
           RIOT_API_KEY: ${{ secrets.RIOT_API_KEY }}
-        run: pnpm etl matches euw1 --refresh --time-budget 240
+        run: pnpm etl matches euw1 --refresh --time-budget 135
 
       - name: Ingest pending players (bounded)
         env:
           RIOT_API_KEY: ${{ secrets.RIOT_API_KEY }}
-        run: pnpm etl matches euw1 --limit 100 --time-budget 60
+        run: pnpm etl matches euw1 --limit 100 --time-budget 45
 
       # Non-fatal like `status`: a failed profile must not block the match
       # pipeline, and writeProfileExports only runs on the success path so
@@ -217,8 +217,13 @@ jobs:
           fi
 
       - name: Rebuild aggregates and export
+        env:
+          # The runner has 16 GB; Node's default heap (~4 GB) is too small.
+          NODE_OPTIONS: --max-old-space-size=12288
         run: |
-          pnpm etl aggregate
+          # Fail this step, not the job: a job timeout would skip the state
+          # upload and lose the whole run's ingestion.
+          timeout --kill-after=30s 100m pnpm etl aggregate
           pnpm etl derive-roles
           pnpm etl export
           # B-052 guard: a degenerate export (empty role lists) must not be

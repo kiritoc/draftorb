@@ -87,7 +87,8 @@ import {
   groupRowsByMatch,
   loadPatchWindow,
   CHAMPION_MATCHES_FROM,
-  listChampionIds,
+  type ChampionBatch,
+  listChampionBatches,
   partitionByTeam,
   type EvidenceWeighted,
 } from './aggregate-shared';
@@ -461,7 +462,10 @@ export async function aggregateItemBuilds(
       after_id: e.after_id,
     }));
 
-  const processMatch = async (group: MatchParticipantRow[], championId: number): Promise<void> => {
+  const processMatch = async (
+    group: MatchParticipantRow[],
+    batch: ChampionBatch,
+  ): Promise<void> => {
     const first = group[0];
     if (first === undefined) return;
     const pIdx = patchIndex.get(first.patch);
@@ -554,7 +558,7 @@ export async function aggregateItemBuilds(
     };
 
     for (const me of group) {
-      if (me.championId !== championId) continue;
+      if (!batch.has(me.championId)) continue;
       // Starter bundles are recorded for EVERY participant (not just
       // experts): they describe what was bought, independent of expertise.
       const starterPid =
@@ -755,11 +759,11 @@ export async function aggregateItemBuilds(
   try {
     const writeStarters = prepareStarterRowWriter(db);
     let writer: ReturnType<typeof prepareItemBuildWriter> | undefined;
-    for (const championId of listChampionIds(db)) {
-      const rows = rowsStmt.iterate(championId) as IterableIterator<MatchParticipantRow>;
+    for (const batch of listChampionBatches(db)) {
+      const rows = rowsStmt.iterate(batch.param) as IterableIterator<MatchParticipantRow>;
       for (const group of groupRowsByMatch(rows)) {
         if (group[0] !== undefined && !patchIndex.has(group[0].patch)) continue;
-        await processMatch(group, championId);
+        await processMatch(group, batch);
       }
 
       const chunk: ItemBuildRow[] = [];

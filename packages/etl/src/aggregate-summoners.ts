@@ -40,7 +40,8 @@ import {
   groupRowsByMatch,
   loadPatchWindow,
   CHAMPION_MATCHES_FROM,
-  listChampionIds,
+  type ChampionBatch,
+  listChampionBatches,
   partitionByTeam,
   type EvidenceWeighted,
 } from './aggregate-shared';
@@ -191,7 +192,7 @@ export function aggregateSummonersByContext(
        ORDER BY c.match_id`,
   );
 
-  const processMatch = (group: MatchParticipantRow[], championId: number): void => {
+  const processMatch = (group: MatchParticipantRow[], batch: ChampionBatch): void => {
     const first = group[0];
     if (first === undefined) return;
     const pIdx = patchIndex.get(first.patch);
@@ -214,7 +215,7 @@ export function aggregateSummonersByContext(
     const teams = partitionByTeam(group);
 
     for (const me of group) {
-      if (me.championId !== championId) continue;
+      if (!batch.has(me.championId)) continue;
       if (me.summoner1Id === null || me.summoner2Id === null) continue;
       const pair = spellPairKey(me.summoner1Id, me.summoner2Id);
 
@@ -275,12 +276,12 @@ export function aggregateSummonersByContext(
 
   db.transaction(() => {
     let writer: ReturnType<typeof prepareSummonerWriter> | undefined;
-    for (const championId of listChampionIds(db)) {
+    for (const batch of listChampionBatches(db)) {
       sawContribution = false;
-      const rows = rowsStmt.iterate(championId) as IterableIterator<MatchParticipantRow>;
+      const rows = rowsStmt.iterate(batch.param) as IterableIterator<MatchParticipantRow>;
       for (const group of groupRowsByMatch(rows)) {
         if (group[0] !== undefined && !patchIndex.has(group[0].patch)) continue;
-        processMatch(group, championId);
+        processMatch(group, batch);
       }
 
       const chunk: SummonerCtxRow[] = [];

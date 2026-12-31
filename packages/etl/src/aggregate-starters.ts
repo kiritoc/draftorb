@@ -47,9 +47,10 @@ import {
   gameBucketIndex,
   groupRowsByMatch,
   loadPatchWindow,
-  listChampionIds,
+  listChampionBatches,
   partitionByTeam,
   type EvidenceWeighted,
+  type ChampionBatch,
 } from './aggregate-shared';
 import { contextSlots, formatSlot, type MatchParticipant } from './aggregate-runes-context';
 
@@ -203,7 +204,7 @@ export function aggregateStarterBundles(
   );
   const championStartersStmt = db.prepare(
     `${starterSql}
-       FROM (SELECT DISTINCT match_id FROM participants WHERE champion_id = ?) c
+       FROM (SELECT DISTINCT match_id FROM participants WHERE champion_id IN (SELECT value FROM json_each(?))) c
        CROSS JOIN participant_starters ps ON ps.match_id = c.match_id
        ORDER BY c.match_id`,
   );
@@ -211,9 +212,9 @@ export function aggregateStarterBundles(
   const accum = new Map<string, StarterAccum>();
   let sawContribution = false;
 
-  // One pass aggregates either one champion (lane + champion levels) or one
-  // rank bucket of the cross-champion levels (role + global).
-  type Pass = { championId: number } | { rankBucket: RankBucket };
+  // One pass aggregates either a champion batch (lane + champion levels) or
+  // the cross-champion levels (role + global).
+  type Pass = ChampionBatch | 'cross';
 
   const processMatch = (
     starters: StarterMatchRow[],
@@ -245,7 +246,7 @@ export function aggregateStarterBundles(
     for (const starter of starters) {
       const me = byPuuid.get(starter.puuid);
       if (me === undefined || starter.bundleKey === '') continue;
-      if ('championId' in pass && me.championId !== pass.championId) continue;
+      if (pass !== 'cross' && !pass.has(me.championId)) continue;
 
       const windowGames = me.championGames - (futureGames.get(`${me.puuid}|${me.championId}`) ?? 0);
       const masteryExpert =
@@ -268,7 +269,7 @@ export function aggregateStarterBundles(
         championId: number | null;
         myRole: string | null;
       }> = [];
-      if ('championId' in pass) {
+      if (pass !== 'cross') {
         if (laneKey !== '') {
           contexts.push({
             contextKey: laneKey,
@@ -301,7 +302,6 @@ export function aggregateStarterBundles(
       }
 
       for (const { rankBucket, w } of bucketWeights) {
-        if ('rankBucket' in pass && rankBucket !== pass.rankBucket) continue;
         for (const ctx of contexts) {
           // NULLs cannot appear in the string key: use sentinels.
           const key =
@@ -336,9 +336,7 @@ export function aggregateStarterBundles(
     const runPass = (pass: Pass): void => {
       sawContribution = false;
       const starters = (
-        'championId' in pass
-          ? championStartersStmt.iterate(pass.championId)
-          : allStartersStmt.iterate()
+        pass === 'cross' ? allStartersStmt.iterate() : championStartersStmt.iterate(pass.param)
       ) as IterableIterator<StarterMatchRow>;
       for (const group of groupRowsByMatch(starters)) {
         const matchId = group[0]?.matchId;
@@ -378,8 +376,8 @@ export function aggregateStarterBundles(
       if (collect) for (const row of chunk) result.push(row);
     };
 
-    for (const championId of listChampionIds(db)) runPass({ championId });
-    for (const rankBucket of RANK_BUCKET_ORDER) runPass({ rankBucket });
+    for (const batch of listChampionBatches(db)) runPass(batch);
+    runPass('cross');
   }).immediate();
 
   if (wrote) options.onWrite?.();

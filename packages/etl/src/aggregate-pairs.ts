@@ -33,7 +33,8 @@ import {
   groupRowsByMatch,
   loadPatchWindow,
   CHAMPION_MATCHES_FROM,
-  listChampionIds,
+  type ChampionBatch,
+  listChampionBatches,
   partitionByTeam,
 } from './aggregate-shared';
 import { preparePairWriter } from './aggregate-pairs-write';
@@ -184,7 +185,7 @@ export function aggregatePairTables(
        ORDER BY c.match_id`,
   );
 
-  const processMatch = (group: MatchParticipantRow[], championId: number): void => {
+  const processMatch = (group: MatchParticipantRow[], batch: ChampionBatch): void => {
     const first = group[0];
     if (first === undefined) return;
     const pIdx = patchIndex.get(first.patch);
@@ -195,7 +196,7 @@ export function aggregatePairTables(
     const gameBucketIdx = gameBucketIndex(first.rankScore);
 
     for (const me of group) {
-      if (me.championId !== championId) continue;
+      if (!batch.has(me.championId)) continue;
       const myTeam = teams.get(me.teamId);
       if (myTeam === undefined) continue;
       const allies = myTeam.filter((p) => p.puuid !== me.puuid);
@@ -257,16 +258,16 @@ export function aggregatePairTables(
   };
   const counts = { pairAlly: 0, pairEnemy: 0, laneVs: 0, laneFull: 0 };
 
-  // One champion at a time (bounded memory), all in one transaction so
+  // One batch of champions at a time (bounded memory), all in one transaction so
   // readers never see a half-rewritten set of tables.
   db.transaction(() => {
     let writer: ReturnType<typeof preparePairWriter> | undefined;
-    for (const championId of listChampionIds(db)) {
-      const rows = rowsStmt.iterate(championId) as IterableIterator<MatchParticipantRow>;
+    for (const batch of listChampionBatches(db)) {
+      const rows = rowsStmt.iterate(batch.param) as IterableIterator<MatchParticipantRow>;
       // Rows are ordered by match_id: only one match is held at a time.
       for (const group of groupRowsByMatch(rows)) {
         if (group[0] !== undefined && !patchIndex.has(group[0].patch)) continue;
-        processMatch(group, championId);
+        processMatch(group, batch);
       }
 
       const chunk: PairTableResult = {

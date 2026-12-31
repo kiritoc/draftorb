@@ -235,23 +235,39 @@ export function partitionByTeam<P extends { teamId: number }>(
 }
 
 /*
- * Memory bound: in-memory accumulators (and their per-player maps) grow with
- * the database, so aggregators keyed by champion process one champion at a
- * time and write its rows before loading the next one.
+ * Memory bound: champion-keyed aggregators work on one batch of champions at a
+ * time. Every batch re-reads nearly every match (10 champions per match), so
+ * run time grows with the batch count: keep it as low as the heap allows. One
+ * batch per champion made the ETL exceed the 6h job limit.
  */
-export function listChampionIds(db: Database.Database): number[] {
-  return db
+export const CHAMPION_BATCHES = 2;
+
+export interface ChampionBatch {
+  has: (championId: number) => boolean;
+  /** Parameter of CHAMPION_MATCHES_FROM. */
+  param: string;
+}
+
+export function listChampionBatches(db: Database.Database): ChampionBatch[] {
+  const ids = db
     .prepare('SELECT DISTINCT champion_id FROM participants ORDER BY champion_id')
     .pluck()
     .all() as number[];
+  const size = Math.max(1, Math.ceil(ids.length / CHAMPION_BATCHES));
+  const batches: ChampionBatch[] = [];
+  for (let start = 0; start < ids.length; start += size) {
+    const batch = new Set(ids.slice(start, start + size));
+    batches.push({ has: (id) => batch.has(id), param: JSON.stringify([...batch]) });
+  }
+  return batches;
 }
 
 /**
  * FROM clause yielding every participant `p` (with its match `m`) of the
- * matches where the champion bound to `?` was played. CROSS JOIN pins the join
- * order so each champion reads only its own matches, not the whole table.
+ * matches where a champion of the batch bound to `?` was played.
  */
 export const CHAMPION_MATCHES_FROM = `
-  FROM (SELECT DISTINCT match_id FROM participants WHERE champion_id = ?) c
+  FROM (SELECT DISTINCT match_id FROM participants
+         WHERE champion_id IN (SELECT value FROM json_each(?))) c
   CROSS JOIN matches m ON m.match_id = c.match_id
   CROSS JOIN participants p ON p.match_id = c.match_id`;
